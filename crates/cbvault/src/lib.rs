@@ -73,6 +73,7 @@ pub mod book;
 pub mod bridge;
 mod failures;
 pub mod pgn;
+pub mod query;
 pub mod replay;
 
 pub use bridge::stem_of;

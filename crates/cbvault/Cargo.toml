@@ -54,5 +54,9 @@ harness = false
 name = "bridge"
 harness = false
 
+[[bench]]
+name = "query"
+harness = false
+
 [lints]
 workspace = true
