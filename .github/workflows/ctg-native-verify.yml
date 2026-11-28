@@ -1,7 +1,7 @@
 name: CTG native-only verification
 on:
   push:
-    branches: [experiment/ctg-native-verify]
+    branches: [experiment/ctg-native-verify, integration/api-v03]
   workflow_dispatch:
 permissions:
   contents: read

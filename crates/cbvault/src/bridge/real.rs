@@ -51,8 +51,8 @@ fn the_reference_set_opens_and_reports_itself() {
     for expected in [".cbj", ".cbe", ".flags", ".cbtt"] {
         assert!(members.contains(&expected), "{expected} is present: {members:?}");
     }
-    assert_eq!(db.entities().counts(), [463_262, 105_350, 2_480, 479]);
-    assert_eq!(db.entities().team_count(), 67_572);
+    assert_eq!(db.entity_source().as_classic().unwrap().counts(), [463_262, 105_350, 2_480, 479]);
+    assert_eq!(db.entity_source().as_classic().unwrap().team_count(), 67_572);
     eprintln!("opened in {:.2} s, {} records, optional {members:?}", opened.as_secs_f64(), db.records());
 }
 
@@ -99,7 +99,7 @@ fn listing_eleven_million_games_stays_inside_the_budget() {
 fn a_name_resolves_on_the_reference_set() {
     let base = set_or_skip!();
     let db = Database::open(base).expect("the reference set opens");
-    let entities = db.entities();
+    let entities = db.entity_source().as_classic().unwrap();
 
     // A player: the tree finds it, and the name reads back.
     let found = entities.find_player_with("Kasparov").expect("the lookup").expect("Kasparov is in the set");
@@ -278,7 +278,7 @@ fn move_less_historical_record_3855_exports_valid_score_only_pgn() {
 fn namebase_key_table_timing_and_accuracy() {
     let base = set_or_skip!();
     let db = Database::open(base).expect("the reference set opens");
-    let entities = db.entities();
+    let entities = db.entity_source().as_classic().unwrap();
 
     let t0 = Instant::now();
     let found = entities.find_players("Mueller").expect("find_players");

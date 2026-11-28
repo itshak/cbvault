@@ -6,12 +6,12 @@
 //! [`NativeBook`] opens `.cto` and `.ctb` companion files directly in
 //! milliseconds with zero synthesized index RAM. Because unvalidated native
 //! companions might miss a position if externally corrupted, native misses
-//! return [`NativeProbe::UnverifiedMiss`] until [`NativeBook::validate`]
-//! establishes complete routing. [`AdaptiveBook`] combines fast native open
-//! with automatic validation on first miss and automatic fallback to
-//! [`Book::open`] on missing or corrupt native companions.
+//! return [`Probe::UnverifiedMiss`] until [`NativeBook::validate`]
+//! establishes complete routing. [`Book`] combines fast native open
+//! with configurable validation (before the first lookup by default) and automatic fallback to
+//! [`ScanBook::open`] on missing or corrupt native companions.
 //!
-//! [`Book::open`] scans the `.ctg` once and builds a bounded-memory index of
+//! [`ScanBook::open`] scans the `.ctg` once and builds a bounded-memory index of
 //! its own: one `u64` per position, packing high bits of a hash of the
 //! position's key with the number of the page that holds it. A lookup binary-
 //! searches that array and then compares the key byte for byte on the page, so
@@ -44,7 +44,7 @@ const PAGES_PER_TASK: u32 = 2048;
 
 /// An opened book with its in-memory index.
 #[derive(Debug)]
-pub struct Book {
+pub struct ScanBook {
     ctg: Ctg,
     /// Sorted: `(hash & !page_mask) | page`.
     index: Vec<u64>,
@@ -150,12 +150,12 @@ fn key_hash(key: &[u8]) -> u64 {
     h ^ (h >> 31)
 }
 
-impl Book {
+impl ScanBook {
     /// Opens a book (the `.ctg` or its base name) and builds its index.
     ///
     /// A malformed page does not fail the open: its readable entries are
-    /// indexed and the page is listed in [`Book::damaged`].
-    pub fn open(path: impl AsRef<Path>) -> Result<Book> {
+    /// indexed and the page is listed in [`ScanBook::damaged`].
+    pub fn open(path: impl AsRef<Path>) -> Result<ScanBook> {
         Self::open_with_mode(path, ReadMode::from_environment())
     }
 
@@ -171,7 +171,7 @@ impl Book {
             .collect();
         let (mut index, damaged) = build_index(&ctg, &tasks, page_mask)?;
         index.par_sort_unstable();
-        Ok(Book { ctg, index, page_mask, damaged })
+        Ok(ScanBook { ctg, index, page_mask, damaged })
     }
 
     /// The `.ctg` path.
@@ -266,12 +266,12 @@ impl Book {
         };
         match collect_discovered_promotions(board, &parent, |mv| {
             Ok(match self.probe_stats_after(board, mv)? {
-                Some(child) => NativeProbe::Found(child),
-                None => NativeProbe::Absent,
+                Some(child) => Probe::Found(child),
+                None => Probe::Absent,
             })
         })? {
-            NativeProbe::Found(list) => Ok(Some(list)),
-            NativeProbe::Absent | NativeProbe::UnverifiedMiss => Ok(None),
+            Probe::Found(list) => Ok(Some(list)),
+            Probe::Absent | Probe::UnverifiedMiss => Ok(None),
         }
     }
 
@@ -283,12 +283,12 @@ impl Book {
         };
         match collect_overflow_children(board, &parent, |mv| {
             Ok(match self.probe_stats_after(board, mv)? {
-                Some(child) => NativeProbe::Found(child),
-                None => NativeProbe::Absent,
+                Some(child) => Probe::Found(child),
+                None => Probe::Absent,
             })
         })? {
-            NativeProbe::Found(v) => Ok(Some(v)),
-            NativeProbe::Absent | NativeProbe::UnverifiedMiss => Ok(None),
+            Probe::Found(v) => Ok(Some(v)),
+            Probe::Absent | Probe::UnverifiedMiss => Ok(None),
         }
     }
 
@@ -592,20 +592,20 @@ fn entry_stats(stored: &Stored, entry: &Entry<'_>) -> BookPositionStats {
 fn collect_discovered_promotions(
     board: &Board,
     parent: &BookPosition,
-    mut probe_child: impl FnMut(Move) -> Result<NativeProbe<BookPositionStats>>,
-) -> Result<NativeProbe<Vec<DiscoveredPromotion>>> {
+    mut probe_child: impl FnMut(Move) -> Result<Probe<BookPositionStats>>,
+) -> Result<Probe<Vec<DiscoveredPromotion>>> {
     let mut out = Vec::new();
     for mv in board.legal_moves().into_iter().filter(|m| m.promotion().is_some()) {
         match probe_child(mv)? {
-            NativeProbe::Found(child) => {
+            Probe::Found(child) => {
                 let encoded_in_parent = parent.moves.iter().any(|m| m.mv == Ok(mv));
                 out.push(DiscoveredPromotion { mv, encoded_in_parent, child });
             }
-            NativeProbe::Absent => {}
-            NativeProbe::UnverifiedMiss => return Ok(NativeProbe::UnverifiedMiss),
+            Probe::Absent => {}
+            Probe::UnverifiedMiss => return Ok(Probe::UnverifiedMiss),
         }
     }
-    Ok(NativeProbe::Found(out))
+    Ok(Probe::Found(out))
 }
 
 /// A legal unencoded continuation with a child found in the book.
@@ -621,30 +621,30 @@ pub struct DiscoveredOverflow {
 fn collect_overflow_children(
     board: &Board,
     parent: &BookPosition,
-    mut probe_child: impl FnMut(Move) -> Result<NativeProbe<BookPositionStats>>,
-) -> Result<NativeProbe<Vec<DiscoveredOverflow>>> {
+    mut probe_child: impl FnMut(Move) -> Result<Probe<BookPositionStats>>,
+) -> Result<Probe<Vec<DiscoveredOverflow>>> {
     let mut out = Vec::new();
     if !parent.moves.iter().any(|m| m.mv == Err(MoveError::Overflow)) {
-        return Ok(NativeProbe::Found(out));
+        return Ok(Probe::Found(out));
     }
     for mv in board.legal_moves() {
         if parent.moves.iter().any(|m| m.mv == Ok(mv)) {
             continue;
         }
         match probe_child(mv)? {
-            NativeProbe::Found(child) => out.push(DiscoveredOverflow { mv, child }),
-            NativeProbe::Absent => {}
-            NativeProbe::UnverifiedMiss => return Ok(NativeProbe::UnverifiedMiss),
+            Probe::Found(child) => out.push(DiscoveredOverflow { mv, child }),
+            Probe::Absent => {}
+            Probe::UnverifiedMiss => return Ok(Probe::UnverifiedMiss),
         }
     }
-    Ok(NativeProbe::Found(out))
+    Ok(Probe::Found(out))
 }
 
 /// Native directory reader with zero synthesized scan index.
 ///
 /// Exact hits prove presence immediately, but complete candidate precedence
 /// requires validation (for example, unreachable duplicates). Misses return
-/// [`NativeProbe::UnverifiedMiss`] until [`NativeBook::validate`] checks the
+/// [`Probe::UnverifiedMiss`] until [`NativeBook::validate`] checks the
 /// entire book and `.cto`/`.ctb` routing.
 #[derive(Debug)]
 pub struct NativeBook {
@@ -653,9 +653,9 @@ pub struct NativeBook {
     count: OnceLock<u64>,
 }
 
-/// Result of querying a [`NativeBook`] or [`AdaptiveBook`].
+/// Result of querying a [`NativeBook`] or [`Book`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NativeProbe<T> {
+pub enum Probe<T> {
     /// Exact encoded key found on a candidate page.
     Found(T),
     /// Absence established after full validation or complete scan.
@@ -815,16 +815,16 @@ impl NativeBook {
         Ok(best.map(|(_, v)| v))
     }
 
-    fn miss_status<T>(&self) -> NativeProbe<T> {
-        if self.count.get().is_some() { NativeProbe::Absent } else { NativeProbe::UnverifiedMiss }
+    fn miss_status<T>(&self) -> Probe<T> {
+        if self.count.get().is_some() { Probe::Absent } else { Probe::UnverifiedMiss }
     }
 
-    /// Looks up `board` using the same canonical key candidates as [`Book::probe`].
-    pub fn probe(&self, board: &Board) -> Result<NativeProbe<BookPosition>> {
+    /// Looks up `board` using the same canonical key candidates as [`ScanBook::probe`].
+    pub fn probe(&self, board: &Board) -> Result<Probe<BookPosition>> {
         for stored in chess_ctg::stored_forms(board) {
             for (key, len) in chess_ctg::key_candidates(&stored) {
                 if let Some(found) = self.find(&key[..len], |entry| book_position(board, &stored, entry))? {
-                    return Ok(NativeProbe::Found(found));
+                    return Ok(Probe::Found(found));
                 }
             }
         }
@@ -832,7 +832,7 @@ impl NativeBook {
     }
 
     /// Looks up the position reached by playing `mv` on `board`.
-    pub fn probe_after(&self, board: &Board, mv: Move) -> Result<NativeProbe<BookPosition>> {
+    pub fn probe_after(&self, board: &Board, mv: Move) -> Result<Probe<BookPosition>> {
         match child_after(board, mv) {
             Some(next) => self.probe(&next),
             None => Ok(self.miss_status()),
@@ -840,11 +840,11 @@ impl NativeBook {
     }
 
     /// Looks up statistics for `board` without decoding continuation moves.
-    pub fn probe_stats(&self, board: &Board) -> Result<NativeProbe<BookPositionStats>> {
+    pub fn probe_stats(&self, board: &Board) -> Result<Probe<BookPositionStats>> {
         for stored in chess_ctg::stored_forms(board) {
             for (key, len) in chess_ctg::key_candidates(&stored) {
                 if let Some(found) = self.find(&key[..len], |entry| entry_stats(&stored, entry))? {
-                    return Ok(NativeProbe::Found(found));
+                    return Ok(Probe::Found(found));
                 }
             }
         }
@@ -852,7 +852,7 @@ impl NativeBook {
     }
 
     /// Looks up statistics of the child position reached by playing `mv`.
-    pub fn probe_stats_after(&self, board: &Board, mv: Move) -> Result<NativeProbe<BookPositionStats>> {
+    pub fn probe_stats_after(&self, board: &Board, mv: Move) -> Result<Probe<BookPositionStats>> {
         match child_after(board, mv) {
             Some(next) => self.probe_stats(&next),
             None => Ok(self.miss_status()),
@@ -860,99 +860,133 @@ impl NativeBook {
     }
 
     /// Reads one level of the opening tree. Before full validation, an
-    /// uncertain child miss surfaces [`NativeProbe::UnverifiedMiss`] so absence
+    /// uncertain child miss surfaces [`Probe::UnverifiedMiss`] so absence
     /// of a child is never fabricated.
-    pub fn probe_tree(&self, board: &Board) -> Result<NativeProbe<BookTree>> {
+    pub fn probe_tree(&self, board: &Board) -> Result<Probe<BookTree>> {
         let parent = match self.probe(board)? {
-            NativeProbe::Found(p) => p,
-            NativeProbe::Absent => return Ok(NativeProbe::Absent),
-            NativeProbe::UnverifiedMiss => return Ok(NativeProbe::UnverifiedMiss),
+            Probe::Found(p) => p,
+            Probe::Absent => return Ok(Probe::Absent),
+            Probe::UnverifiedMiss => return Ok(Probe::UnverifiedMiss),
         };
         let mut children = Vec::with_capacity(parent.moves.len());
         for m in &parent.moves {
             let child = match m.mv {
                 Ok(mv) => match self.probe_stats_after(board, mv)? {
-                    NativeProbe::Found(st) => Some(st),
-                    NativeProbe::Absent => None,
-                    NativeProbe::UnverifiedMiss => return Ok(NativeProbe::UnverifiedMiss),
+                    Probe::Found(st) => Some(st),
+                    Probe::Absent => None,
+                    Probe::UnverifiedMiss => return Ok(Probe::UnverifiedMiss),
                 },
                 Err(_) => None,
             };
             children.push(child);
         }
-        Ok(NativeProbe::Found(BookTree { parent, children }))
+        Ok(Probe::Found(BookTree { parent, children }))
     }
 
     /// Discovers legal promotion children via native directory lookups,
-    /// returning [`NativeProbe::UnverifiedMiss`] if completeness is unverified
+    /// returning [`Probe::UnverifiedMiss`] if completeness is unverified
     /// and any legal promotion child is missing from native slots.
-    pub fn probe_promotion_children(&self, board: &Board) -> Result<NativeProbe<Vec<DiscoveredPromotion>>> {
+    pub fn probe_promotion_children(&self, board: &Board) -> Result<Probe<Vec<DiscoveredPromotion>>> {
         let parent = match self.probe(board)? {
-            NativeProbe::Found(p) => p,
-            NativeProbe::Absent => return Ok(NativeProbe::Absent),
-            NativeProbe::UnverifiedMiss => return Ok(NativeProbe::UnverifiedMiss),
+            Probe::Found(p) => p,
+            Probe::Absent => return Ok(Probe::Absent),
+            Probe::UnverifiedMiss => return Ok(Probe::UnverifiedMiss),
         };
         collect_discovered_promotions(board, &parent, |mv| self.probe_stats_after(board, mv))
     }
 
     /// Discover overflow candidates, preserving uncertain native child misses.
-    pub fn probe_overflow_children(&self, board: &Board) -> Result<NativeProbe<Vec<DiscoveredOverflow>>> {
+    pub fn probe_overflow_children(&self, board: &Board) -> Result<Probe<Vec<DiscoveredOverflow>>> {
         let parent = match self.probe(board)? {
-            NativeProbe::Found(p) => p,
-            NativeProbe::Absent => return Ok(NativeProbe::Absent),
-            NativeProbe::UnverifiedMiss => return Ok(NativeProbe::UnverifiedMiss),
+            Probe::Found(p) => p,
+            Probe::Absent => return Ok(Probe::Absent),
+            Probe::UnverifiedMiss => return Ok(Probe::UnverifiedMiss),
         };
         collect_overflow_children(board, &parent, |mv| self.probe_stats_after(board, mv))
     }
 
     /// Probes a raw encoded key without decoding chess moves.
-    pub fn contains_key(&self, key: &[u8]) -> Result<NativeProbe<()>> {
+    pub fn contains_key(&self, key: &[u8]) -> Result<Probe<()>> {
         if self.find(key, |_| ())?.is_some() {
-            return Ok(NativeProbe::Found(()));
+            return Ok(Probe::Found(()));
         }
         Ok(self.miss_status())
     }
 }
 
-/// Which lookup backend [`AdaptiveBook`] currently uses.
+/// Which lookup backend [`Book`] currently uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LookupMode {
     /// Native directory, exact hits only until validation.
     NativeUnverified,
     /// Native directory whose entire routing has been validated.
     NativeValidated,
-    /// Scan-based fallback. See [`AdaptiveBook::fallback_reason`].
+    /// Scan-based fallback. See [`Book::fallback_reason`].
     Scan,
+}
+
+/// When to establish authoritative native routing and candidate precedence.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LookupPolicy {
+    /// Fast open, validate once before the first lookup (default).
+    #[default]
+    VerifyOnFirstLookup,
+    /// Return exact native hits immediately; validate on an uncertain miss.
+    /// A hit before validation may not be the preferred canonical candidate.
+    VerifyOnMiss,
+    /// Validate at open, rejecting damaged scan fallback.
+    VerifyAtOpen,
+}
+
+/// Explicit opening-book I/O and lookup policy.
+#[derive(Clone, Copy, Debug)]
+pub struct BookOptions {
+    /// Read mode used for every file, including fallback.
+    pub read_mode: ReadMode,
+    /// When to validate native routing.
+    pub lookup: LookupPolicy,
+}
+
+impl Default for BookOptions {
+    fn default() -> Self {
+        Self { read_mode: ReadMode::from_environment(), lookup: LookupPolicy::default() }
+    }
 }
 
 /// Fast-opening, thread-safe opening-book reader with automatic validation and
 /// scan fallback.
 ///
 /// Queries take `&self` and can execute concurrently across threads. Native
-/// hits are returned immediately with zero index RAM; the first uncertain miss
-/// triggers a one-time exhaustive validation or automatic fallback to [`Book`].
-/// Before validation, a hit proves the exact key exists but cannot establish
-/// precedence over an unreachable duplicate or earlier canonical candidate.
-/// Use [`Self::open_verified`] when that guarantee is required.
+/// lookups validate routing once before returning results by default.
+/// Explicit [`LookupPolicy::VerifyOnMiss`] trades canonical precedence
+/// before validation for minimum first-hit latency. [`ScanBook`] is the
+/// fallback and diagnostic scan reader.
 #[derive(Debug)]
-pub struct AdaptiveBook {
+pub struct Book {
     path: PathBuf,
     native: Option<NativeBook>,
     native_validated: OnceLock<u64>,
-    scan: OnceLock<Book>,
+    scan: OnceLock<ScanBook>,
     fallback_reason: OnceLock<String>,
     transition: Mutex<()>,
     read_mode: ReadMode,
+    lookup: LookupPolicy,
 }
 
-impl AdaptiveBook {
+impl Book {
     /// Opens native companions first; if missing or invalid, scans the `.ctg`.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        Self::open_with_mode(path, ReadMode::from_environment())
+        Self::open_with_options(path, BookOptions::default())
     }
 
     /// Preserve explicit I/O policy through every native-to-scan transition.
     pub fn open_with_mode(path: impl AsRef<Path>, read_mode: ReadMode) -> Result<Self> {
+        Self::open_with_options(path, BookOptions { read_mode, ..Default::default() })
+    }
+
+    /// Open with an explicit verification and I/O policy.
+    pub fn open_with_options(path: impl AsRef<Path>, options: BookOptions) -> Result<Self> {
+        let read_mode = options.read_mode;
         let path = cbvault_format::ctg::ctg_path(path.as_ref());
         let scan = OnceLock::new();
         let fallback_reason = OnceLock::new();
@@ -960,11 +994,11 @@ impl AdaptiveBook {
             Ok(book) => Some(book),
             Err(error) => {
                 let _ = fallback_reason.set(error.to_string());
-                let _ = scan.set(Book::open_with_mode(&path, read_mode)?);
+                let _ = scan.set(ScanBook::open_with_mode(&path, read_mode)?);
                 None
             }
         };
-        Ok(Self {
+        let book = Self {
             path,
             native,
             native_validated: OnceLock::new(),
@@ -972,18 +1006,13 @@ impl AdaptiveBook {
             fallback_reason,
             transition: Mutex::new(()),
             read_mode,
-        })
-    }
-
-    /// Open and establish complete routing (or fallback) before any lookup.
-    /// Use this for authoritative duplicate and canonical-key precedence.
-    /// Fails if even the scan fallback reports damaged pages. This proves
-    /// structural lookup completeness, not legal-move or statistical parity.
-    pub fn open_verified(path: impl AsRef<Path>, mode: ReadMode) -> Result<Self> {
-        let book = Self::open_with_mode(path, mode)?;
-        book.validate()?;
-        if book.damaged().is_none_or(|d| !d.is_empty()) {
-            return Err(Error::corrupt(book.path(), 0, "book routing or scan could not be verified"));
+            lookup: options.lookup,
+        };
+        if options.lookup == LookupPolicy::VerifyAtOpen {
+            book.validate()?;
+            if book.damaged().is_none_or(|d| !d.is_empty()) {
+                return Err(Error::corrupt(book.path(), 0, "book routing or scan could not be verified"));
+            }
         }
         Ok(book)
     }
@@ -1050,7 +1079,7 @@ impl AdaptiveBook {
         if self.scan.get().is_some() {
             return Ok(());
         }
-        let book = Book::open_with_mode(&self.path, self.read_mode)?;
+        let book = ScanBook::open_with_mode(&self.path, self.read_mode)?;
         let _ = self.fallback_reason.set(reason.to_string());
         let _ = self.scan.set(book);
         Ok(())
@@ -1064,7 +1093,7 @@ impl AdaptiveBook {
         self.activate_scan_locked(reason)
     }
 
-    /// Establishes native routing completeness once, or switches to [`Book`] if
+    /// Establishes native routing completeness once, or switches to [`ScanBook`] if
     /// native validation fails. Concurrent callers synchronize once on this transition.
     pub fn validate(&self) -> Result<()> {
         if self.scan.get().is_some() || self.native_validated.get().is_some() {
@@ -1087,29 +1116,58 @@ impl AdaptiveBook {
         Ok(())
     }
 
+    /// Verify using the native directory when strict routing is supported,
+    /// otherwise fall back to the scan verifier. Native validation errors
+    /// are retained in [`Self::fallback_reason`].
+    pub fn verify(&self, children: bool) -> Result<VerifyReport> {
+        if let Some(scan) = self.scan.get() {
+            return scan.verify(children);
+        }
+        if let Some(native) = &self.native {
+            match native.verify(children) {
+                Ok(report) => {
+                    if report.damaged_pages == 0 {
+                        let _ = self.native_validated.set(report.entries);
+                    }
+                    return Ok(report);
+                }
+                Err(error) => self.fallback(error)?,
+            }
+        }
+        self.scan.get().ok_or_else(|| Error::corrupt(self.path(), 0, "no book backend"))?.verify(children)
+    }
+
+    /// Bytes occupied by a synthesized position index, zero for native lookup.
+    pub fn index_bytes(&self) -> usize {
+        self.scan.get().map_or(0, ScanBook::index_bytes)
+    }
+
     fn dispatch<T>(
         &self,
-        run_native: impl Fn(&NativeBook) -> Result<NativeProbe<T>>,
-        run_scan: impl Fn(&Book) -> Result<Option<T>>,
-    ) -> Result<NativeProbe<T>> {
+        run_native: impl Fn(&NativeBook) -> Result<Probe<T>>,
+        run_scan: impl Fn(&ScanBook) -> Result<Option<T>>,
+    ) -> Result<Probe<T>> {
+        if self.lookup != LookupPolicy::VerifyOnMiss {
+            self.validate()?;
+        }
         if let Some(scan) = self.scan.get() {
             return Ok(match run_scan(scan)? {
-                Some(v) => NativeProbe::Found(v),
-                None if scan.damaged().is_empty() => NativeProbe::Absent,
-                None => NativeProbe::UnverifiedMiss,
+                Some(v) => Probe::Found(v),
+                None if scan.damaged().is_empty() => Probe::Absent,
+                None => Probe::UnverifiedMiss,
             });
         }
         if let Some(native) = &self.native {
             match run_native(native) {
-                Ok(NativeProbe::UnverifiedMiss) => self.validate()?,
+                Ok(Probe::UnverifiedMiss) => self.validate()?,
                 Ok(res) => return Ok(res),
                 Err(error) => self.fallback(error)?,
             }
             if let Some(scan) = self.scan.get() {
                 return Ok(match run_scan(scan)? {
-                    Some(v) => NativeProbe::Found(v),
-                    None if scan.damaged().is_empty() => NativeProbe::Absent,
-                    None => NativeProbe::UnverifiedMiss,
+                    Some(v) => Probe::Found(v),
+                    None if scan.damaged().is_empty() => Probe::Absent,
+                    None => Probe::UnverifiedMiss,
                 });
             }
             match run_native(native) {
@@ -1118,56 +1176,56 @@ impl AdaptiveBook {
                     self.fallback(error)?;
                     if let Some(scan) = self.scan.get() {
                         return Ok(match run_scan(scan)? {
-                            Some(v) => NativeProbe::Found(v),
-                            None if scan.damaged().is_empty() => NativeProbe::Absent,
-                            None => NativeProbe::UnverifiedMiss,
+                            Some(v) => Probe::Found(v),
+                            None if scan.damaged().is_empty() => Probe::Absent,
+                            None => Probe::UnverifiedMiss,
                         });
                     }
                 }
             }
         }
-        Ok(NativeProbe::UnverifiedMiss)
+        Ok(Probe::UnverifiedMiss)
     }
 
     /// Probes `board`, resolving uncertain misses transparently via validation or fallback.
-    pub fn probe(&self, board: &Board) -> Result<NativeProbe<BookPosition>> {
+    pub fn probe(&self, board: &Board) -> Result<Probe<BookPosition>> {
         self.dispatch(|n| n.probe(board), |s| s.probe(board))
     }
 
     /// Probes the child position reached by playing `mv` on `board`.
-    pub fn probe_after(&self, board: &Board, mv: Move) -> Result<NativeProbe<BookPosition>> {
+    pub fn probe_after(&self, board: &Board, mv: Move) -> Result<Probe<BookPosition>> {
         self.dispatch(|n| n.probe_after(board, mv), |s| s.probe_after(board, mv))
     }
 
     /// Probes statistics for `board` without decoding continuation moves.
-    pub fn probe_stats(&self, board: &Board) -> Result<NativeProbe<BookPositionStats>> {
+    pub fn probe_stats(&self, board: &Board) -> Result<Probe<BookPositionStats>> {
         self.dispatch(|n| n.probe_stats(board), |s| s.probe_stats(board))
     }
 
     /// Probes statistics of the child position reached by playing `mv`.
-    pub fn probe_stats_after(&self, board: &Board, mv: Move) -> Result<NativeProbe<BookPositionStats>> {
+    pub fn probe_stats_after(&self, board: &Board, mv: Move) -> Result<Probe<BookPositionStats>> {
         self.dispatch(|n| n.probe_stats_after(board, mv), |s| s.probe_stats_after(board, mv))
     }
 
     /// Probes one level of the opening tree (parent moves + child statistics).
-    pub fn probe_tree(&self, board: &Board) -> Result<NativeProbe<BookTree>> {
+    pub fn probe_tree(&self, board: &Board) -> Result<Probe<BookTree>> {
         self.dispatch(|n| n.probe_tree(board), |s| s.probe_tree(board))
     }
 
     /// Discovers legal promotion children without misrepresenting omitted
     /// underpromotions as stored parent continuations. Triggers validation or
     /// scan fallback if any legal promotion child hits an unverified miss.
-    pub fn probe_promotion_children(&self, board: &Board) -> Result<NativeProbe<Vec<DiscoveredPromotion>>> {
+    pub fn probe_promotion_children(&self, board: &Board) -> Result<Probe<Vec<DiscoveredPromotion>>> {
         self.dispatch(|n| n.probe_promotion_children(board), |s| s.probe_promotion_children(board))
     }
 
     /// Discover overflow candidates, validating or falling back on uncertain misses.
-    pub fn probe_overflow_children(&self, board: &Board) -> Result<NativeProbe<Vec<DiscoveredOverflow>>> {
+    pub fn probe_overflow_children(&self, board: &Board) -> Result<Probe<Vec<DiscoveredOverflow>>> {
         self.dispatch(|n| n.probe_overflow_children(board), |s| s.probe_overflow_children(board))
     }
 
     /// Probes a raw encoded key without decoding chess moves.
-    pub fn contains_key(&self, key: &[u8]) -> Result<NativeProbe<()>> {
+    pub fn contains_key(&self, key: &[u8]) -> Result<Probe<()>> {
         self.dispatch(|n| n.contains_key(key), |s| s.contains_key(key).map(|found| found.then_some(())))
     }
 }
@@ -1231,7 +1289,7 @@ fn book_position(board: &Board, stored: &Stored, entry: &Entry<'_>) -> BookPosit
     BookPosition { stats, moves, evaluation, offset: entry.offset }
 }
 
-/// What [`Book::verify`] counted.
+/// What [`ScanBook::verify`] counted.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct VerifyReport {
     /// Entries read.
@@ -1320,7 +1378,7 @@ mod tests {
             eprintln!("CBVAULT_TEST_CTG is unset: the real-book test DID NOT RUN (it did not pass either)");
             return;
         };
-        let book = Book::open(&path).unwrap();
+        let book = ScanBook::open(&path).unwrap();
         assert!(book.damaged().is_empty(), "{:?}", &book.damaged()[..book.damaged().len().min(5)]);
         let board = Board::startpos();
         let root = book.probe(&board).unwrap().expect("the start position is in the book");

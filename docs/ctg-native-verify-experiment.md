@@ -65,3 +65,13 @@ Public scale performance and memory gates are pending. The experiment
 alternates scan/native order, comparing exact verification counters,
 wall time and peak RSS in mapped full-child verification and positioned
 verification without child probes. No proprietary data is included.
+
+
+## Completed public scale benchmark (46195749960)
+
+All verification counters matched. Mapped child verification: 159.150 s
+scan versus 130.850 s native-only (1.216x); peak RSS 8,432,472 versus
+7,786,000 KiB (mapped pages included). Positioned verification without
+children: 70.573 s versus 72.312 s (0.976x), peak RSS 680,018 versus
+32,824 KiB (20.7x reduction). Retained native verification for the 0.3
+integration, with scan verification available for damaged companions.

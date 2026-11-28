@@ -2,10 +2,9 @@
 //! id, borrowed from the mapped file, and name to id by binary search of the
 //! sorted tree every namebase's records form.
 //!
-//! Every name here is a **borrowed** slice of the mapped namebase, which is
-//! what makes a list of eleven million games allocation-free; a build without
-//! the `mmap` feature therefore cannot resolve names and says so with a typed
-//! error rather than quietly copying.
+//! Borrowed access uses mapped bytes. Callback access and sorted-key
+//! lookup also work with bounded positioned reads. Higher-level entity
+//! names retain owned bytes only where their lifetime requires it.
 //!
 //! The tree is a property of the *file*, and the reader in `cbvault-format`
 //! addresses records by id only: a record's first nine bytes are its place in

@@ -54,8 +54,8 @@ mod tests;
 pub use convert::{ConvertStats, DEFAULT_BATCH, convert_parallel, for_each_game, for_each_range};
 pub use namebase::{Entities, Found, Name, Via};
 pub use search::{
-    AllOf, Filter, Hit, IdPage, IdPagePlan, IdScan, IdSet, Match, PositionQuery, PositionSearch, Range, Scan,
-    SearchContext, SearchStats, any_player, for_each_position_key, scan, scan_id_page, scan_ids, scan_ids_range,
+    AllOf, EntityName, Filter, Hit, IdPage, IdPagePlan, IdScan, IdSet, Match, PositionQuery, PositionSearch, Range,
+    Scan, SearchContext, SearchStats, any_player, for_each_position_key, scan, scan_id_page, scan_ids, scan_ids_range,
     scan_range,
 };
 pub use sink::{GameHeaderRef, GameRef, GameSink};
@@ -257,7 +257,23 @@ pub enum HeaderSource<'a> {
     TwoCbh(&'a cbvault_format::twocbh::Headers),
 }
 
-impl HeaderSource<'_> {
+impl<'a> HeaderSource<'a> {
+    /// Classic wire-level header index, if applicable.
+    pub fn as_classic(&self) -> Option<&'a CbhHeaders> {
+        match self {
+            Self::Classic(h) => Some(h),
+            Self::TwoCbh(_) => None,
+        }
+    }
+
+    /// 2CBH wire-level header index, if applicable.
+    pub fn as_twocbh(&self) -> Option<&'a cbvault_format::twocbh::Headers> {
+        match self {
+            Self::Classic(_) => None,
+            Self::TwoCbh(h) => Some(h),
+        }
+    }
+
     /// Total record slots, including deleted and guiding text entries.
     pub fn records(&self) -> u32 {
         match self {
@@ -267,13 +283,51 @@ impl HeaderSource<'_> {
     }
 }
 
-/// Generation-aware borrowed entity store. Use this instead of the legacy
-/// classic-only `Database::entities()` on a database of unknown generation.
+/// Generation-aware low-level entity store.
 pub enum EntitySource<'a> {
     /// Classic .cbp/.cbt/.cbc/.cbs namebases.
     Classic(&'a Entities),
     /// Native .2lid table.
     TwoCbh(&'a cbvault_format::twocbh::Entities),
+}
+
+impl<'a> EntitySource<'a> {
+    /// Classic wire-level entity access, if applicable.
+    pub fn as_classic(&self) -> Option<&'a Entities> {
+        match self {
+            Self::Classic(e) => Some(e),
+            Self::TwoCbh(_) => None,
+        }
+    }
+
+    /// 2CBH wire-level entity access, if applicable.
+    pub fn as_twocbh(&self) -> Option<&'a cbvault_format::twocbh::Entities> {
+        match self {
+            Self::Classic(_) => None,
+            Self::TwoCbh(e) => Some(e),
+        }
+    }
+
+    /// Resolve a display name across generations and I/O modes.
+    /// Missing or unsupported entity kinds (2CBH teams) return a blank name.
+    pub fn name(&self, entity: Entity, id: i64) -> Result<EntityName<'a>> {
+        match self {
+            Self::Classic(e) => match u32::try_from(id) {
+                Ok(id) => EntityName::classic_from_entity(e, entity, id),
+                Err(_) => Ok(EntityName::blank()),
+            },
+            Self::TwoCbh(e) => {
+                let (last, first) = match entity {
+                    Entity::Player => e.player_name(id)?.unwrap_or_default(),
+                    Entity::Tournament => e.tournament_name(id)?.unwrap_or_default(),
+                    Entity::Annotator => (e.title(id)?.unwrap_or_default().into(), "".into()),
+                    Entity::Source => (e.source(id)?.unwrap_or_default().into(), "".into()),
+                    Entity::Team => return Ok(EntityName::blank()),
+                };
+                Ok(EntityName::from_native(last, first))
+            }
+        }
+    }
 }
 
 /// A read-only view of one ChessBase database.
@@ -492,8 +546,7 @@ impl Database {
         }
     }
 
-    /// Entity store of the actual generation; unlike `entities`, this
-    /// never interprets the interleaved .2lid table as classic namebases.
+    /// Entity store of the actual generation, with unified name resolution.
     pub fn entity_source(&self) -> EntitySource<'_> {
         match &self.backend {
             Backend::Classic(c) => EntitySource::Classic(&c.entities),
@@ -501,61 +554,11 @@ impl Database {
         }
     }
 
-    /// Fallible classic-only header accessor for callers that need classic
-    /// wire bytes, instead of panicking on a v2 source.
-    pub fn try_classic_headers(&self) -> Result<&CbhHeaders> {
-        match &self.backend {
-            Backend::Classic(c) => Ok(&c.headers),
-            Backend::TwoCbh(_) => {
-                Err(Error::corrupt(&self.base, 0, "classic headers are unavailable on 2CBH; use header_source()"))
-            }
-        }
-    }
-
-    /// Fallible classic-only entity accessor for legacy consumers.
-    pub fn try_classic_entities(&self) -> Result<&Entities> {
-        match &self.backend {
-            Backend::Classic(c) => Ok(&c.entities),
-            Backend::TwoCbh(_) => {
-                Err(Error::corrupt(&self.base, 0, "classic entities are unavailable on 2CBH; use entity_source()"))
-            }
-        }
-    }
-
-    /// The `.cbh` header file, for callers certain the database is classic.
-    /// On v2, prefer the non-panicking `header_source` or `try_classic_headers`.
-    pub fn headers_file(&self) -> &CbhHeaders {
-        match &self.backend {
-            Backend::Classic(c) => &c.headers,
-            Backend::TwoCbh(_) => panic!("headers_file is only available on classic databases"),
-        }
-    }
-
-    /// Classic namebases; only call after checking generation is Classic.
-    /// For a safe v2-aware alternative, use `entity_source`.
-    pub fn entities(&self) -> &Entities {
-        match &self.backend {
-            Backend::Classic(c) => &c.entities,
-            Backend::TwoCbh(_) => {
-                panic!("entities() is only available on classic databases; use twocbh_entities() for 2CBH")
-            }
-        }
-    }
-
-    /// The 2CBH headers, when the database is 2CBH.
-    pub fn twocbh_headers(&self) -> Option<&cbvault_format::twocbh::Headers> {
-        match &self.backend {
-            Backend::Classic(_) => None,
-            Backend::TwoCbh(t) => Some(&t.headers),
-        }
-    }
-
-    /// The 2CBH entities, when the database is 2CBH.
-    pub fn twocbh_entities(&self) -> Option<&cbvault_format::twocbh::Entities> {
-        match &self.backend {
-            Backend::Classic(_) => None,
-            Backend::TwoCbh(t) => Some(&t.entities),
-        }
+    // Internal classic-only conversion path: mismatch is an error, not a panic.
+    fn require_classic_entities(&self) -> Result<&Entities> {
+        self.entity_source()
+            .as_classic()
+            .ok_or_else(|| Error::corrupt(&self.base, 0, "classic conversion requires classic entities"))
     }
 
     /// The 64-bit offsets of a set whose moves or annotations pass 4 GiB, when
@@ -674,32 +677,25 @@ impl std::fmt::Debug for HeaderRef<'_> {
     }
 }
 
-/// What one game of a list looks like: its header record and the names its
-/// entity ids resolve to, all borrowed.
-///
-/// The names are [`Name`]s — slices of the mapped namebase, not decoded
-/// strings — so a list of eleven million games allocates nothing and copies
-/// nothing: a caller that wants `&str` takes [`Name::as_str`], which answers
-/// for every name the database stores as UTF-8, and decodes the rest through
-/// [`Name::push_text`].
-#[derive(Clone, Copy)]
+/// One game header with resolved names across both formats and I/O modes.
+#[derive(Clone)]
 pub struct HeaderRef<'a> {
     /// The record's id in `.cbh`.
     pub id: u32,
     /// The header record as stored.
     pub header: GameHeaderRef<'a>,
     /// The white player: a last name and a forename, in one record.
-    pub white: Name<'a>,
+    pub white: EntityName<'a>,
     /// The black player.
-    pub black: Name<'a>,
+    pub black: EntityName<'a>,
     /// The tournament: a title, and a place in [`HeaderRef::site`].
-    pub event: Name<'a>,
+    pub event: EntityName<'a>,
     /// The tournament's place.
-    pub site: Name<'a>,
+    pub site: EntityName<'a>,
     /// The game's annotator, or a blank name.
-    pub annotator: Name<'a>,
+    pub annotator: EntityName<'a>,
     /// The game's source, or a blank name.
-    pub source: Name<'a>,
+    pub source: EntityName<'a>,
 }
 
 /// What a walk over the headers of a database met.
@@ -758,11 +754,11 @@ const LIST_BATCH: u32 = 8192;
 /// three of the five lookups per record into a comparison.
 #[derive(Debug)]
 struct Memo<'db> {
-    white: Option<(u32, Name<'db>)>,
-    black: Option<(u32, Name<'db>)>,
-    event: Option<(u32, Name<'db>)>,
-    annotator: Option<(u32, Name<'db>)>,
-    source: Option<(u32, Name<'db>)>,
+    white: Option<(i64, EntityName<'db>)>,
+    black: Option<(i64, EntityName<'db>)>,
+    event: Option<(i64, EntityName<'db>)>,
+    annotator: Option<(i64, EntityName<'db>)>,
+    source: Option<(i64, EntityName<'db>)>,
 }
 
 impl<'db> Memo<'db> {
@@ -776,7 +772,7 @@ impl<'db> Memo<'db> {
     /// The remembered name borrows the same mapped namebase, so it stays valid
     /// for as long as the database does; nothing is re-read and nothing is
     /// allocated on a hit.
-    fn resolve(&mut self, entities: &'db Entities, entity: Entity, id: u32) -> Result<Name<'db>> {
+    fn resolve(&mut self, entities: &EntitySource<'db>, entity: Entity, id: i64) -> Result<EntityName<'db>> {
         let slot = match (entity, id) {
             (Entity::Player, _) if self.white.as_ref().is_some_and(|(seen, _)| *seen == id) => &mut self.white,
             (Entity::Player, _) if self.black.as_ref().is_some_and(|(seen, _)| *seen == id) => &mut self.black,
@@ -785,20 +781,16 @@ impl<'db> Memo<'db> {
             (Entity::Annotator, _) => &mut self.annotator,
             _ => &mut self.source,
         };
-        if let Some((seen, name)) = *slot
-            && seen == id
+        if let Some((seen, name)) = slot.as_ref()
+            && *seen == id
         {
-            return Ok(name);
+            return Ok(name.clone());
         }
-        let name = entities.name(entity, id)?.unwrap_or(BLANK);
-        *slot = Some((id, name));
+        let name = entities.name(entity, id)?;
+        *slot = Some((id, name.clone()));
         Ok(name)
     }
 }
-
-/// The name of an entity the database does not have: empty, never `None`, so a
-/// caller never has to decide what a missing name means.
-const BLANK: Name<'static> = Name::blank();
 
 /// An iterator over the game headers of a database, with the entity names each
 /// record's ids resolve to.
@@ -808,13 +800,9 @@ const BLANK: Name<'static> = Name::blank();
 /// — guiding texts, records marked deleted, records past the last game — are
 /// skipped, and counted in the [`HeaderStats`] the bulk walk reports.
 ///
-/// The iterator **lends**: its items borrow both the memory map and the
-/// iterator's own remembered names, so `next` takes and returns borrows of
-/// `self` rather than being a `std::iter::Iterator`. That is what makes the
-/// names free: an item that owned five decoded names would copy 700 bytes per
-/// record, and eleven million times that is not a game list. Use
-/// [`Headers::for_each`] for the bulk form, which is what the eleven-million
-/// record measurement is taken on.
+/// Header windows are bounded. Names borrow mapped bytes or retain owned
+/// storage where necessary; no move or annotation payload is read.
+/// Use [`Headers::try_for_each`] to propagate errors.
 pub struct Headers<'db> {
     db: &'db Database,
     /// The id of the next record to read.
@@ -831,6 +819,7 @@ pub struct Headers<'db> {
     index: u32,
     memo: Memo<'db>,
     stats: HeaderStats,
+    exhausted: bool,
 }
 
 impl<'db> Headers<'db> {
@@ -846,6 +835,7 @@ impl<'db> Headers<'db> {
             index: 0,
             memo: Memo::new(),
             stats: HeaderStats::default(),
+            exhausted: false,
         }
     }
 
@@ -869,33 +859,56 @@ impl<'db> Headers<'db> {
         Ok(self.stats)
     }
 
-    /// Reads the next batch of records, from the map where there is one.
+    /// Reads the next batch of records, borrowing when mapped.
     fn fill(&mut self) -> Result<()> {
-        let Backend::Classic(c) = &self.db.backend else {
-            return Ok(());
-        };
         let count = LIST_BATCH.min(self.last - self.at + 1);
-        let bytes = count as usize * 46;
-        let at = u64::from(self.at) * 46;
-        let file = c.headers.db_file();
-        self.batch_first = self.at;
-        self.batch_len = count;
-        self.index = 0;
-        self.at += count;
-        self.batch = match file.slice_at(at, bytes) {
+        let source = self.db.header_source();
+        let (file, stride) = match &source {
+            HeaderSource::Classic(h) => (h.db_file(), 46),
+            HeaderSource::TwoCbh(h) => (h.db_file(), cbvault_format::twocbh::RECORD_SIZE),
+        };
+        let bytes = count as usize * stride;
+        let at = u64::from(self.at) * stride as u64;
+        let batch = match file.slice_at(at, bytes) {
             Some(slice) => Records::Mapped(slice),
             None => {
-                let mut owned = match std::mem::replace(&mut self.batch, Records::Mapped(&[])) {
+                let mut owned = match std::mem::take(&mut self.batch) {
                     Records::Owned(bytes) => bytes,
                     Records::Mapped(_) => Vec::new(),
                 };
-                owned.clear();
                 owned.resize(bytes, 0);
-                c.headers.read_records(self.batch_first, count, &mut owned)?;
+                let read = match source {
+                    HeaderSource::Classic(h) => h.read_records(self.at, count, &mut owned)?,
+                    HeaderSource::TwoCbh(h) => h.read_records(self.at, count, &mut owned)?,
+                };
+                if read != count {
+                    return Err(Error::corrupt(self.db.base(), at, "short header window"));
+                }
                 Records::Owned(owned)
             }
         };
+        self.batch = batch;
+        self.batch_first = self.at;
+        self.batch_len = count;
+        self.index = 0;
+        if self.at.saturating_add(count - 1) == self.last {
+            self.exhausted = true;
+        } else {
+            self.at += count;
+        }
         Ok(())
+    }
+}
+
+impl<'db> Headers<'db> {
+    fn resolve(&mut self, header: GameHeaderRef<'db>) -> Result<HeaderRef<'db>> {
+        let entities = self.db.entity_source();
+        let white = self.memo.resolve(&entities, Entity::Player, header.white())?;
+        let black = self.memo.resolve(&entities, Entity::Player, header.black())?;
+        let (event, site) = self.memo.resolve(&entities, Entity::Tournament, header.tournament())?.split();
+        let annotator = self.memo.resolve(&entities, Entity::Annotator, header.annotator())?;
+        let source = self.memo.resolve(&entities, Entity::Source, header.source())?;
+        Ok(HeaderRef { id: header.id(), header, white, black, event, site, annotator, source })
     }
 }
 
@@ -910,57 +923,42 @@ impl<'db> Iterator for Headers<'db> {
     /// [`Database::records`] and [`Database::game_count`] the number a caller
     /// reports.
     fn next(&mut self) -> Option<Result<HeaderRef<'db>>> {
-        let db: &'db Database = self.db;
-        if let Backend::TwoCbh(t) = &db.backend {
-            while self.at <= self.last {
-                let id = self.at;
-                self.at += 1;
-                let header = match t.headers.record(id) {
-                    Ok(h) => h,
-                    Err(e) => return Some(Err(e)),
-                };
-                if header.is_deleted() {
-                    self.stats.deleted += 1;
-                    continue;
-                }
-                match header.kind() {
-                    RecordKind::Game => {}
-                    RecordKind::Text => {
-                        self.stats.texts += 1;
-                        continue;
-                    }
-                    RecordKind::Analysis | RecordKind::Unknown(_) => {
-                        self.stats.unknown += 1;
-                        continue;
-                    }
-                }
-                self.stats.games += 1;
-                return Some(Ok(HeaderRef {
-                    id,
-                    header: GameHeaderRef::TwoCbh(header),
-                    white: BLANK,
-                    black: BLANK,
-                    event: BLANK,
-                    site: BLANK,
-                    annotator: BLANK,
-                    source: BLANK,
-                }));
-            }
-            return None;
-        }
-
         loop {
             if self.index >= self.batch_len {
-                if self.at > self.last {
+                if self.exhausted || self.at > self.last {
                     return None;
                 }
                 if let Err(e) = self.fill() {
+                    self.exhausted = true;
+                    self.index = self.batch_len;
                     return Some(Err(e));
                 }
             }
             let index = self.index;
             self.index += 1;
-            let Some(header) = self.batch.get(self.batch_first, index) else { continue };
+            let id = self.batch_first + index;
+            let header = match self.db.generation() {
+                Generation::Classic => self.batch.get(self.batch_first, index).map(GameHeaderRef::from),
+                Generation::TwoCbh => {
+                    use cbvault_format::twocbh::{GameHeader, RECORD_SIZE};
+                    let at = index as usize * RECORD_SIZE;
+                    self.batch
+                        .as_slice()
+                        .get(at..at + RECORD_SIZE)
+                        .and_then(|b| <&[u8; RECORD_SIZE]>::try_from(b).ok())
+                        .map(|b| GameHeaderRef::from(GameHeader::from_bytes(id, b)))
+                }
+                Generation::Unknown => None,
+            };
+            let Some(header) = header else {
+                self.exhausted = true;
+                self.index = self.batch_len;
+                return Some(Err(Error::NoSuchGame { id }));
+            };
+            if header.is_deleted() {
+                self.stats.deleted += 1;
+                continue;
+            }
             match header.kind() {
                 RecordKind::Game => {}
                 RecordKind::Text => {
@@ -972,30 +970,7 @@ impl<'db> Iterator for Headers<'db> {
                     continue;
                 }
             }
-            if header.is_deleted() {
-                self.stats.deleted += 1;
-                continue;
-            }
-            let entities = db.entities();
-            let resolved = (|| -> Result<HeaderRef<'db>> {
-                let white = self.memo.resolve(entities, Entity::Player, header.white())?;
-                let black = self.memo.resolve(entities, Entity::Player, header.black())?;
-                let tournament = self.memo.resolve(entities, Entity::Tournament, header.tournament())?;
-                let event = Name::of(tournament.last());
-                let site = Name::of(tournament.first());
-                let annotator = self.memo.resolve(entities, Entity::Annotator, header.annotator())?;
-                let source = self.memo.resolve(entities, Entity::Source, header.source())?;
-                Ok(HeaderRef {
-                    id: header.id(),
-                    header: GameHeaderRef::ClassicOwned(header),
-                    white,
-                    black,
-                    event,
-                    site,
-                    annotator,
-                    source,
-                })
-            })();
+            let resolved = self.resolve(header);
             match resolved {
                 Ok(item) => {
                     self.stats.games += 1;
@@ -1027,12 +1002,7 @@ impl Database {
     /// [`Database::records`]. Only a caller that needs the exact number for a
     /// report should pay for it.
     pub fn game_count(&self) -> Result<u64> {
-        let mut headers = self.headers();
-        let stats = {
-            for _ in headers.by_ref() {}
-            headers.stats()
-        };
-        Ok(stats.games)
+        search::count_games(self)
     }
 
     /// The header record of game `id`, borrowed from the mapped `.cbh` with no copy
@@ -1047,24 +1017,24 @@ impl Database {
                 if let Some(bytes) =
                     c.headers.db_file().slice_at(at, 46).and_then(|slice| <&[u8; 46]>::try_from(slice).ok())
                 {
-                    Ok(GameHeaderRef::Classic(cbvault_format::cbh::GameHeaderRef::from_bytes(id, bytes)))
+                    Ok(GameHeaderRef::from(cbvault_format::cbh::GameHeaderRef::from_bytes(id, bytes)))
                 } else {
-                    Ok(GameHeaderRef::ClassicOwned(c.headers.record(id)?))
+                    Ok(GameHeaderRef::from(c.headers.record(id)?))
                 }
             }
             Backend::TwoCbh(t) => {
                 let header = t.headers.record(id)?;
-                Ok(GameHeaderRef::TwoCbh(header))
+                Ok(GameHeaderRef::from(header))
             }
         }
     }
 
     /// The byte offset of `header`'s move record, in `.cbg`.
     pub fn move_offset(&self, header: &GameHeaderRef<'_>) -> Result<u64> {
-        match header {
-            GameHeaderRef::Classic(h) => self.offset_of(h.id(), h.moves_offset(), h.annotations_offset()),
-            GameHeaderRef::ClassicOwned(h) => self.offset_of(h.id(), h.moves_offset(), h.annotations_offset()),
-            GameHeaderRef::TwoCbh(h) => Ok(h.moves_offset()),
+        if let Some(h) = header.as_classic() {
+            self.offset_of(h.id(), h.moves_offset(), h.annotations_offset())
+        } else {
+            Ok(header.moves_offset())
         }
     }
 
@@ -1128,7 +1098,7 @@ impl Database {
                 let bytes = convert::move_record(self.moves()?, at, &mut record)?;
                 let game = GameMoves::parse(&self.members.moves, bytes)?;
                 buf.walk(id, at, &game)?;
-                walk::resolve_names(&header, self.entities(), buf)?;
+                walk::resolve_names(&header, self.require_classic_entities()?, buf)?;
                 buf.view(id, header, self, want_annotations)
             }
             Backend::TwoCbh(t) => {
@@ -1239,7 +1209,8 @@ impl V2HeaderWindow<'_> {
 impl Database {
     fn v2_header_window<'a>(&'a self, first: u32, last: u32, scratch: &'a mut Vec<u8>) -> Result<V2HeaderWindow<'a>> {
         use cbvault_format::twocbh::RECORD_SIZE;
-        let headers = self.twocbh_headers().ok_or_else(|| Error::corrupt(self.base(), 0, "not a v2 header file"))?;
+        let headers =
+            self.header_source().as_twocbh().ok_or_else(|| Error::corrupt(self.base(), 0, "not a v2 header file"))?;
         if first == 0 || first > last || last > headers.games() {
             return Err(Error::NoSuchGame { id: if first == 0 || first > last { first } else { last } });
         }

@@ -336,7 +336,7 @@ fn record(failures: &Mutex<Vec<String>>, limit: usize, message: String) {
 }
 
 /// Exports 2CBH databases in parallel.
-pub fn export_span_report_v2(
+fn export_span_report_v2(
     base: &Path,
     out: &mut impl Write,
     threads: usize,

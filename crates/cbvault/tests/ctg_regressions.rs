@@ -5,7 +5,7 @@
 //! All tests use purely synthetic, procedurally generated CTG fixtures from
 //! `cbvault-fixtures`. Zero proprietary ChessBase files or bytes are committed.
 
-use cbvault::book::Book;
+use cbvault::book::ScanBook;
 use cbvault_chess::ctg as chess_ctg;
 use cbvault_chess::ctg::MoveError;
 use cbvault_fixtures::TempDb;
@@ -22,7 +22,7 @@ fn minimal_synthetic_book_opens_and_probes() {
     let ctg_bytes = minimal_valid_book();
     let path = temp.write(".ctg", &ctg_bytes);
 
-    let book = Book::open(&path).expect("synthetic book must open cleanly");
+    let book = ScanBook::open(&path).expect("synthetic book must open cleanly");
     assert_eq!(book.pages(), 2);
     assert!(book.damaged().is_empty(), "clean book must have no damaged pages");
 
@@ -52,7 +52,7 @@ fn connected_synthetic_parent_child_verifies_children() {
     let ctg_bytes = connected_parent_child_book();
     let path = temp.write(".ctg", &ctg_bytes);
 
-    let book = Book::open(&path).expect("synthetic book must open cleanly");
+    let book = ScanBook::open(&path).expect("synthetic book must open cleanly");
     assert!(book.damaged().is_empty());
 
     let report = book.verify(true).expect("child verification succeeds");
@@ -70,7 +70,7 @@ fn bug_a_index_pages_detects_unclosed_page() {
     let ctg_bytes = malformed_unclosed_book();
     let path = temp.write(".ctg", &ctg_bytes);
 
-    let book = Book::open(&path).expect("open handles recoverable damaged page");
+    let book = ScanBook::open(&path).expect("open handles recoverable damaged page");
     assert_eq!(
         book.damaged().len(),
         1,
@@ -88,11 +88,11 @@ fn bug_a_verify_pages_detects_unclosed_page() {
     let ctg_bytes = malformed_unclosed_book();
     let path = temp.write(".ctg", &ctg_bytes);
 
-    let book = Book::open(&path).expect("open handles recoverable damaged page");
+    let book = ScanBook::open(&path).expect("open handles recoverable damaged page");
     let report = book.verify(false).expect("verify completes");
     assert_eq!(
         report.damaged_pages, 1,
-        "Book::verify(false) must report damaged_pages == 1 when entries do not end at bytes-used mark"
+        "ScanBook::verify(false) must report damaged_pages == 1 when entries do not end at bytes-used mark"
     );
 }
 
@@ -102,7 +102,7 @@ fn unknown_move_byte_exposes_typed_error() {
     let ctg_bytes = unknown_move_byte_book();
     let path = temp.write(".ctg", &ctg_bytes);
 
-    let book = Book::open(&path).expect("open book");
+    let book = ScanBook::open(&path).expect("open book");
     let report = book.verify(false).expect("verify book");
     assert_eq!(report.entries, 1);
     assert_eq!(report.moves_unknown, 1);
@@ -156,14 +156,14 @@ fn rare_promoted_move_codes_decode_to_expected_chess_moves() {
 }
 
 /// End-to-end integration test for the 5 rare promoted move bytes via `MOVE_TABLE`.
-/// Verifies full byte-to-move decoding through `Book::probe` and `Book::verify`.
+/// Verifies full byte-to-move decoding through `ScanBook::probe` and `ScanBook::verify`.
 #[test]
 fn rare_promoted_move_bytes_decode_via_move_table() {
     let temp = TempDb::create("ctg_promoted_vectors_table");
     let ctg_bytes = promoted_test_vectors_book();
     let path = temp.write(".ctg", &ctg_bytes);
 
-    let book = Book::open(&path).expect("open book");
+    let book = ScanBook::open(&path).expect("open book");
     assert!(book.damaged().is_empty());
 
     let report = book.verify(false).expect("verify book");
@@ -196,7 +196,7 @@ fn rare_promoted_move_bytes_decode_via_move_table() {
 fn stats_only_and_tree_match_full_probes() {
     let temp = TempDb::create("ctg_stats_tree");
     let path = temp.write(".ctg", &connected_parent_child_book());
-    let book = Book::open(&path).unwrap();
+    let book = ScanBook::open(&path).unwrap();
     let board = Board::startpos();
     let root = book.probe(&board).unwrap().unwrap();
     let tree = book.probe_tree(&board).unwrap().unwrap();
@@ -224,7 +224,7 @@ fn stats_only_and_tree_match_full_probes() {
     assert!(book.probe_tree(&missing).unwrap().is_none());
     let temp = TempDb::create("ctg_stats_unknown");
     let path = temp.write(".ctg", &unknown_move_byte_book());
-    let book = Book::open(path).unwrap();
+    let book = ScanBook::open(path).unwrap();
     let tree = book.probe_tree(&board).unwrap().unwrap();
     assert!(tree.parent.moves[0].mv.is_err());
     assert!(tree.children[0].is_none());

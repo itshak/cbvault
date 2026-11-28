@@ -19,7 +19,10 @@ use cbvault_format::game::{Date, Eco, GameResult, Head, RecordKind};
 /// A header record borrowed from either a classic `.cbh` or 2CBH `.2cbh` database.
 /// A borrowed or owned game header across supported database generations.
 #[derive(Clone, Copy)]
-pub enum GameHeaderRef<'a> {
+pub struct GameHeaderRef<'a>(HeaderStorage<'a>);
+
+#[derive(Clone, Copy)]
+enum HeaderStorage<'a> {
     /// A borrowed classic 46-byte `.cbh` header record.
     Classic(cbvault_format::cbh::GameHeaderRef<'a>),
     /// An owned classic 46-byte `.cbh` header record.
@@ -37,19 +40,19 @@ impl std::fmt::Debug for GameHeaderRef<'_> {
 impl<'a> GameHeaderRef<'a> {
     /// Borrows the classic header if this is a classic record.
     pub fn as_classic(&self) -> Option<cbvault_format::cbh::GameHeaderRef<'_>> {
-        match self {
-            Self::Classic(h) => Some(*h),
-            Self::ClassicOwned(h) => {
+        match &self.0 {
+            HeaderStorage::Classic(h) => Some(*h),
+            HeaderStorage::ClassicOwned(h) => {
                 Some(cbvault_format::cbh::GameHeaderRef::from_bytes(h.id(), h.bytes().try_into().unwrap()))
             }
-            Self::TwoCbh(_) => None,
+            HeaderStorage::TwoCbh(_) => None,
         }
     }
 
     /// Borrows the 2CBH header if this is a 2CBH record.
     pub fn as_twocbh(&self) -> Option<&cbvault_format::twocbh::GameHeader> {
-        match self {
-            Self::TwoCbh(h) => Some(h),
+        match &self.0 {
+            HeaderStorage::TwoCbh(h) => Some(h),
             _ => None,
         }
     }
@@ -57,190 +60,190 @@ impl<'a> GameHeaderRef<'a> {
     /// Raw bytes of the header record.
     #[inline]
     pub fn bytes(&self) -> &[u8] {
-        match self {
-            Self::Classic(h) => h.bytes(),
-            Self::ClassicOwned(h) => h.bytes(),
-            Self::TwoCbh(h) => h.bytes(),
+        match &self.0 {
+            HeaderStorage::Classic(h) => h.bytes(),
+            HeaderStorage::ClassicOwned(h) => h.bytes(),
+            HeaderStorage::TwoCbh(h) => h.bytes(),
         }
     }
 
     /// Game or record identifier (1-based).
     #[inline]
     pub fn id(&self) -> u32 {
-        match self {
-            Self::Classic(h) => h.id(),
-            Self::ClassicOwned(h) => h.id(),
-            Self::TwoCbh(h) => h.id(),
+        match &self.0 {
+            HeaderStorage::Classic(h) => h.id(),
+            HeaderStorage::ClassicOwned(h) => h.id(),
+            HeaderStorage::TwoCbh(h) => h.id(),
         }
     }
 
     /// Whether this record is marked as deleted.
     #[inline]
     pub fn is_deleted(&self) -> bool {
-        match self {
-            Self::Classic(h) => h.is_deleted(),
-            Self::ClassicOwned(h) => h.is_deleted(),
-            Self::TwoCbh(h) => h.is_deleted(),
+        match &self.0 {
+            HeaderStorage::Classic(h) => h.is_deleted(),
+            HeaderStorage::ClassicOwned(h) => h.is_deleted(),
+            HeaderStorage::TwoCbh(h) => h.is_deleted(),
         }
     }
 
     /// The kind of record (game, text, analysis, unknown).
     #[inline]
     pub fn kind(&self) -> RecordKind {
-        match self {
-            Self::Classic(h) => h.kind(),
-            Self::ClassicOwned(h) => h.kind(),
-            Self::TwoCbh(h) => h.kind(),
+        match &self.0 {
+            HeaderStorage::Classic(h) => h.kind(),
+            HeaderStorage::ClassicOwned(h) => h.kind(),
+            HeaderStorage::TwoCbh(h) => h.kind(),
         }
     }
 
     /// Moves record byte offset in moves container.
     #[inline]
     pub fn moves_offset(&self) -> u64 {
-        match self {
-            Self::Classic(h) => u64::from(h.moves_offset()),
-            Self::ClassicOwned(h) => u64::from(h.moves_offset()),
-            Self::TwoCbh(h) => h.moves_offset(),
+        match &self.0 {
+            HeaderStorage::Classic(h) => u64::from(h.moves_offset()),
+            HeaderStorage::ClassicOwned(h) => u64::from(h.moves_offset()),
+            HeaderStorage::TwoCbh(h) => h.moves_offset(),
         }
     }
 
     /// Annotations record byte offset in annotations container.
     #[inline]
     pub fn annotations_offset(&self) -> u64 {
-        match self {
-            Self::Classic(h) => u64::from(h.annotations_offset()),
-            Self::ClassicOwned(h) => u64::from(h.annotations_offset()),
-            Self::TwoCbh(h) => h.annotations_offset(),
+        match &self.0 {
+            HeaderStorage::Classic(h) => u64::from(h.annotations_offset()),
+            HeaderStorage::ClassicOwned(h) => u64::from(h.annotations_offset()),
+            HeaderStorage::TwoCbh(h) => h.annotations_offset(),
         }
     }
 
     /// White player entity key or ID.
     #[inline]
     pub fn white(&self) -> i64 {
-        match self {
-            Self::Classic(h) => i64::from(h.white()),
-            Self::ClassicOwned(h) => i64::from(h.white()),
-            Self::TwoCbh(h) => h.white(),
+        match &self.0 {
+            HeaderStorage::Classic(h) => i64::from(h.white()),
+            HeaderStorage::ClassicOwned(h) => i64::from(h.white()),
+            HeaderStorage::TwoCbh(h) => h.white(),
         }
     }
 
     /// Black player entity key or ID.
     #[inline]
     pub fn black(&self) -> i64 {
-        match self {
-            Self::Classic(h) => i64::from(h.black()),
-            Self::ClassicOwned(h) => i64::from(h.black()),
-            Self::TwoCbh(h) => h.black(),
+        match &self.0 {
+            HeaderStorage::Classic(h) => i64::from(h.black()),
+            HeaderStorage::ClassicOwned(h) => i64::from(h.black()),
+            HeaderStorage::TwoCbh(h) => h.black(),
         }
     }
 
     /// Tournament entity key or ID.
     #[inline]
     pub fn tournament(&self) -> i64 {
-        match self {
-            Self::Classic(h) => i64::from(h.tournament()),
-            Self::ClassicOwned(h) => i64::from(h.tournament()),
-            Self::TwoCbh(h) => h.tournament(),
+        match &self.0 {
+            HeaderStorage::Classic(h) => i64::from(h.tournament()),
+            HeaderStorage::ClassicOwned(h) => i64::from(h.tournament()),
+            HeaderStorage::TwoCbh(h) => h.tournament(),
         }
     }
 
     /// Annotator entity key or ID.
     #[inline]
     pub fn annotator(&self) -> i64 {
-        match self {
-            Self::Classic(h) => i64::from(h.annotator()),
-            Self::ClassicOwned(h) => i64::from(h.annotator()),
-            Self::TwoCbh(h) => h.annotator(),
+        match &self.0 {
+            HeaderStorage::Classic(h) => i64::from(h.annotator()),
+            HeaderStorage::ClassicOwned(h) => i64::from(h.annotator()),
+            HeaderStorage::TwoCbh(h) => h.annotator(),
         }
     }
 
     /// Source entity key or ID.
     #[inline]
     pub fn source(&self) -> i64 {
-        match self {
-            Self::Classic(h) => i64::from(h.source()),
-            Self::ClassicOwned(h) => i64::from(h.source()),
-            Self::TwoCbh(h) => h.source(),
+        match &self.0 {
+            HeaderStorage::Classic(h) => i64::from(h.source()),
+            HeaderStorage::ClassicOwned(h) => i64::from(h.source()),
+            HeaderStorage::TwoCbh(h) => h.source(),
         }
     }
 
     /// Played date as recorded in the header.
     #[inline]
     pub fn played_date(&self) -> Date {
-        match self {
-            Self::Classic(h) => h.played_date(),
-            Self::ClassicOwned(h) => h.played_date(),
-            Self::TwoCbh(h) => h.played_date(),
+        match &self.0 {
+            HeaderStorage::Classic(h) => h.played_date(),
+            HeaderStorage::ClassicOwned(h) => h.played_date(),
+            HeaderStorage::TwoCbh(h) => h.played_date(),
         }
     }
 
     /// Game result.
     #[inline]
     pub fn result(&self) -> GameResult {
-        match self {
-            Self::Classic(h) => h.result(),
-            Self::ClassicOwned(h) => h.result(),
-            Self::TwoCbh(h) => h.result(),
+        match &self.0 {
+            HeaderStorage::Classic(h) => h.result(),
+            HeaderStorage::ClassicOwned(h) => h.result(),
+            HeaderStorage::TwoCbh(h) => h.result(),
         }
     }
 
     /// Round and subround numbers.
     #[inline]
     pub fn round(&self) -> (i32, i32) {
-        match self {
-            Self::Classic(h) => (i32::from(h.round()), i32::from(h.subround())),
-            Self::ClassicOwned(h) => (i32::from(h.round()), i32::from(h.subround())),
-            Self::TwoCbh(h) => (i32::from(h.round()), i32::from(h.subround())),
+        match &self.0 {
+            HeaderStorage::Classic(h) => (i32::from(h.round()), i32::from(h.subround())),
+            HeaderStorage::ClassicOwned(h) => (i32::from(h.round()), i32::from(h.subround())),
+            HeaderStorage::TwoCbh(h) => (i32::from(h.round()), i32::from(h.subround())),
         }
     }
 
     /// White and black Elo ratings.
     #[inline]
     pub fn elo(&self) -> (i32, i32) {
-        match self {
-            Self::Classic(h) => (i32::from(h.white_elo()), i32::from(h.black_elo())),
-            Self::ClassicOwned(h) => (i32::from(h.white_elo()), i32::from(h.black_elo())),
-            Self::TwoCbh(h) => (i32::from(h.white_elo()), i32::from(h.black_elo())),
+        match &self.0 {
+            HeaderStorage::Classic(h) => (i32::from(h.white_elo()), i32::from(h.black_elo())),
+            HeaderStorage::ClassicOwned(h) => (i32::from(h.white_elo()), i32::from(h.black_elo())),
+            HeaderStorage::TwoCbh(h) => (i32::from(h.white_elo()), i32::from(h.black_elo())),
         }
     }
 
     /// White player's Elo rating.
     #[inline]
     pub fn white_elo(&self) -> u16 {
-        match self {
-            Self::Classic(h) => h.white_elo(),
-            Self::ClassicOwned(h) => h.white_elo(),
-            Self::TwoCbh(h) => h.white_elo().max(0) as u16,
+        match &self.0 {
+            HeaderStorage::Classic(h) => h.white_elo(),
+            HeaderStorage::ClassicOwned(h) => h.white_elo(),
+            HeaderStorage::TwoCbh(h) => h.white_elo().max(0) as u16,
         }
     }
 
     /// Black player's Elo rating.
     #[inline]
     pub fn black_elo(&self) -> u16 {
-        match self {
-            Self::Classic(h) => h.black_elo(),
-            Self::ClassicOwned(h) => h.black_elo(),
-            Self::TwoCbh(h) => h.black_elo().max(0) as u16,
+        match &self.0 {
+            HeaderStorage::Classic(h) => h.black_elo(),
+            HeaderStorage::ClassicOwned(h) => h.black_elo(),
+            HeaderStorage::TwoCbh(h) => h.black_elo().max(0) as u16,
         }
     }
 
     /// ECO opening code.
     #[inline]
     pub fn eco(&self) -> Eco {
-        match self {
-            Self::Classic(h) => h.eco(),
-            Self::ClassicOwned(h) => h.eco(),
-            Self::TwoCbh(h) => h.eco(),
+        match &self.0 {
+            HeaderStorage::Classic(h) => h.eco(),
+            HeaderStorage::ClassicOwned(h) => h.eco(),
+            HeaderStorage::TwoCbh(h) => h.eco(),
         }
     }
 
     /// Move count (plies or fullmoves depending on stored format).
     #[inline]
     pub fn move_count(&self) -> i32 {
-        match self {
-            Self::Classic(h) => i32::from(h.move_count()),
-            Self::ClassicOwned(h) => i32::from(h.move_count()),
-            Self::TwoCbh(h) => i32::from(h.move_count()),
+        match &self.0 {
+            HeaderStorage::Classic(h) => i32::from(h.move_count()),
+            HeaderStorage::ClassicOwned(h) => i32::from(h.move_count()),
+            HeaderStorage::TwoCbh(h) => i32::from(h.move_count()),
         }
     }
 }
@@ -268,10 +271,10 @@ impl<'a> Head for GameHeaderRef<'a> {
         self.annotator()
     }
     fn other(&self) -> Option<(i64, i64)> {
-        match self {
-            Self::Classic(h) => h.other(),
-            Self::ClassicOwned(h) => h.other(),
-            Self::TwoCbh(h) => h.other(),
+        match &self.0 {
+            HeaderStorage::Classic(h) => h.other(),
+            HeaderStorage::ClassicOwned(h) => h.other(),
+            HeaderStorage::TwoCbh(h) => h.other(),
         }
     }
     fn result(&self) -> GameResult {
@@ -293,29 +296,29 @@ impl<'a> Head for GameHeaderRef<'a> {
         self.move_count()
     }
     fn bytes(&self) -> &[u8] {
-        match self {
-            Self::Classic(h) => h.bytes(),
-            Self::ClassicOwned(h) => h.bytes(),
-            Self::TwoCbh(h) => h.bytes(),
+        match &self.0 {
+            HeaderStorage::Classic(h) => h.bytes(),
+            HeaderStorage::ClassicOwned(h) => h.bytes(),
+            HeaderStorage::TwoCbh(h) => h.bytes(),
         }
     }
 }
 
 impl<'a> From<cbvault_format::cbh::GameHeaderRef<'a>> for GameHeaderRef<'a> {
     fn from(h: cbvault_format::cbh::GameHeaderRef<'a>) -> Self {
-        GameHeaderRef::Classic(h)
+        GameHeaderRef(HeaderStorage::Classic(h))
     }
 }
 
 impl<'a> From<cbvault_format::cbh::GameHeader> for GameHeaderRef<'a> {
     fn from(h: cbvault_format::cbh::GameHeader) -> Self {
-        GameHeaderRef::ClassicOwned(h)
+        GameHeaderRef(HeaderStorage::ClassicOwned(h))
     }
 }
 
 impl<'a> From<cbvault_format::twocbh::GameHeader> for GameHeaderRef<'a> {
     fn from(h: cbvault_format::twocbh::GameHeader) -> Self {
-        GameHeaderRef::TwoCbh(h)
+        GameHeaderRef(HeaderStorage::TwoCbh(h))
     }
 }
 

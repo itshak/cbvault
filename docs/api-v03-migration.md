@@ -1,0 +1,49 @@
+# Migrating to cbvault 0.3
+
+This is the unreleased integration target. See ADR-008 for the pre-1.0 policy.
+
+## Metadata
+
+```rust
+use cbvault::bridge::{Database, ReadMode};
+use cbvault_format::cbh::Entity;
+let db = Database::open_with_mode("MyDatabase.2cbh", ReadMode::Positioned)?;
+for row in db.headers() {
+    let row = row?;
+    println!("{} – {}", row.white.last_text(), row.black.last_text());
+}
+let name = db.entity_source().name(Entity::Player, 1)?;
+let mut display = String::new();
+name.push_text(&mut display);
+```
+
+No public storage variants remain in EntityName or GameHeaderRef. For raw
+format-specific inspection, use the optional as_classic/as_twocbh methods
+on header views, header_source or entity_source. EntityName::last and first
+return raw bytes; the text methods decode classic code-page fields.
+Equality compares decoded fields rather than storage representations.
+The former Match::player helper is replaced by EntityName::push_text.
+
+## Opening books
+
+```rust
+use cbvault::book::{Book, Probe};
+let book = Book::open("MyBook.ctg")?;
+match book.probe(&gigachess::Board::startpos())? {
+    Probe::Found(position) => println!("{}", position.stats.games),
+    Probe::Absent => println!("Not in book"),
+    Probe::UnverifiedMiss => println!("Damage prevents a definitive answer"),
+}
+let report = book.verify(true)?;
+assert!(report.ok(true));
+```
+
+Book replaces AdaptiveBook. The original Book (scan-only) is now ScanBook.
+NativeBook requires native companions. Book::open_with_options accepts
+BookOptions { read_mode, lookup }; VerifyOnFirstLookup is the default,
+VerifyAtOpen establishes routing eagerly and rejects damaged fallback,
+and VerifyOnMiss opts in to quick but potentially non-preferred hits.
+NativeProbe becomes Probe. No compatibility aliases are retained.
+
+A known CTG overflow marker is not a decoded move. Opt in to discovery of
+possible child positions separately; do not present those as recorded edges.

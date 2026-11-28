@@ -31,7 +31,7 @@ fn positioned_name_resolution_and_named_scans_match_mapped() {
     let mapped = Database::open_with_mode(fixture.base(), ReadMode::MappedPreferred).unwrap();
     let low = Database::open_with_mode(fixture.base(), ReadMode::Positioned).unwrap();
     for db in [&mapped, &low] {
-        let entities = db.entities();
+        let entities = db.entity_source().as_classic().unwrap();
         assert_eq!(entities.find_players("Shared").unwrap(), vec![a, c, z]);
         assert_eq!(entities.find_players_prefix("Share").unwrap(), vec![a, c, z]);
         assert!(entities.find_players("Missing").unwrap().is_empty());
@@ -51,6 +51,22 @@ fn positioned_name_resolution_and_named_scans_match_mapped() {
         assert!(found.contains(&(a, "Shared, Élice".to_string())));
         assert!(entities.with_name(Entity::Player, u32::MAX, |n| n.is_none()).unwrap());
     }
+    let mut mapped_list = mapped.headers();
+    let mut low_list = low.headers();
+    for (x, y) in mapped_list.by_ref().zip(low_list.by_ref()) {
+        let (x, y) = (x.unwrap(), y.unwrap());
+        assert_eq!(x.id, y.id);
+        assert_eq!(x.header.bytes(), y.header.bytes());
+        assert_eq!(x.white, y.white);
+        assert_eq!(x.black, y.black);
+        assert_eq!(x.event, y.event);
+        assert_eq!(x.site, y.site);
+        assert_eq!(x.white.last_text(), y.white.last_text());
+        assert_eq!(x.white.first_text(), y.white.first_text());
+    }
+    assert_eq!(mapped_list.stats().games, 17000);
+    assert_eq!(mapped_list.stats(), low_list.stats());
+    assert_eq!(low.game_count().unwrap(), 17000);
     for filter in [Filter::All, Filter::player(a), Filter::player(z)] {
         let expected = scan(&mapped, &filter, 1).unwrap();
         for threads in [1, 4] {

@@ -314,7 +314,8 @@ fn a_list_reads_the_headers_and_the_names_and_nothing_else() {
         assert_eq!(header.event.last(), b"Paris");
         assert_eq!(header.site.as_str(), Some("FRA"));
         let mut text = String::new();
-        assert!(Match::player(&header.white, &mut text));
+        assert!(!header.white.is_empty());
+        header.white.push_text(&mut text);
         assert_eq!(text, "Keres, Paul");
         seen += 1;
     }
@@ -641,7 +642,7 @@ fn a_name_resolves_to_the_id_the_namebase_answers_with() {
     let db = fixture("bridge-find", 8);
     with_trees(&db);
     let database = Database::open(db.base()).expect("open");
-    let entities = database.entities();
+    let entities = database.entity_source().as_classic().unwrap();
 
     let cases = [
         (Entity::Player, "Keres"),
@@ -703,7 +704,8 @@ fn a_name_resolves_to_the_id_the_namebase_answers_with() {
 fn a_name_predicate_is_resolved_once_and_pushed_down_to_the_records() {
     let db = fixture("bridge-pushdown", 200);
     let database = Database::open(db.base()).expect("open");
-    let id = database.entities().find_player("Keres").expect("a lookup").expect("Keres is there");
+    let id =
+        database.entity_source().as_classic().unwrap().find_player("Keres").expect("a lookup").expect("Keres is there");
 
     // The same predicate at every thread count yields the same ids, ascending.
     let mut reference = None;
@@ -914,7 +916,7 @@ fn a_shared_last_name_resolves_to_every_player_with_it() {
     let db = builder.write("namebase-shared");
     let database = Database::open(db.base()).expect("open");
 
-    let found = database.entities().find_players("Kasparov").expect("find");
+    let found = database.entity_source().as_classic().unwrap().find_players("Kasparov").expect("find");
     assert_eq!(
         found,
         vec![kasparov_a, kasparov_b, kasparov_c],
@@ -923,21 +925,22 @@ fn a_shared_last_name_resolves_to_every_player_with_it() {
 
     // The single-id lookup still works and is one of them — it is kept because a
     // caller that only wants *an* id should not pay for the whole set.
-    let one = database.entities().find_player("Kasparov").expect("find one").expect("some id");
+    let one =
+        database.entity_source().as_classic().unwrap().find_player("Kasparov").expect("find one").expect("some id");
     assert!(found.contains(&one), "find_player must agree with find_players");
 
     // A distinct name is unaffected, and a longer name is not swept in.
-    assert_eq!(database.entities().find_players("Kamsky").expect("find"), vec![kamsky]);
+    assert_eq!(database.entity_source().as_classic().unwrap().find_players("Kamsky").expect("find"), vec![kamsky]);
     assert_eq!(
-        database.entities().find_players("Kasparovsky").expect("find"),
+        database.entity_source().as_classic().unwrap().find_players("Kasparovsky").expect("find"),
         vec![kasparov_long],
         "a longer name must not match a shorter prefix of it"
     );
 
     // A name the file does not hold is empty, not an error and not id 0 — a
     // filter built over [0] would match every game with a blank player.
-    assert!(database.entities().find_players("Nobody").expect("find").is_empty());
-    assert!(database.entities().find_players("").expect("find").is_empty());
+    assert!(database.entity_source().as_classic().unwrap().find_players("Nobody").expect("find").is_empty());
+    assert!(database.entity_source().as_classic().unwrap().find_players("").expect("find").is_empty());
 }
 
 /// Every entity namebase gets the same treatment, because the same bug would
@@ -954,7 +957,7 @@ fn every_namebase_resolves_all_of_its_matches() {
     builder.game(&[0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
     let db = builder.write("namebase-all");
     let database = Database::open(db.base()).expect("open");
-    let entities = database.entities();
+    let entities = database.entity_source().as_classic().unwrap();
 
     // ChessBase reuses a tournament title across years and sites, so "all of
     // them" is the only honest answer for a title search.
@@ -1015,7 +1018,7 @@ fn criteria_compose_and_each_one_narrows_the_result() {
 
     let db = builder.write("criteria-compose");
     let database = Database::open(db.base()).expect("open");
-    let entities = database.entities();
+    let entities = database.entity_source().as_classic().unwrap();
 
     let ids = entities.find_players("Kasparov").expect("find");
     assert_eq!(ids, vec![kasparov], "one Kasparov in this fixture");
@@ -1081,7 +1084,7 @@ fn namebase_every_holder_returned_on_damaged_tree() {
     std::fs::write(&cbp_path, &bytes).expect("write broken cbp");
 
     let database = Database::open(db.base()).expect("open");
-    let entities = database.entities();
+    let entities = database.entity_source().as_classic().unwrap();
 
     let found = entities.find_players("Kasparov").expect("find_players");
     assert_eq!(found, vec![k_0, k_1, k_2], "all Kasparov IDs must be returned even with severed tree links");
@@ -1101,7 +1104,7 @@ fn namebase_find_all_equals_exhaustive_scan() {
     builder.game(&[0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
     let db = builder.write("namebase-scan-eq");
     let database = Database::open(db.base()).expect("open");
-    let entities = database.entities();
+    let entities = database.entity_source().as_classic().unwrap();
 
     for name in ["Kasparov", "Fischer", "Karpov", "Kasparovsky", "Nobody", ""] {
         let find = entities.find_players(name).expect("find");

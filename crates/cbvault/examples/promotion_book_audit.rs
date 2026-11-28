@@ -1,14 +1,14 @@
 //! Compare a CTG book against independently enumerated source PGN move edges.
 //! A missing edge is reported, never treated as a successfully decoded move.
 #![allow(missing_docs)]
-use cbvault::book::Book;
+use cbvault::book::ScanBook;
 use gigachess::fen::parse_fen;
 use std::io::{self, BufRead};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args().nth(1).ok_or("usage: promotion_book_audit <book.ctg> < edges.tsv")?;
     let strict = std::env::args().skip(2).any(|a| a == "--strict");
-    let book = Book::open(path)?;
+    let book = ScanBook::open(path)?;
     let mut failures = 0u64;
     let mut counts = std::collections::BTreeMap::<&str, u64>::new();
     println!("case\tfen\texpected\tstatus\tchild_present\tstored_moves");

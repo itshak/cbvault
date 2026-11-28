@@ -12,7 +12,7 @@
 
 use std::time::Instant;
 
-use cbvault::book::{AdaptiveBook, Book, BookPosition, BookPositionStats, NativeBook, NativeProbe};
+use cbvault::book::{Book, BookPosition, BookPositionStats, NativeBook, Probe, ScanBook};
 use gigachess::Board;
 
 use super::{USAGE, json_str};
@@ -30,9 +30,9 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> CliResult {
 }
 
 /// Opens a book, timing the index build.
-fn open(path: &str) -> Result<(Book, f64), Box<dyn std::error::Error>> {
+fn open(path: &str) -> Result<(ScanBook, f64), Box<dyn std::error::Error>> {
     let t0 = Instant::now();
-    let book = Book::open(path)?;
+    let book = ScanBook::open(path)?;
     Ok((book, t0.elapsed().as_secs_f64()))
 }
 
@@ -150,11 +150,12 @@ fn run_probe(mut args: impl Iterator<Item = String>) -> CliResult {
     };
     play_moves(&mut board, &moves)?;
     let t0 = Instant::now();
-    let book = AdaptiveBook::open(&path)?;
+    let book = Book::open(&path)?;
     let secs = t0.elapsed().as_secs_f64();
     let tree = match book.probe_tree(&board)? {
-        NativeProbe::Found(tree) => Some(tree),
-        NativeProbe::Absent | NativeProbe::UnverifiedMiss => None,
+        Probe::Found(tree) => Some(tree),
+        Probe::Absent => None,
+        Probe::UnverifiedMiss => return Err("book damage prevents an authoritative miss".into()),
     };
     let Some(tree) = tree else {
         if json {

@@ -278,8 +278,7 @@ let bulk = Database::open_with_mode("Mega.2cbh", ReadMode::MappedPreferred)?;
 ```
 
 The two handles can coexist without changing environment variables. All lazy
-opens through each handle inherit its policy. Classic borrowed-name listings
-still require mapping; ID pages and individual PGN retrieval do not.
+opens through each handle inherit its policy. Both generations support named listings, ID pages and individual PGN retrieval in either mode.
 `MappedPreferred` can fall back to positioned I/O if mapping is unavailable.
 Keep the source companions immutable while either handle exists; mapping is
 not a snapshot and positioned reads cannot ensure cross-file consistency.
@@ -290,7 +289,7 @@ not a snapshot and positioned reads cannot ensure cross-file consistency.
 let db = Database::open("Mega Database 2025/Mega Database 2025")?;   // or any member
 for header in db.headers() {
     let header = header?;
-    println!("{} {} - {}", header.id, header.white.last().unwrap_or(b"?"), header.black.last().unwrap_or(b"?"));
+    println!("{} {} - {}", header.id, header.white.last_text(), header.black.last_text());
 }
 ```
 
@@ -299,12 +298,12 @@ for header in db.headers() {
 ways: by renaming `.cbg` away after the database is open and listing the whole
 set, and by the same trick for a tag scan.
 
-`HeaderRef.header` is the 46-byte record **owned**, so a caller can keep a list
-of them; the names are [`Name`]s, one or two borrowed field slices, so a list of
-eleven million games allocates nothing and copies nothing. `Name::as_str()`
-answers for a name the database already stores as UTF-8 — every name of the
-reference set but 356 of its 463,262 players — and `Match::player(&name, &mut
-String)` decodes any of them, joined as `Last, First`.
+`HeaderRef.header` is an opaque generation-aware header view. Its names are
+`EntityName` values with private storage; use `last_text()`, `first_text()`
+or `push_text(&mut String)` for decoded display fields, or `last()` and
+`first()` for raw field bytes. Mapped names borrow valid source data.
+Positioned names retain owned bytes when needed; both generations resolve
+player, event, site, annotator and source names without reading moves.
 
 Records that are not games are skipped and tallied in `Headers::stats`:
 `Database::records()` is what the file states (11,151,119) and
@@ -349,10 +348,12 @@ A name resolves to one entity id, once, and the scan compares that id per
 record:
 
 ```rust
-let id = db.entities().find_player("Kasparov")?.expect("no such player");
-let found = scan(&db, &Filter::player(id), 10)?;
+let source = db.entity_source();
+let classic = source.as_classic().expect("classic CBH");
+let ids = classic.find_players("Kasparov")?;
+let found = scan(&db, &any_player(&ids), 10)?;
 for m in found.matches() {
-    println!("{} {} - {}", m.id, m.white.last().unwrap_or(b"?"), m.black.last().unwrap_or(b"?"));
+    println!("{} {} - {}", m.id, m.white.last_text(), m.black.last_text());
 }
 ```
 
@@ -454,11 +455,9 @@ against a 15 M/s budget (5.1–5.8s for full 11.1M-game position scan).
 
 ## Known limits
 
-- **Names need the memory map.** Every `Name` is a borrowed slice of the mapped
-  namebase, which is what makes an eleven-million-game list allocation-free. A
-  build without the `mmap` feature reports that with a typed error rather than
-  quietly copying. (The `mmap` feature is on by default and is what every
-  number here was measured with.)
+- **Borrowed low-level classic name views** require mapping. The unified
+  `EntitySource::name`, `EntityName` and callback `Entities::with_name`
+  APIs support either I/O mode.
 - **A game with variations costs one allocation**, in the decoder's per-game
   variation stack — see [Allocations](#allocations). A build of the bridge
   cannot fix that without a change to `cbvault-chess`.
@@ -476,7 +475,7 @@ against a 15 M/s budget (5.1–5.8s for full 11.1M-game position scan).
 ### Classic metadata searches without mmap
 
 Classic named scans support positioned reads, preserving raw code-page bytes
-in `SearchName::ClassicOwned` and sharing repeated entities within a bounded
+in private `EntityName` storage and sharing repeated entities within a bounded
 header chunk. Mapped names still borrow bytes directly. Exact and prefix
 entity lookup, entity enumeration, and text rendering support both I/O modes.
 Use `Entities::with_name` for a short-lived callback in either mode;
@@ -485,5 +484,8 @@ entity key table reads bounded record windows rather than mapping the entire
 namebase. Named scans still materialize their entire result; use ID paging
 for bounded result memory.
 
-Consumers matching every `SearchName` variant must accommodate
-`ClassicOwned`, or use the storage-independent accessor methods.
+The former public `SearchName` enum is removed. Use `EntityName` accessors;
+its storage representation is not a consumer contract. `GameHeaderRef`
+likewise hides borrowed/owned storage. Access format-specific headers via
+`as_classic()` or `as_twocbh()`. `Database::header_source()` and
+`entity_source()` replace the panicking classic-only accessors.

@@ -111,7 +111,7 @@ Exhaustive structural, chess-semantic, CTO/CTB routing, differential, fuzz, conc
 
 The local real-book validation branch is the base of the combined reader
 integration. Explicit per-reader I/O policies apply to CTG/CTO/CTB and the
-scan fallback. `AdaptiveBook::open_verified` validates complete routing (or
+scan fallback. The former `AdaptiveBook::open_verified` (now `Book` with `LookupPolicy::VerifyAtOpen`) validates complete routing (or
 scans on failure) before returning any lookup result; it rejects structurally
 damaged fallback sources. Ordinary adaptive opening retains its fast exact
 hit behavior: before validation, a stale directory may conceal an earlier
@@ -273,3 +273,16 @@ markers. Without `--allow-overflow`, the default remains strict. JSON
 distinguishes `accepted` from `fully_decoded`; unknown bytes, illegal
 fixed moves, missing checked children, duplicate keys and damage still
 fail under either policy.
+
+
+### v0.3 opening-book API
+
+Use `Book::open` as the standard adaptive reader. It opens native
+companions quickly, validates before the first lookup, and falls back to
+`ScanBook` if native routing is inconsistent. `LookupPolicy::VerifyOnMiss`
+is an explicit latency-oriented policy and can return a non-preferred
+exact hit before validation; `VerifyAtOpen` eagerly validates and rejects
+damaged scan fallback. `Probe` distinguishes found, absent and uncertain
+misses. `Book::verify` uses the native-only verifier when strict routing
+permits; otherwise it retains the reason for fallback. `NativeBook` and
+`ScanBook` remain distinct diagnostic backends, not compatibility aliases.

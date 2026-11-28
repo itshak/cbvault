@@ -110,6 +110,39 @@ fn test_2cbh_bridge_read_and_pgn() {
     assert_eq!(headers.stats().texts, 1);
     assert_eq!(headers.stats().deleted, 1);
 
+    for mode in [cbvault::bridge::ReadMode::MappedPreferred, cbvault::bridge::ReadMode::Positioned] {
+        let db = Database::open_with_mode(temp.base(), mode).unwrap();
+        let names: Vec<_> = db
+            .headers()
+            .map(|h| {
+                let h = h.unwrap();
+                (
+                    h.id,
+                    h.white.last_text().into_owned(),
+                    h.white.first_text().into_owned(),
+                    h.black.last_text().into_owned(),
+                    h.event.last_text().into_owned(),
+                    h.site.last_text().into_owned(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                (
+                    1,
+                    "Kasparov".into(),
+                    "Garry".into(),
+                    "Deep Blue".into(),
+                    "Man vs Machine".into(),
+                    "Philadelphia".into()
+                ),
+                (4, "Deep Blue".into(), "".into(), "Kasparov".into(), "Man vs Machine".into(), "Philadelphia".into())
+            ]
+        );
+        assert_eq!(db.game_count().unwrap(), 2);
+    }
+
     // 3. Read single game
     let mut buf = GameBuf::new();
     let game1 = db.game(1, &mut buf).expect("game 1 reads");
@@ -339,7 +372,7 @@ fn test_twocbh_results_and_tournament_types() {
     assert!(pgn4.contains("[Result \"0-1\"]"), "{pgn4}");
 
     // Check tournament entity
-    let entities = db.twocbh_entities().unwrap();
+    let entities = db.entity_source().as_twocbh().unwrap();
     let tour = entities.tournament(blitz_tour).unwrap().unwrap();
     assert_eq!(tour.title, "World Blitz");
     assert_eq!(tour.place, "Samarkand");
@@ -454,8 +487,8 @@ fn v2_unified_header_and_entity_sources_are_safe_and_typed() {
     builder.write_to(&temp);
 
     let db = Database::open(temp.base()).unwrap();
-    assert!(db.try_classic_headers().is_err());
-    assert!(db.try_classic_entities().is_err());
+    assert!(db.header_source().as_classic().is_none());
+    assert!(db.entity_source().as_classic().is_none());
     match db.header_source() {
         HeaderSource::TwoCbh(h) => assert_eq!(h.games(), 1),
         HeaderSource::Classic(_) => panic!("2CBH must not be presented as classic headers"),

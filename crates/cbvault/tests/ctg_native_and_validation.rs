@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Barrier};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use cbvault::book::{AdaptiveBook, Book, DiscoveredPromotion, LookupMode, NativeBook, NativeProbe};
+use cbvault::book::{Book, DiscoveredPromotion, LookupMode, NativeBook, Probe, ScanBook};
 use cbvault_chess::ctg::{key_candidates, stored_form};
 use cbvault_format::ctg::cto::validate_directory_bytes;
 use cbvault_format::ctg::{Entries, PAGE_SIZE};
@@ -195,26 +195,23 @@ fn small_book_high_gt_slots_opens_validates_and_matches_scan() {
     dir.write("small.cto", &cto);
     dir.write("small.ctb", &ctb);
 
-    let scan = Book::open(&path).unwrap();
+    let scan = ScanBook::open(&path).unwrap();
     assert!(scan.verify(true).unwrap().ok(true));
 
     let native = NativeBook::open(&path).unwrap();
     assert_eq!(native.bounds(), (7, 0, 8));
     assert_eq!(native.validate().unwrap(), 2);
 
-    let adaptive = AdaptiveBook::open(&path).unwrap();
+    let adaptive = quick_book(&path).unwrap();
     assert_eq!(adaptive.mode(), LookupMode::NativeUnverified);
-    assert_eq!(adaptive.probe_tree(&root).unwrap(), NativeProbe::Found(scan.probe_tree(&root).unwrap().unwrap()));
+    assert_eq!(adaptive.probe_tree(&root).unwrap(), Probe::Found(scan.probe_tree(&root).unwrap().unwrap()));
     assert_eq!(adaptive.mode(), LookupMode::NativeUnverified);
 
     let missing = parse_fen("7k/8/8/8/8/8/8/K7 w - - 0 1").unwrap();
-    assert_eq!(adaptive.probe(&missing).unwrap(), NativeProbe::Absent);
+    assert_eq!(adaptive.probe(&missing).unwrap(), Probe::Absent);
     assert_eq!(adaptive.mode(), LookupMode::NativeValidated);
-    assert_eq!(
-        adaptive.probe_tree(&after_e4).unwrap(),
-        NativeProbe::Found(scan.probe_tree(&after_e4).unwrap().unwrap())
-    );
-    assert_eq!(adaptive.probe_tree(&missing).unwrap(), NativeProbe::Absent);
+    assert_eq!(adaptive.probe_tree(&after_e4).unwrap(), Probe::Found(scan.probe_tree(&after_e4).unwrap().unwrap()));
+    assert_eq!(adaptive.probe_tree(&missing).unwrap(), Probe::Absent);
 }
 
 #[test]
@@ -227,8 +224,8 @@ fn native_and_adaptive_uppercase_extensions_open_cleanly() {
 
     let native = NativeBook::open(&path).unwrap();
     assert_eq!(native.validate().unwrap(), 3);
-    let adaptive = AdaptiveBook::open(&path).unwrap();
-    assert!(matches!(adaptive.probe(&Board::startpos()).unwrap(), NativeProbe::Found(_)));
+    let adaptive = quick_book(&path).unwrap();
+    assert!(matches!(adaptive.probe(&Board::startpos()).unwrap(), Probe::Found(_)));
 }
 
 #[test]
@@ -241,9 +238,9 @@ fn all_nineteen_corruption_scenarios_fail_closed_or_fall_back() {
     {
         let dir = TempDir::new("c1");
         let missing_ctg = dir.path.join("none.ctg");
-        assert!(Book::open(&missing_ctg).is_err());
+        assert!(ScanBook::open(&missing_ctg).is_err());
         assert!(NativeBook::open(&missing_ctg).is_err());
-        assert!(AdaptiveBook::open(&missing_ctg).is_err());
+        assert!(quick_book(&missing_ctg).is_err());
     }
     // 2. Missing .cto -> Native fails, Adaptive falls back to Scan
     {
@@ -251,9 +248,9 @@ fn all_nineteen_corruption_scenarios_fail_closed_or_fall_back() {
         let p = dir.write("b.ctg", &ctg);
         dir.write("b.ctb", &ctb);
         assert!(NativeBook::open(&p).is_err());
-        let ab = AdaptiveBook::open(&p).unwrap();
+        let ab = quick_book(&p).unwrap();
         assert_eq!(ab.mode(), LookupMode::Scan);
-        assert!(matches!(ab.probe(&root).unwrap(), NativeProbe::Found(_)));
+        assert!(matches!(ab.probe(&root).unwrap(), Probe::Found(_)));
     }
     // 3. Missing .ctb -> Native fails, Adaptive falls back to Scan
     {
@@ -261,21 +258,21 @@ fn all_nineteen_corruption_scenarios_fail_closed_or_fall_back() {
         let p = dir.write("b.ctg", &ctg);
         dir.write("b.cto", &cto);
         assert!(NativeBook::open(&p).is_err());
-        let ab = AdaptiveBook::open(&p).unwrap();
+        let ab = quick_book(&p).unwrap();
         assert_eq!(ab.mode(), LookupMode::Scan);
     }
     // 4. Empty .ctg (0 bytes)
     {
         let dir = TempDir::new("c4");
         let p = dir.write("b.ctg", &[]);
-        assert!(Book::open(&p).is_err());
+        assert!(ScanBook::open(&p).is_err());
         assert!(NativeBook::open(&p).is_err());
     }
     // 5. Truncated header page (< 4096 bytes)
     {
         let dir = TempDir::new("c5");
         let p = dir.write("b.ctg", &[0u8; 4095]);
-        assert!(Book::open(&p).is_err());
+        assert!(ScanBook::open(&p).is_err());
     }
     // 6. Non-multiple of 4096 bytes (.ctg trailing truncated page)
     {
@@ -283,7 +280,7 @@ fn all_nineteen_corruption_scenarios_fail_closed_or_fall_back() {
         let mut bad = ctg.clone();
         bad.extend_from_slice(&[0u8; 512]);
         let p = dir.write("b.ctg", &bad);
-        assert!(Book::open(&p).is_err());
+        assert!(ScanBook::open(&p).is_err());
     }
     // 7. Empty / truncated .cto header (< 16 bytes)
     {
@@ -292,7 +289,7 @@ fn all_nineteen_corruption_scenarios_fail_closed_or_fall_back() {
         dir.write("b.cto", &cto[..12]);
         dir.write("b.ctb", &ctb);
         assert!(NativeBook::open(&p).is_err());
-        assert_eq!(AdaptiveBook::open(&p).unwrap().mode(), LookupMode::Scan);
+        assert_eq!(quick_book(&p).unwrap().mode(), LookupMode::Scan);
     }
     // 8. Truncated .cto slot table (size mismatch)
     {
@@ -301,7 +298,7 @@ fn all_nineteen_corruption_scenarios_fail_closed_or_fall_back() {
         dir.write("b.cto", &cto[..cto.len() - 4]);
         dir.write("b.ctb", &ctb);
         assert!(NativeBook::open(&p).is_err());
-        assert_eq!(AdaptiveBook::open(&p).unwrap().mode(), LookupMode::Scan);
+        assert_eq!(quick_book(&p).unwrap().mode(), LookupMode::Scan);
     }
     // 9. Truncated .ctb bitmap
     {
@@ -310,7 +307,7 @@ fn all_nineteen_corruption_scenarios_fail_closed_or_fall_back() {
         dir.write("b.cto", &cto);
         dir.write("b.ctb", &ctb[..12]); // high=8 requires 1 bitmap byte
         assert!(NativeBook::open(&p).is_err());
-        assert_eq!(AdaptiveBook::open(&p).unwrap().mode(), LookupMode::Scan);
+        assert_eq!(quick_book(&p).unwrap().mode(), LookupMode::Scan);
     }
     // 10. Corrupt .cto magic
     {
@@ -321,7 +318,7 @@ fn all_nineteen_corruption_scenarios_fail_closed_or_fall_back() {
         dir.write("b.cto", &bad_cto);
         dir.write("b.ctb", &ctb);
         assert!(NativeBook::open(&p).is_err());
-        assert_eq!(AdaptiveBook::open(&p).unwrap().mode(), LookupMode::Scan);
+        assert_eq!(quick_book(&p).unwrap().mode(), LookupMode::Scan);
     }
     // 11. Corrupt .ctb magic
     {
@@ -332,7 +329,7 @@ fn all_nineteen_corruption_scenarios_fail_closed_or_fall_back() {
         dir.write("b.cto", &cto);
         dir.write("b.ctb", &bad_ctb);
         assert!(NativeBook::open(&p).is_err());
-        assert_eq!(AdaptiveBook::open(&p).unwrap().mode(), LookupMode::Scan);
+        assert_eq!(quick_book(&p).unwrap().mode(), LookupMode::Scan);
     }
     // 12. Invalid .ctb bounds (low > high, low >= slots)
     {
@@ -343,7 +340,7 @@ fn all_nineteen_corruption_scenarios_fail_closed_or_fall_back() {
         dir.write("b.cto", &cto);
         dir.write("b.ctb", &bad_ctb);
         assert!(NativeBook::open(&p).is_err());
-        assert_eq!(AdaptiveBook::open(&p).unwrap().mode(), LookupMode::Scan);
+        assert_eq!(quick_book(&p).unwrap().mode(), LookupMode::Scan);
     }
     // 13. Out-of-range page reference in .cto
     {
@@ -356,8 +353,8 @@ fn all_nineteen_corruption_scenarios_fail_closed_or_fall_back() {
         let nb = NativeBook::open(&p).unwrap();
         assert!(nb.validate().is_err());
         assert!(nb.probe(&root).is_err());
-        let ab = AdaptiveBook::open(&p).unwrap();
-        assert!(matches!(ab.probe(&root).unwrap(), NativeProbe::Found(_)));
+        let ab = quick_book(&p).unwrap();
+        assert!(matches!(ab.probe(&root).unwrap(), Probe::Found(_)));
         assert_eq!(ab.mode(), LookupMode::Scan);
     }
     // 14. Duplicate page reference in .cto
@@ -370,8 +367,8 @@ fn all_nineteen_corruption_scenarios_fail_closed_or_fall_back() {
         dir.write("b.ctb", &ctb);
         let nb = NativeBook::open(&p).unwrap();
         assert!(nb.validate().is_err());
-        let ab = AdaptiveBook::open(&p).unwrap();
-        assert_eq!(ab.probe(&missing).unwrap(), NativeProbe::Absent);
+        let ab = quick_book(&p).unwrap();
+        assert_eq!(ab.probe(&missing).unwrap(), Probe::Absent);
         assert_eq!(ab.mode(), LookupMode::Scan);
     }
     // 15. Unreferenced data page in .ctg + occupied slot < low
@@ -422,11 +419,11 @@ fn all_nineteen_corruption_scenarios_fail_closed_or_fall_back() {
         dir.write("b.ctb", &ctb1);
 
         let nb = NativeBook::open(&p).unwrap();
-        assert_eq!(nb.probe(&root).unwrap(), NativeProbe::UnverifiedMiss);
+        assert_eq!(nb.probe(&root).unwrap(), Probe::UnverifiedMiss);
         assert!(nb.validate().is_err()); // validate catches unroutable key!
-        let ab = AdaptiveBook::open(&p).unwrap();
-        // AdaptiveBook turns the false negative into validation -> fallback Scan -> Found!
-        assert!(matches!(ab.probe(&root).unwrap(), NativeProbe::Found(_)));
+        let ab = quick_book(&p).unwrap();
+        // Book turns the false negative into validation -> fallback Scan -> Found!
+        assert!(matches!(ab.probe(&root).unwrap(), Probe::Found(_)));
         assert_eq!(ab.mode(), LookupMode::Scan);
     }
     // 17. Corrupt page bytes_used / unclosed page / bad key / bit flip inside entry
@@ -435,15 +432,15 @@ fn all_nineteen_corruption_scenarios_fail_closed_or_fall_back() {
         let mut bad = ctg.clone();
         bad[PAGE_SIZE + 3] = 2; // bytes_used = 2 < 4
         let p = dir.write("bad_used.ctg", &bad);
-        assert_eq!(Book::open(&p).unwrap().damaged().len(), 1);
-        assert!(!Book::open(&p).unwrap().verify(false).unwrap().ok(false));
+        assert_eq!(ScanBook::open(&p).unwrap().damaged().len(), 1);
+        assert!(!ScanBook::open(&p).unwrap().verify(false).unwrap().ok(false));
 
         // Flip bits inside trailing entry so bytes_used doesn't close page cleanly
         let mut unclosed = ctg.clone();
         let used = u16::from_be_bytes([unclosed[PAGE_SIZE + 2], unclosed[PAGE_SIZE + 3]]);
         unclosed[PAGE_SIZE + 2..PAGE_SIZE + 4].copy_from_slice(&(used + 1).to_be_bytes());
         let p2 = dir.write("unclosed.ctg", &unclosed);
-        let b2 = Book::open(&p2).unwrap();
+        let b2 = ScanBook::open(&p2).unwrap();
         assert!(!b2.verify(false).unwrap().ok(false));
         assert!(b2.probe(&root).is_err()); // find_on_page validates entries.closed()!
     }
@@ -453,13 +450,13 @@ fn all_nineteen_corruption_scenarios_fail_closed_or_fall_back() {
         let mut k = key_for(&root.to_fen());
         k[0] |= 0x80; // reserved bit 7
         let p = dir.write("bad_bit7.ctg", &build_ctg(&[ctg_page(&[ctg_entry(&k, &[], 1, 1, 0, 0)])]));
-        let rep = Book::open(&p).unwrap().verify(false).unwrap();
+        let rep = ScanBook::open(&p).unwrap().verify(false).unwrap();
         assert!(!rep.ok(false));
         assert_eq!(rep.key_mismatches, 1);
 
         let illegal = ctg_entry(&key_for(&root.to_fen()), &[(0xff, 0), (0x00, 0)], 1, 1, 0, 0);
         let p_mv = dir.write("bad_mv.ctg", &build_ctg(&[ctg_page(&[illegal])]));
-        let rep2 = Book::open(&p_mv).unwrap().verify(false).unwrap();
+        let rep2 = ScanBook::open(&p_mv).unwrap().verify(false).unwrap();
         assert_eq!(rep2.moves_unknown, 1);
         assert_eq!(rep2.moves_illegal, 1);
         assert!(!rep2.ok(false));
@@ -501,7 +498,7 @@ fn duplicate_keys_detected_by_verifier_and_resolved_by_lowest_page() {
     dir.write("dup.cto", &cto);
     dir.write("dup.ctb", &ctb);
 
-    let scan = Book::open(&path).unwrap();
+    let scan = ScanBook::open(&path).unwrap();
     let rep = scan.verify(false).unwrap();
     assert_eq!(rep.duplicate_keys, 1);
     assert!(!rep.ok(false));
@@ -511,8 +508,8 @@ fn duplicate_keys_detected_by_verifier_and_resolved_by_lowest_page() {
     assert!(NativeBook::open(&path).unwrap().verify(false).is_err());
 
     // Native & Adaptive resolve candidate duplicate slots to the lowest physical page (page 1 -> games=11).
-    let ab = AdaptiveBook::open(&path).unwrap();
-    assert_eq!(ab.probe(&root).unwrap(), NativeProbe::Found(p_scan.clone()));
+    let ab = quick_book(&path).unwrap();
+    assert_eq!(ab.probe(&root).unwrap(), Probe::Found(p_scan.clone()));
 
     // Case B: Cross-page duplicate where one copy sits on an unroutable slot triggers validation fallback.
     let dir_fb = TempDir::new("dup_keys_unroutable");
@@ -520,10 +517,10 @@ fn duplicate_keys_detected_by_verifier_and_resolved_by_lowest_page() {
     let (cto_fb, ctb_fb) = build_small_trie_cto_ctb(2);
     dir_fb.write("dup_fb.cto", &cto_fb);
     dir_fb.write("dup_fb.ctb", &ctb_fb);
-    let ab_fb = AdaptiveBook::open(&path_fb).unwrap();
+    let ab_fb = quick_book(&path_fb).unwrap();
     ab_fb.validate().unwrap();
     assert_eq!(ab_fb.mode(), LookupMode::Scan);
-    assert_eq!(ab_fb.probe(&root).unwrap(), NativeProbe::Found(p_scan));
+    assert_eq!(ab_fb.probe(&root).unwrap(), Probe::Found(p_scan));
 
     // Case C: Same-page duplicate keys are also caught and resolve deterministically to the first entry.
     let dir_same = TempDir::new("dup_same_page");
@@ -533,13 +530,13 @@ fn duplicate_keys_detected_by_verifier_and_resolved_by_lowest_page() {
     let spath = dir_same.write("dup_same.ctg", &same_ctg);
     dir_same.write("dup_same.cto", &same_cto);
     dir_same.write("dup_same.ctb", &same_ctb);
-    let same_scan = Book::open(&spath).unwrap();
+    let same_scan = ScanBook::open(&spath).unwrap();
     let same_rep = same_scan.verify(false).unwrap();
     assert_eq!(same_rep.duplicate_keys, 1);
     assert!(!same_rep.ok(false));
     assert_eq!(same_scan.probe(&root).unwrap().unwrap().stats.games, 17);
-    let same_ab = AdaptiveBook::open(&spath).unwrap();
-    assert_eq!(same_ab.probe(&root).unwrap(), NativeProbe::Found(same_scan.probe(&root).unwrap().unwrap()));
+    let same_ab = quick_book(&spath).unwrap();
+    assert_eq!(same_ab.probe(&root).unwrap(), Probe::Found(same_scan.probe(&root).unwrap().unwrap()));
 }
 
 #[test]
@@ -550,8 +547,8 @@ fn concurrent_adaptive_book_validation_and_fallback_are_race_free() {
     let path = dir.write("book.ctg", &ctg);
     dir.write("book.cto", &cto);
     dir.write("book.ctb", &ctb);
-    let ab = Arc::new(AdaptiveBook::open(&path).unwrap());
-    let scan = Arc::new(Book::open(&path).unwrap());
+    let ab = Arc::new(quick_book(&path).unwrap());
+    let scan = Arc::new(ScanBook::open(&path).unwrap());
     let root = Board::startpos();
     let missing = parse_fen("7k/8/8/8/8/8/8/K7 w - - 0 1").unwrap();
     let barrier = Arc::new(Barrier::new(16));
@@ -564,9 +561,9 @@ fn concurrent_adaptive_book_validation_and_fallback_are_race_free() {
             barrier.wait();
             for i in 0..50usize {
                 if (t + i) % 2 == 0 {
-                    assert_eq!(ab.probe(&root).unwrap(), NativeProbe::Found(scan.probe(&root).unwrap().unwrap()));
+                    assert_eq!(ab.probe(&root).unwrap(), Probe::Found(scan.probe(&root).unwrap().unwrap()));
                 } else {
-                    assert_eq!(ab.probe(&missing).unwrap(), NativeProbe::Absent);
+                    assert_eq!(ab.probe(&missing).unwrap(), Probe::Absent);
                 }
             }
         }));
@@ -584,7 +581,7 @@ fn concurrent_adaptive_book_validation_and_fallback_are_race_free() {
     bad_cto[16..20].copy_from_slice(&u32::MAX.to_be_bytes());
     dir2.write("bad.cto", &bad_cto);
     dir2.write("bad.ctb", &ctb);
-    let ab2 = Arc::new(AdaptiveBook::open(&path2).unwrap());
+    let ab2 = Arc::new(quick_book(&path2).unwrap());
     let barrier2 = Arc::new(Barrier::new(16));
     let mut handles2 = Vec::new();
     for _ in 0..16usize {
@@ -592,7 +589,7 @@ fn concurrent_adaptive_book_validation_and_fallback_are_race_free() {
         let barrier2 = Arc::clone(&barrier2);
         handles2.push(std::thread::spawn(move || {
             barrier2.wait();
-            assert!(matches!(ab2.probe(&root).unwrap(), NativeProbe::Found(_)));
+            assert!(matches!(ab2.probe(&root).unwrap(), Probe::Found(_)));
             assert_eq!(ab2.mode(), LookupMode::Scan);
             assert!(ab2.fallback_reason().is_some());
         }));
@@ -610,18 +607,39 @@ fn explicit_book_modes_and_verified_fallback_match_scan() {
     let path = dir.write("mode.ctg", &ctg);
     dir.write("mode.cto", &cto);
     dir.write("mode.ctb", &ctb);
-    let low = AdaptiveBook::open_verified(&path, ReadMode::Positioned).unwrap();
-    let fast = AdaptiveBook::open_verified(&path, ReadMode::MappedPreferred).unwrap();
+    let low = Book::open_with_options(
+        &path,
+        cbvault::book::BookOptions {
+            read_mode: ReadMode::Positioned,
+            lookup: cbvault::book::LookupPolicy::VerifyAtOpen,
+        },
+    )
+    .unwrap();
+    let fast = Book::open_with_options(
+        &path,
+        cbvault::book::BookOptions {
+            read_mode: ReadMode::MappedPreferred,
+            lookup: cbvault::book::LookupPolicy::VerifyAtOpen,
+        },
+    )
+    .unwrap();
     assert_eq!(low.read_mode(), ReadMode::Positioned);
     assert_eq!(fast.read_mode(), ReadMode::MappedPreferred);
     assert_eq!(low.mode(), LookupMode::NativeValidated);
     assert_eq!(low.probe_tree(&Board::startpos()).unwrap(), fast.probe_tree(&Board::startpos()).unwrap());
     drop((low, fast));
     fs::remove_file(path.with_extension("cto")).unwrap();
-    let fallback = AdaptiveBook::open_verified(&path, ReadMode::Positioned).unwrap();
+    let fallback = Book::open_with_options(
+        &path,
+        cbvault::book::BookOptions {
+            read_mode: ReadMode::Positioned,
+            lookup: cbvault::book::LookupPolicy::VerifyAtOpen,
+        },
+    )
+    .unwrap();
     assert_eq!(fallback.mode(), LookupMode::Scan);
     assert_eq!(fallback.read_mode(), ReadMode::Positioned);
-    assert!(matches!(fallback.probe(&Board::startpos()).unwrap(), NativeProbe::Found(_)));
+    assert!(matches!(fallback.probe(&Board::startpos()).unwrap(), Probe::Found(_)));
 }
 
 #[test]
@@ -643,12 +661,31 @@ fn verified_open_does_not_accept_unreachable_preferred_duplicate() {
     let path = dir.write("stale.ctg", &ctg);
     dir.write("stale.cto", &cto);
     dir.write("stale.ctb", &ctb);
-    let fast = AdaptiveBook::open_with_mode(&path, ReadMode::Positioned).unwrap();
-    let NativeProbe::Found(hit) = fast.probe_stats(&root).unwrap() else { panic!("expected native hit") };
+    let fast = Book::open_with_options(
+        &path,
+        cbvault::book::BookOptions {
+            read_mode: ReadMode::Positioned,
+            lookup: cbvault::book::LookupPolicy::VerifyOnMiss,
+        },
+    )
+    .unwrap();
+    let Probe::Found(hit) = fast.probe_stats(&root).unwrap() else { panic!("expected native hit") };
     assert_eq!(hit.stats.games, 99);
-    let verified = AdaptiveBook::open_verified(&path, ReadMode::Positioned).unwrap();
+    let ordinary = Book::open_with_mode(&path, ReadMode::Positioned).unwrap();
+    assert_eq!(ordinary.mode(), LookupMode::NativeUnverified);
+    let Probe::Found(hit) = ordinary.probe_stats(&root).unwrap() else { panic!("default lookup must validate") };
+    assert_eq!(hit.stats.games, 11);
+    assert_eq!(ordinary.mode(), LookupMode::Scan);
+    let verified = Book::open_with_options(
+        &path,
+        cbvault::book::BookOptions {
+            read_mode: ReadMode::Positioned,
+            lookup: cbvault::book::LookupPolicy::VerifyAtOpen,
+        },
+    )
+    .unwrap();
     assert_eq!(verified.mode(), LookupMode::Scan);
-    let NativeProbe::Found(hit) = verified.probe_stats(&root).unwrap() else { panic!("expected recovered hit") };
+    let Probe::Found(hit) = verified.probe_stats(&root).unwrap() else { panic!("expected recovered hit") };
     assert_eq!(hit.stats.games, 11);
 }
 
@@ -728,7 +765,16 @@ fn index_free_stream_is_ordered_bounded_and_recovers_damage() {
         .unwrap();
     assert_eq!((stats.end, stats.errors, stats.delivered, damage), (StreamEnd::Exhausted, 1, 4, 1));
     assert!(!stats.complete());
-    assert!(AdaptiveBook::open_verified(&path, ReadMode::Positioned).is_err());
+    assert!(
+        Book::open_with_options(
+            &path,
+            cbvault::book::BookOptions {
+                read_mode: ReadMode::Positioned,
+                lookup: cbvault::book::LookupPolicy::VerifyAtOpen
+            }
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -793,21 +839,21 @@ fn promotion_and_underpromotion_discovery_distinguishes_parent_continuations() {
     dir.write("underpromo.cto", &cto);
     dir.write("underpromo.ctb", &ctb);
 
-    let scan = Book::open(&path).unwrap();
+    let scan = ScanBook::open(&path).unwrap();
     let r = scan.verify(true).unwrap();
     assert!(r.ok(true), "{r:?}");
     assert_eq!(r.promotions, 3); // strictly c7c8q, f7f8q, e7xf8q
 
     let native = NativeBook::open(&path).unwrap();
     assert_eq!(native.validate().unwrap(), entries.len() as u64);
-    let adaptive = AdaptiveBook::open(&path).unwrap();
+    let adaptive = quick_book(&path).unwrap();
     assert_eq!(adaptive.mode(), LookupMode::NativeUnverified);
 
     let check = |fen: &str, expected: &[(&str, bool, u32)]| {
         let b = parse_fen(fen).unwrap();
         let s_res = scan.probe_promotion_children(&b).unwrap().unwrap();
-        let NativeProbe::Found(n_res) = native.probe_promotion_children(&b).unwrap() else { panic!() };
-        let NativeProbe::Found(a_res) = adaptive.probe_promotion_children(&b).unwrap() else { panic!() };
+        let Probe::Found(n_res) = native.probe_promotion_children(&b).unwrap() else { panic!() };
+        let Probe::Found(a_res) = adaptive.probe_promotion_children(&b).unwrap() else { panic!() };
         assert_eq!(s_res, n_res);
         assert_eq!(n_res, a_res);
 
@@ -830,7 +876,7 @@ fn promotion_and_underpromotion_discovery_distinguishes_parent_continuations() {
     };
 
     check(p_q, &[("c7c8q", true, 10)]);
-    // Escalates unverified AdaptiveBook on first missing candidate cleanly:
+    // Escalates unverified Book on first missing candidate cleanly:
     check(p_n, &[("e7e8n", false, 3)]);
     assert_eq!(adaptive.mode(), LookupMode::NativeValidated);
     check(p_r, &[("d7d8r", false, 2)]);
@@ -842,7 +888,7 @@ fn promotion_and_underpromotion_discovery_distinguishes_parent_continuations() {
 
     let missing_parent = parse_fen("7k/8/8/8/8/8/P7/6K1 w - - 0 1").unwrap();
     assert!(scan.probe_promotion_children(&missing_parent).unwrap().is_none());
-    assert!(matches!(adaptive.probe_promotion_children(&missing_parent).unwrap(), NativeProbe::Absent));
+    assert!(matches!(adaptive.probe_promotion_children(&missing_parent).unwrap(), Probe::Absent));
 }
 
 #[test]
@@ -890,7 +936,7 @@ fn overflow_marker_is_not_a_move_but_can_discover_multiple_legal_children() {
     let (cto, ctb) = build_small_trie_cto_ctb(1);
     dir.write("overflow.cto", &cto);
     dir.write("overflow.ctb", &ctb);
-    let scan = Book::open_with_mode(&path, ReadMode::Positioned).unwrap();
+    let scan = ScanBook::open_with_mode(&path, ReadMode::Positioned).unwrap();
     let parent = scan.probe(&root).unwrap().unwrap();
     assert_eq!(parent.moves[0].mv, Err(MoveError::Overflow));
     assert_eq!(scan.probe_tree(&root).unwrap().unwrap().children, vec![None]);
@@ -899,11 +945,18 @@ fn overflow_marker_is_not_a_move_but_can_discover_multiple_legal_children() {
     assert!(candidates.iter().any(|c| c.mv == a));
     assert!(candidates.iter().any(|c| c.mv == b));
     let native = NativeBook::open_with_mode(&path, ReadMode::Positioned).unwrap();
-    assert_eq!(native.probe_overflow_children(&root).unwrap(), NativeProbe::UnverifiedMiss);
+    assert_eq!(native.probe_overflow_children(&root).unwrap(), Probe::UnverifiedMiss);
     native.validate().unwrap();
-    assert_eq!(native.probe_overflow_children(&root).unwrap(), NativeProbe::Found(candidates.clone()));
-    let adaptive = AdaptiveBook::open_with_mode(&path, ReadMode::Positioned).unwrap();
-    assert_eq!(adaptive.probe_overflow_children(&root).unwrap(), NativeProbe::Found(candidates));
+    assert_eq!(native.probe_overflow_children(&root).unwrap(), Probe::Found(candidates.clone()));
+    let adaptive = Book::open_with_options(
+        &path,
+        cbvault::book::BookOptions {
+            read_mode: ReadMode::Positioned,
+            lookup: cbvault::book::LookupPolicy::VerifyOnMiss,
+        },
+    )
+    .unwrap();
+    assert_eq!(adaptive.probe_overflow_children(&root).unwrap(), Probe::Found(candidates));
     let r = scan.verify(true).unwrap();
     assert_eq!((r.moves_overflow, r.moves_unknown, r.moves_illegal, r.moves_decoded), (1, 0, 0, 0));
     assert!(!r.ok(true));
@@ -932,10 +985,14 @@ fn native_only_verification_matches_scan_and_counts_same_page_duplicates() {
     dir.write("valid.ctb", &ctb);
     for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
         let native = NativeBook::open_with_mode(&path, mode).unwrap();
-        let scan = Book::open_with_mode(&path, mode).unwrap();
+        let scan = ScanBook::open_with_mode(&path, mode).unwrap();
         assert_eq!(native.positions(), None);
         assert_eq!(native.verify(true).unwrap(), scan.verify(true).unwrap());
         assert_eq!(native.positions(), Some(3));
+        let book = Book::open_with_mode(&path, mode).unwrap();
+        assert_eq!(book.verify(true).unwrap(), scan.verify(true).unwrap());
+        assert_eq!(book.index_bytes(), 0);
+        assert_eq!(book.mode(), LookupMode::NativeValidated);
     }
     let k = key_for(&Board::startpos().to_fen());
     let e = ctg_entry(&k, &[], 1, 1, 0, 0);
@@ -944,10 +1001,17 @@ fn native_only_verification_matches_scan_and_counts_same_page_duplicates() {
     dir.write("same.ctb", &ctb);
     for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
         let native = NativeBook::open_with_mode(&path, mode).unwrap();
-        let scan = Book::open_with_mode(&path, mode).unwrap();
+        let scan = ScanBook::open_with_mode(&path, mode).unwrap();
         let report = native.verify(false).unwrap();
         assert_eq!(report, scan.verify(false).unwrap());
         assert_eq!(report.duplicate_keys, 1);
         assert!(!report.ok(false));
     }
+}
+
+fn quick_book(path: impl AsRef<std::path::Path>) -> cbvault::book::Result<Book> {
+    Book::open_with_options(
+        path,
+        cbvault::book::BookOptions { lookup: cbvault::book::LookupPolicy::VerifyOnMiss, ..Default::default() },
+    )
 }

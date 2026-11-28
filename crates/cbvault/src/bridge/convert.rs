@@ -137,7 +137,7 @@ impl<'db> Walker<'db> {
             Ok(header) => header,
             Err(e) => return self.failed(id, e, sink),
         };
-        walk::resolve_names(&header, self.db.entities(), &mut self.buf)?;
+        walk::resolve_names(&header, self.db.require_classic_entities()?, &mut self.buf)?;
         let view = match self.buf.view(id, header, self.db, self.want_annotations) {
             Ok(view) => view,
             // A record that will not read costs the annotations, not the game:
@@ -169,7 +169,7 @@ impl<'db> Walker<'db> {
             Ok(header) => header,
             Err(e) => return self.failed(id, e, sink),
         };
-        if let Some(entities_v2) = self.db.twocbh_entities()
+        if let Some(entities_v2) = self.db.entity_source().as_twocbh()
             && let Err(e) = walk::resolve_names_v2(&header, entities_v2, &mut self.buf)
         {
             return self.failed(id, e, sink);
@@ -349,7 +349,7 @@ impl V2Chunk {
             let header = match window
                 .as_ref()
                 .and_then(|w| w.get(id))
-                .map(GameHeaderRef::TwoCbh)
+                .map(GameHeaderRef::from)
                 .map_or_else(|| db.header_ref(id), Ok)
             {
                 Ok(header) => header,
@@ -467,7 +467,7 @@ fn v2_deliver(
                 let fen = v2_span_text(t, row.names[6]);
                 let mut game = game_ref(
                     id,
-                    GameHeaderRef::TwoCbh(row.header),
+                    GameHeaderRef::from(row.header),
                     names,
                     (!fen.is_empty()).then_some(fen),
                     v2_span(&chunk.moves, row.moves),
@@ -1006,8 +1006,8 @@ impl Writer<'_> {
                 self.stats.failures += 1;
                 continue;
             };
-            let header_ref = GameHeaderRef::Classic(header);
-            walk::resolve_names(&header_ref, self.db.entities(), &mut self.buf)?;
+            let header_ref = GameHeaderRef::from(header);
+            walk::resolve_names(&header_ref, self.db.require_classic_entities()?, &mut self.buf)?;
             let annotations = if row.annotated && want_annotations {
                 annotations_of(self.db, &header, &mut self.scratch).ok().flatten()
             } else {

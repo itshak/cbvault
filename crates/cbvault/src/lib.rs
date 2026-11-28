@@ -14,21 +14,21 @@
 //!
 //! ## ChessBase CTG opening books
 //!
-//! The [`book`] module exposes [`book::Book`] for indexed position queries,
+//! The [`book`] module exposes [`book::Book`] for native position queries,
 //! move annotations, position/result/rating statistics and whole-book validation.
 //! Pass the `.ctg` file or an unambiguous book base path; the `.cto` and `.ctb`
-//! companion files are not required. The library scans the `.ctg` once and
-//! builds its own in-memory index (about eight bytes per indexed position).
+//! companion files enable fast native lookup. If unavailable, a scan-built
+//! index is used (about eight bytes per indexed position).
 //!
 //! ```rust,no_run
-//! use cbvault::book::Book;
+//! use cbvault::book::{Book, Probe};
 //! use gigachess::Board;
 //!
 //! fn main() -> Result<(), Box<dyn std::error::Error>> {
 //!     let book = Book::open("MyBook.ctg")?;
 //!     let start = Board::startpos();
 //!
-//!     if let Some(position) = book.probe(&start)? {
+//!     if let Probe::Found(position) = book.probe(&start)? {
 //!         println!("{} games; {} book moves", position.stats.games, position.moves.len());
 //!         for book_move in &position.moves {
 //!             if let Ok(chess_move) = book_move.mv {
@@ -40,7 +40,7 @@
 //!     // Strict verification is opt-in: check all stored positions and
 //!     // whether each decoded move leads to another position in the book.
 //!     let report = book.verify(true)?;
-//!     assert!(book.damaged().is_empty());
+//!     assert!(report.ok(true));
 //!     assert_eq!(report.damaged_pages + report.bad_keys + report.invalid_positions
 //!         + report.key_mismatches + report.moves_unknown + report.moves_overflow + report.moves_illegal
 //!         + report.children_missing, 0);
@@ -49,14 +49,14 @@
 //! ```
 //!
 //! The example compiles without a commercial book, but needs a locally owned
-//! `.ctg` at runtime. See [`book::NativeBook`], [`book::AdaptiveBook`],
+//! `.ctg` at runtime. See [`book::NativeBook`], [`book::Book`],
 //! [`book::BookPosition`], [`book::BookPositionStats`], [`book::BookTree`],
 //! [`book::DiscoveredPromotion`], [`book::DiscoveredOverflow`], [`book::BookMove`], [`book::BookStats`],
 //! and [`book::VerifyReport`] for typed results.
 //!
 //! **Scope:** The reader is read-only. [`book::NativeBook`] and
-//! [`book::AdaptiveBook`] use `.cto`/`.ctb` native directory lookup with
-//! exhaustive validation and automatic fallback to [`book::Book`]; under-promotion
+//! [`book::Book`] use `.cto`/`.ctb` native directory lookup with
+//! exhaustive validation and automatic fallback to [`book::ScanBook`]; under-promotion
 //! pieces are omitted from `.ctg` parent move tables and never guessed.
 //! For independently measured verification coverage and limitations, see
 //! [the public CTG validation report](https://github.com/itshak/cbvault/blob/main/docs/ctg-validation.md).

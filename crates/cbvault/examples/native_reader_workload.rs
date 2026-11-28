@@ -1,16 +1,16 @@
 //! Native CTO, Adaptive, and Scan query parity & latency workload.
 #![allow(missing_docs)]
 
-use cbvault::book::{AdaptiveBook, Book, BookPosition, NativeBook, NativeProbe};
+use cbvault::book::{Book, BookPosition, NativeBook, Probe, ScanBook};
 use cbvault_chess::ctg::board_of;
 use cbvault_format::ctg::{Ctg, PAGE_SIZE, position};
 use gigachess::Board;
 use std::time::Instant;
 
 enum Reader {
-    Scan(Book),
+    Scan(ScanBook),
     Native(NativeBook),
-    Adaptive(Box<AdaptiveBook>),
+    Adaptive(Box<Book>),
 }
 
 impl Reader {
@@ -18,14 +18,14 @@ impl Reader {
         Ok(match self {
             Self::Scan(book) => book.probe(b)?,
             Self::Native(book) => match book.probe(b)? {
-                NativeProbe::Found(v) => Some(v),
-                NativeProbe::Absent => None,
-                NativeProbe::UnverifiedMiss => return Err("unverified negative during parity workload".into()),
+                Probe::Found(v) => Some(v),
+                Probe::Absent => None,
+                Probe::UnverifiedMiss => return Err("unverified negative during parity workload".into()),
             },
             Self::Adaptive(book) => match book.probe(b)? {
-                NativeProbe::Found(v) => Some(v),
-                NativeProbe::Absent => None,
-                NativeProbe::UnverifiedMiss => return Err("unverified negative during adaptive parity workload".into()),
+                Probe::Found(v) => Some(v),
+                Probe::Absent => None,
+                Probe::UnverifiedMiss => return Err("unverified negative during adaptive parity workload".into()),
             },
         })
     }
@@ -41,8 +41,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mode = args.get(2).ok_or("missing mode")?;
     let t = Instant::now();
     let book = match mode.as_str() {
-        "scan" => Reader::Scan(Book::open(path)?),
-        "adaptive" => Reader::Adaptive(Box::new(AdaptiveBook::open(path)?)),
+        "scan" => Reader::Scan(ScanBook::open(path)?),
+        "adaptive" => Reader::Adaptive(Box::new(Book::open_with_options(
+            path,
+            cbvault::book::BookOptions { lookup: cbvault::book::LookupPolicy::VerifyOnMiss, ..Default::default() },
+        )?)),
         _ => Reader::Native(NativeBook::open(path)?),
     };
     let open = t.elapsed().as_secs_f64();

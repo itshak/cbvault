@@ -1,7 +1,7 @@
 name: CTG V4 cumulative paired benchmark
 on:
   push:
-    branches: [integration/ctg-v4-acceptance]
+    branches: [integration/ctg-v4-acceptance, integration/api-v03]
   workflow_dispatch:
 permissions:
   contents: read

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ "main", "integration/verified-reader-optimizations", "integration/native-readers-and-ctg", "integration/ctg-v4-acceptance" ]
+    branches: [ "main", "integration/verified-reader-optimizations", "integration/native-readers-and-ctg", "integration/ctg-v4-acceptance", "integration/api-v03" ]
   pull_request:
     branches: [ "main" ]
 

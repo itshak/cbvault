@@ -1,7 +1,7 @@
 name: Combined CTG routing and stream acceptance
 on:
   push:
-    branches: [integration/native-readers-and-ctg, integration/ctg-v4-acceptance]
+    branches: [integration/native-readers-and-ctg, integration/ctg-v4-acceptance, integration/api-v03]
   workflow_dispatch:
 permissions:
   contents: read

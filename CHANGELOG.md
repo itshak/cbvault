@@ -7,7 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The project is pre-1.0.
 
-## [Unreleased]
+## [Unreleased — 0.3.0]
+
+### Breaking
+
+- ADR-008: replace obsolete APIs without compatibility shims; next breaking
+  release is 0.3.0.
+- Replace public `SearchName` variants with opaque `EntityName`. Use
+  `last_text`, `first_text`, `push_text`, and raw field accessors.
+  `HeaderRef` now uses the same type; `Match::player` is removed.
+- `GameHeaderRef` hides storage variants; use its accessors or `From`
+  conversions from wire header types. Remove `Database::headers_file`,
+  `entities`, `try_classic_headers`, `try_classic_entities`,
+  `twocbh_headers` and `twocbh_entities`; use `header_source` and
+  `entity_source` with optional format-specific access or unified name resolution.
+- `Book` is now the adaptive facade (formerly `AdaptiveBook`), and the
+  previous scan-only reader is `ScanBook`. `Probe` replaces `NativeProbe`.
+  Default lookups validate routing before the first answer; use
+  `BookOptions` to select explicit latency/validation policy.
+
+### Added and fixed
+
+- Native-only CTG verification with strict CTB and exact route validation.
+- Positioned classic name resolution, enumeration and named scans.
+- Unified bounded header windows and resolved names for both CBH generations.
+  Exact game counts scan only headers and propagate read errors.
+- Full-depth CTG V4: 228 fixed codes, pawnless symmetries and overflow discovery.
+- Per-database read modes, bounded ID pagination and index-free book streaming.
+
+See [v0.3 migration](docs/api-v03-migration.md) for examples and test status.
+
 
 ## [0.2.0] - 2026-11-17
 

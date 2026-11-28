@@ -1,7 +1,7 @@
 name: Classic positioned metadata benchmark
 on:
   push:
-    branches: [experiment/classic-positioned-names]
+    branches: [experiment/classic-positioned-names, integration/api-v03]
   workflow_dispatch:
 permissions:
   contents: read

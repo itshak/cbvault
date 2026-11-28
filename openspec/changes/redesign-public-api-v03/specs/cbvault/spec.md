@@ -1,0 +1,34 @@
+## ADDED Requirements
+
+### Requirement: Unified generation-aware metadata API
+The bridge SHALL expose storage-independent entity names and game-header views.
+Format-specific wire access SHALL be explicit and non-panicking. Named header
+traversal SHALL use bounded windows, preserve record order, and resolve supported
+names without reading moves or annotations in either read mode.
+
+#### Scenario: Browse both database generations without mapping
+- **GIVEN** an immutable classic or 2CBH database opened in positioned mode
+- **WHEN** the consumer lists game headers and displays entity names
+- **THEN** resolved metadata SHALL agree with the mapped reader, and the
+  consumer SHALL NOT need to match borrowed or owned storage variants
+
+#### Scenario: Invalid header window
+- **GIVEN** a header window that cannot be read completely
+- **WHEN** iteration or exact game counting reaches that window
+- **THEN** a typed error SHALL be returned instead of a fabricated record
+
+### Requirement: Default adaptive opening-book reader
+The public Book facade SHALL prefer native CTO/CTB routing with automatic scan
+fallback, and SHALL establish complete native routing before its first lookup
+by default. An explicit lookup policy MAY opt in to unvalidated exact hits.
+Verification SHALL use the strict native-only path when supported.
+
+#### Scenario: Stale native positive hit
+- **GIVEN** a native directory that reaches a duplicate but misses its preferred copy
+- **WHEN** the default reader first probes that position
+- **THEN** it SHALL validate routing and fall back to the scan reader before answering
+
+#### Scenario: Verification of a complete native book
+- **GIVEN** a book with strict CTB leaf coverage and unique native routes
+- **WHEN** the facade verifies all entries and optional child positions
+- **THEN** its verification report SHALL match the scan verifier without building a per-position index

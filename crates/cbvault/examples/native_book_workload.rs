@@ -1,6 +1,6 @@
 //! Deterministic CTG lookup and child lookup workload.
 #![allow(missing_docs)]
-use cbvault::book::Book;
+use cbvault::book::ScanBook;
 use gigachess::Board;
 use std::time::Instant;
 
@@ -12,7 +12,7 @@ fn hash(h: &mut u64, data: &[u8]) {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
     let t = Instant::now();
-    let book = Book::open(&args[1])?;
+    let book = ScanBook::open(&args[1])?;
     let open_seconds = t.elapsed().as_secs_f64();
     assert!(book.damaged().is_empty());
     let mut seed = 0x58b0a13d_u64;

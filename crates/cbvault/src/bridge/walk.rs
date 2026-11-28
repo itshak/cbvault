@@ -456,33 +456,25 @@ impl GameBuf {
         want_annotations: bool,
     ) -> Result<GameRef<'a>> {
         let (annotations, twocbh_annotations) = if want_annotations && header.annotations_offset() != 0 {
-            match &header {
-                GameHeaderRef::Classic(h) => {
-                    (Some(db.annotations()?.of_ref(h, db.wide(), &mut self.annotation)?), None)
+            if let Some(h) = header.as_classic() {
+                (Some(db.annotations()?.of_ref(&h, db.wide(), &mut self.annotation)?), None)
+            } else {
+                let segment = db.annotations_segment()?.ok_or_else(|| {
+                    Error::corrupt(
+                        &db.members().annotations,
+                        header.annotations_offset(),
+                        "referenced 2CBA file is missing",
+                    )
+                })?;
+                let frame = segment.record_at(header.annotations_offset())?;
+                // Keep the no-mmap frame alive in reusable per-game scratch.
+                self.annotation.clear();
+                self.annotation.extend_from_slice(frame.bytes());
+                let native = cbvault_format::twocbh::Annotations::parse(&db.members().annotations, &self.annotation)?;
+                for item in native.iter_items() {
+                    item?;
                 }
-                GameHeaderRef::ClassicOwned(h) => {
-                    let h_ref = cbvault_format::cbh::GameHeaderRef::from_bytes(h.id(), h.bytes().try_into().unwrap());
-                    (Some(db.annotations()?.of_ref(&h_ref, db.wide(), &mut self.annotation)?), None)
-                }
-                GameHeaderRef::TwoCbh(_) => {
-                    let segment = db.annotations_segment()?.ok_or_else(|| {
-                        Error::corrupt(
-                            &db.members().annotations,
-                            header.annotations_offset(),
-                            "referenced 2CBA file is missing",
-                        )
-                    })?;
-                    let frame = segment.record_at(header.annotations_offset())?;
-                    // Keep the no-mmap frame alive in reusable per-game scratch.
-                    self.annotation.clear();
-                    self.annotation.extend_from_slice(frame.bytes());
-                    let native =
-                        cbvault_format::twocbh::Annotations::parse(&db.members().annotations, &self.annotation)?;
-                    for item in native.iter_items() {
-                        item?;
-                    }
-                    (None, Some(native))
-                }
+                (None, Some(native))
             }
         } else {
             (None, None)
