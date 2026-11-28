@@ -90,6 +90,55 @@ impl EntityFile {
         Ok(EntityFile { file, header, record, count })
     }
 
+    // Read only the fixed prefix needed by metadata decoders, rather than
+    // allocating/copying a complete entity record in positioned mode.
+    fn with_prefix<T>(&self, id: u32, n: usize, callback: impl FnOnce(Option<&[u8]>) -> T) -> Result<T> {
+        if u64::from(id) >= self.count {
+            return Ok(callback(None));
+        }
+        let at = self.header + u64::from(id) * self.record;
+        let len = 9 + n;
+        if len > self.record as usize || len > 83 {
+            return Err(Error::corrupt(self.file.path(), at, "invalid entity prefix"));
+        }
+        let mut scratch = [0u8; 83];
+        let bytes = if let Some(b) = self.file.slice_at(at, len) {
+            b
+        } else {
+            let b = &mut scratch[..len];
+            self.file.read_into(at, b)?;
+            b
+        };
+        Ok(callback(if le_i32(bytes, 0) == DELETED { None } else { Some(&bytes[9..]) }))
+    }
+
+    fn visit(&self, mut each: impl FnMut(u32, &[u8]) -> Result<()>) -> Result<()> {
+        let stride = self.record as usize;
+        let per_batch = (64 * 1024 / stride).max(1) as u64;
+        let mut scratch = Vec::new();
+        let mut first = 0;
+        let end = self.count.min(u64::from(u32::MAX) + 1);
+        while first < end {
+            let n = (end - first).min(per_batch);
+            let at = self.header + first * self.record;
+            let len = n as usize * stride;
+            let bytes = if let Some(b) = self.file.slice_at(at, len) {
+                b
+            } else {
+                scratch.resize(len, 0);
+                self.file.read_into(at, &mut scratch)?;
+                &scratch
+            };
+            for (i, record) in bytes.chunks_exact(stride).enumerate() {
+                if le_i32(record, 0) != DELETED {
+                    each((first + i as u64) as u32, &record[9..])?;
+                }
+            }
+            first += n;
+        }
+        Ok(())
+    }
+
     /// Records in the file, deleted ones included.
     fn count(&self) -> u64 {
         self.count
@@ -176,22 +225,79 @@ impl Entities {
         self.teams.as_ref().map_or(0, EntityFile::count)
     }
 
+    fn of(&self, entity: Entity) -> Option<&EntityFile> {
+        Some(match entity {
+            Entity::Player => &self.players,
+            Entity::Tournament => &self.tournaments,
+            Entity::Annotator => &self.annotators,
+            Entity::Source => &self.sources,
+            Entity::Team => self.teams.as_ref()?,
+        })
+    }
+
+    /// Path of the requested namebase, when present.
+    pub fn path(&self, entity: Entity) -> Option<&Path> {
+        self.of(entity).map(|f| f.file.path())
+    }
+
+    /// Whether borrowed raw name fields can be returned without disk I/O.
+    /// Missing optional namebases behave as mapped empty sources.
+    pub fn name_is_mapped(&self, entity: Entity) -> bool {
+        self.of(entity).is_none_or(|f| f.file.as_slice().is_some())
+    }
+
+    /// Borrow raw name fields from a mapped namebase. Missing/deleted or
+    /// blank first fields yield None. Use with_name_fields in positioned mode.
+    pub fn name_fields(&self, entity: Entity, id: u32) -> Result<Option<(&[u8], &[u8])>> {
+        let Some(f) = self.of(entity) else { return Ok(None) };
+        if u64::from(id) >= f.count {
+            return Ok(None);
+        }
+        let at = f.header + u64::from(id) * f.record;
+        let bytes = f
+            .file
+            .slice_at(at, f.record as usize)
+            .ok_or_else(|| Error::corrupt(f.file.path(), at, "borrowed name requires mapping"))?;
+        if le_i32(bytes, 0) == DELETED {
+            return Ok(None);
+        }
+        Ok(name_fields(entity, &bytes[9..]))
+    }
+
+    /// Resolve raw fields for a callback, with a bounded stack buffer when
+    /// positioned. No full-record allocation is needed.
+    pub fn with_name_fields<T>(
+        &self,
+        entity: Entity,
+        id: u32,
+        callback: impl FnOnce(Option<(&[u8], &[u8])>) -> T,
+    ) -> Result<T> {
+        let Some(f) = self.of(entity) else { return Ok(callback(None)) };
+        let (a, b) = entity.widths();
+        f.with_prefix(id, a + b, |data| callback(data.and_then(|d| name_fields(entity, d))))
+    }
+
+    /// Enumerate nonblank live names in physical order, using bounded windows
+    /// for positioned files. Raw bytes are valid for the callback only.
+    pub fn visit_names(&self, entity: Entity, mut each: impl FnMut(u32, &[u8], &[u8]) -> Result<()>) -> Result<()> {
+        let Some(f) = self.of(entity) else { return Ok(()) };
+        f.visit(|id, data| {
+            if let Some((a, b)) = name_fields(entity, data) {
+                each(id, a, b)?;
+            }
+            Ok(())
+        })
+    }
+
     /// The stored data of entity `id`, which [`Self::player`] and the others
     /// decode, or `None` for an id past the file or a deleted record. A
     /// name's bytes up to its terminating zero are its length in the field,
     /// whatever its encoding.
     pub fn data(&self, entity: Entity, id: u32) -> Result<Option<Vec<u8>>> {
-        match entity {
-            Entity::Player => &self.players,
-            Entity::Tournament => &self.tournaments,
-            Entity::Annotator => &self.annotators,
-            Entity::Source => &self.sources,
-            Entity::Team => match &self.teams {
-                Some(teams) => teams,
-                None => return Ok(None),
-            },
+        match self.of(entity) {
+            Some(f) => f.data(id),
+            None => Ok(None),
         }
-        .data(id)
     }
 
     /// The player of `id`; `None` for an id past the file or a deleted record.
@@ -212,10 +318,16 @@ impl Entities {
         last: &'b mut NameBuf,
         first: &'b mut NameBuf,
     ) -> Result<Option<(&'b str, &'b str)>> {
-        let Some(data) = self.players.data_ref(id)? else { return Ok(None) };
-        last.set(&data[..30.min(data.len())]);
-        first.set(&data[30..50]);
-        Ok(Some((last.as_str(), first.as_str())))
+        let present = self.players.with_prefix(id, 50, |data| {
+            if let Some(data) = data {
+                last.set(&data[..30]);
+                first.set(&data[30..50]);
+                true
+            } else {
+                false
+            }
+        })?;
+        Ok(present.then(|| (last.as_str(), first.as_str())))
     }
 
     /// The tournament of `id`.
@@ -238,27 +350,31 @@ impl Entities {
         title: &'b mut NameBuf,
         place: &'b mut NameBuf,
     ) -> Result<Option<(Date, &'b str, &'b str)>> {
-        let Some(data) = self.tournaments.data_ref(id)? else { return Ok(None) };
-        title.set(&data[..40.min(data.len())]);
-        place.set(&data[40..70]);
-        Ok(Some((Date(le_i32(&data, 0x46)), title.as_str(), place.as_str())))
+        let start = self.tournaments.with_prefix(id, 74, |data| {
+            data.map(|data| {
+                title.set(&data[..40]);
+                place.set(&data[40..70]);
+                Date(le_i32(data, 0x46))
+            })
+        })?;
+        Ok(start.map(|date| (date, title.as_str(), place.as_str())))
     }
 
     /// The annotator of `id`.
     pub fn annotator(&self, id: u32) -> Result<Option<String>> {
-        Ok(self.annotators.data(id)?.map(|d| text(&d[..45])))
+        self.annotators.with_prefix(id, 45, |data| data.map(text))
     }
 
     /// The source's title of `id`.
     pub fn source(&self, id: u32) -> Result<Option<String>> {
-        Ok(self.sources.data(id)?.map(|d| text(&d[..25])))
+        self.sources.with_prefix(id, 25, |data| data.map(text))
     }
 
     /// The team or club name of `id`; the name is the record's first 50
     /// bytes, as the local Mega Database 2025 shows.
     pub fn team(&self, id: u32) -> Result<Option<String>> {
         match &self.teams {
-            Some(teams) => Ok(teams.data(id)?.map(|d| text(&d[..50]))),
+            Some(teams) => teams.with_prefix(id, 50, |data| data.map(text)),
             None => Ok(None),
         }
     }
@@ -279,10 +395,86 @@ pub enum Entity {
     Team,
 }
 
+impl Entity {
+    fn widths(self) -> (usize, usize) {
+        match self {
+            Self::Player => (30, 20),
+            Self::Tournament => (40, 30),
+            Self::Annotator => (45, 0),
+            Self::Source => (25, 0),
+            Self::Team => (50, 0),
+        }
+    }
+}
+
+fn name_fields(entity: Entity, data: &[u8]) -> Option<(&[u8], &[u8])> {
+    fn trim(field: &[u8]) -> &[u8] {
+        &field[..field.iter().position(|&b| b == 0).unwrap_or(field.len())]
+    }
+    let (a, b) = entity.widths();
+    let last = trim(data.get(..a)?);
+    if last.is_empty() {
+        return None;
+    }
+    Some((last, trim(data.get(a..a + b)?)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use cbvault_fixtures::classic::Builder;
+
+    #[test]
+    fn physical_names_match_typed_metadata_in_both_modes() {
+        use crate::file::ReadMode;
+        let mut b = Builder::new();
+        let live = b.player("Keres", "Paul");
+        let legacy = b.player("Xric", "Jean");
+        let deleted = b.player("Removed", "Name");
+        let blank = b.player("", "");
+        let event = b.tournament("Café", "Paris");
+        let db = b.write("single-classic-name-parser");
+        let path = db.base().with_extension("cbp");
+        let mut bytes = std::fs::read(&path).unwrap();
+        let at = bytes.windows(4).position(|b| b == b"Xric").unwrap();
+        bytes[at] = 0xc9;
+        let header = 28 + le_i32(&bytes, 0x18) as usize;
+        let stride = 9 + le_i32(&bytes, 0x0c) as usize;
+        let at = header + deleted as usize * stride;
+        bytes[at..at + 4].copy_from_slice(&DELETED.to_le_bytes());
+        std::fs::write(&path, bytes).unwrap();
+        for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+            let entities = Entities::open_with_mode(&db.base(), mode).unwrap();
+            let mut ids = Vec::new();
+            entities
+                .visit_names(Entity::Player, |id, a, b| {
+                    let mut x = NameBuf::new();
+                    let mut y = NameBuf::new();
+                    x.set(a);
+                    y.set(b);
+                    let typed = entities.player(id)?.unwrap();
+                    assert_eq!((typed.last.as_str(), typed.first.as_str()), (x.as_str(), y.as_str()));
+                    ids.push(id);
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(ids, [live, legacy]);
+            assert_eq!(entities.player(legacy).unwrap().unwrap().last, "Éric");
+            assert!(entities.player(deleted).unwrap().is_none());
+            assert_eq!(entities.player(blank).unwrap().unwrap().last, "");
+            for id in [deleted, blank, u32::MAX] {
+                assert!(entities.with_name_fields(Entity::Player, id, |n| n.is_none()).unwrap());
+            }
+            let typed = entities.tournament(event).unwrap().unwrap();
+            assert_eq!((typed.title.as_str(), typed.place.as_str()), ("Café", "Paris"));
+            entities
+                .with_name_fields(Entity::Tournament, event, |n| {
+                    let (a, b) = n.unwrap();
+                    assert_eq!((a, b), ("Café".as_bytes(), b"Paris".as_slice()));
+                })
+                .unwrap();
+        }
+    }
 
     /// Owned and borrowed access return the same text, for a blank record, a
     /// plain name and a Windows-1252 name.

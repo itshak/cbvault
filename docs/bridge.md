@@ -484,3 +484,14 @@ its storage representation is not a consumer contract. `GameHeaderRef`
 likewise hides borrowed/owned storage. Access format-specific headers via
 `as_classic()` or `as_twocbh()`. `Database::header_source()` and
 `entity_source()` replace the panicking classic-only accessors.
+
+
+### Shared classic entity parsing
+
+Classic entity headers, physical record iteration, deletion handling and
+field boundaries now live exclusively in the format crate. The bridge
+maintains lazy reverse indices and display views over that same reader.
+Individual PGN export reuses the database's already-open entity files.
+Positioned metadata lookups read a fixed prefix of at most 83 bytes
+(including the nine-byte record header), without allocating a full record.
+The typed PGN metadata API preserves blank/deleted-record semantics.

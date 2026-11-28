@@ -1,7 +1,7 @@
 name: Unified entity index benchmark
 on:
   push:
-    branches: [experiment/unified-entity-index]
+    branches: [experiment/unified-entity-index, integration/api-v03]
   workflow_dispatch:
 permissions:
   contents: read

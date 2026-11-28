@@ -436,7 +436,6 @@ struct ClassicBackend {
     flags: Option<Flags>,
     moves: std::sync::OnceLock<DbFile>,
     annotations: std::sync::OnceLock<Annotations>,
-    format_entities: std::sync::OnceLock<cbvault_format::cbh::Entities>,
 }
 
 #[derive(Debug, Default)]
@@ -536,7 +535,6 @@ impl Database {
                 flags,
                 moves: std::sync::OnceLock::new(),
                 annotations: std::sync::OnceLock::new(),
-                format_entities: std::sync::OnceLock::new(),
             }),
         })
     }
@@ -711,20 +709,6 @@ impl Database {
                 let _ = t.annotations.set(seg);
                 Ok(t.annotations.get().and_then(|o| o.as_ref()))
             }
-        }
-    }
-
-    /// The format crate's entity tables, opened on the first request for PGN formatting.
-    pub(crate) fn format_entities(&self) -> Result<&cbvault_format::cbh::Entities> {
-        match &self.backend {
-            Backend::Classic(c) => {
-                if let Some(entities) = c.format_entities.get() {
-                    return Ok(entities);
-                }
-                let entities = cbvault_format::cbh::Entities::open_with_mode(&self.base, self.read_mode)?;
-                Ok(c.format_entities.get_or_init(|| entities))
-            }
-            Backend::TwoCbh(_) => Err(Error::corrupt(&self.base, 0, "classic format_entities not supported on 2CBH")),
         }
     }
 }
@@ -1209,7 +1193,7 @@ impl Database {
                 } else {
                     None
                 };
-                let entities = self.format_entities()?;
+                let entities = self.require_classic_entities()?.wire();
                 let writer = buf.pgn_writer.get_or_insert_with(|| Box::new(crate::pgn::PgnWriter::new()));
                 let mut out = Vec::new();
                 let h_ref = header.as_classic().expect("classic header");

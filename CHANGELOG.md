@@ -36,6 +36,10 @@ The project is pre-1.0.
 
 ### Added and fixed
 
+- Consolidate classic namebase parsing in the format crate; reuse its
+  open files for bridge search and individual PGN export. Read fixed
+  metadata prefixes without full-record allocations in positioned mode.
+
 - Shared lazy sorted Unicode name index, including classic Windows-1252
   decoding, bounded native entity windows and lock-free warm queries.
 

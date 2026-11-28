@@ -177,3 +177,5 @@ State: `planned` until the porting task lands; then `ported`/`ported (chess swap
 - `cbvault/src/book.rs` (`NativeBook`, `NativeProbe`, `AdaptiveBook`, `LookupMode`, bounded `build_index`, duplicate-key checks): Original clean-room `cbvault` code, verified via differential comparison against scan-based `Book` and physical enumeration.
 
 - `cbvault/src/failures.rs`: original bounded deterministic diagnostic heap; no third-party code.
+
+The classic namebase consolidation reuses the existing attributed MIT-derived format parser and original bridge implementation; no additional upstream code was imported.

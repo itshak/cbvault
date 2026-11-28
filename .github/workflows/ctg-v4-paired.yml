@@ -31,7 +31,7 @@ jobs:
           set -euo pipefail
           cargo +1.97.1 build --locked --release -p cbvault-cli --manifest-path baseline-src/Cargo.toml --target-dir "$RUNNER_TEMP/base-target"
           cargo +1.97.1 build --locked --release -p cbvault-cli --target-dir "$RUNNER_TEMP/head-target"
-          cp crates/cbvault/examples/native_book_workload.rs baseline-src/crates/cbvault/examples/native_book_workload.rs
+          sed 's/use cbvault::book::ScanBook;/use cbvault::book::Book as ScanBook;/' crates/cbvault/examples/native_book_workload.rs > baseline-src/crates/cbvault/examples/native_book_workload.rs
           cargo +1.97.1 build --locked --release -p cbvault --example native_book_workload --manifest-path baseline-src/Cargo.toml --target-dir "$RUNNER_TEMP/base-target"
           cargo +1.97.1 build --locked --release -p cbvault --example native_book_workload --target-dir "$RUNNER_TEMP/head-target"
       - name: CTG correctness regressions

@@ -13,3 +13,7 @@
 
 - [x] Replace classic-only name lookup with shared decoded entity index.
 - [ ] Complete public-corpus index performance and independent parity measurements.
+
+- [x] Consolidate classic namebase parsing and share files between browsing, search and PGN.
+- [x] Remove full-record allocations from positioned typed metadata lookups.
+- [ ] Revalidate the consolidated reader on private real data and public paired performance gates.
