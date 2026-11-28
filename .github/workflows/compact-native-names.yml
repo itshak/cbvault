@@ -1,0 +1,50 @@
+name: Compact native named scan benchmark
+on:
+  push:
+    branches: [experiment/compact-native-names]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [standard, scale]
+    env:
+      TIER: ${{ matrix.tier }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 92ce8d5c239f5b7e075d09acb73681521fb444ba
+          path: baseline-src
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97.1'
+          components: clippy
+      - name: Regression tests and build
+        run: |
+          cargo +1.97.1 test --locked -p cbvault --test twocbh_bridge --release
+          cargo +1.97.1 test --locked -p cbvault --lib bridge:: --release
+          cargo +1.97.1 clippy --locked -p cbvault --all-targets --all-features -- -D warnings
+          cargo +1.97.1 build --locked --release -p cbvault --example header_window_workload --manifest-path baseline-src/Cargo.toml --target-dir "$RUNNER_TEMP/base-target"
+          cargo +1.97.1 build --locked --release -p cbvault --example header_window_workload --target-dir "$RUNNER_TEMP/head-target"
+      - name: Fetch and verify public corpus
+        run: |
+          mkdir -p benchmark-report
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > benchmark-report/member-hashes.json
+          python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; assert json.load(open("benchmark-report/member-hashes.json"))==m["members"]'
+      - name: Compare named metadata search
+        run: |
+          python3 scripts/bench-corpus/compact-native-names-bench.py "$TIER" "$RUNNER_TEMP/native" "$RUNNER_TEMP/base-target/release/examples/header_window_workload" "$RUNNER_TEMP/head-target/release/examples/header_window_workload" benchmark-report/results.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compact-native-names-${{ matrix.tier }}
+          path: benchmark-report/

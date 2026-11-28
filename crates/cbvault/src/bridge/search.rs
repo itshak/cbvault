@@ -483,7 +483,7 @@ enum NameStorage<'a> {
     /// Repeated entities in a scan chunk share the same backing storage.
     ClassicOwned { last: Arc<[u8]>, first: Arc<[u8]> },
     /// The two native v2 UTF-8 entity fields.
-    TwoCbh { last: String, first: String },
+    TwoCbh { last: Arc<str>, first: Option<Arc<str>> },
     /// Valid UTF-8 fields borrowed from the mapped native entity file.
     TwoCbhBorrowed { last: &'a str, first: &'a str },
 }
@@ -503,7 +503,10 @@ impl<'a> EntityName<'a> {
             (std::borrow::Cow::Borrowed(last), std::borrow::Cow::Borrowed(first)) => {
                 Self(NameStorage::TwoCbhBorrowed { last, first })
             }
-            (last, first) => Self(NameStorage::TwoCbh { last: last.into_owned(), first: first.into_owned() }),
+            (last, first) => Self(NameStorage::TwoCbh {
+                last: Arc::from(last.as_ref()),
+                first: (!first.is_empty()).then(|| Arc::from(first.as_ref())),
+            }),
         }
     }
 
@@ -538,8 +541,8 @@ impl<'a> EntityName<'a> {
                 Self(NameStorage::ClassicOwned { last: first, first: Arc::from([]) }),
             ),
             NameStorage::TwoCbh { last, first } => (
-                Self(NameStorage::TwoCbh { last, first: String::new() }),
-                Self(NameStorage::TwoCbh { last: first, first: String::new() }),
+                Self(NameStorage::TwoCbh { last, first: None }),
+                first.map_or_else(Self::blank, |last| Self(NameStorage::TwoCbh { last, first: None })),
             ),
             NameStorage::TwoCbhBorrowed { last, first } => (
                 Self(NameStorage::TwoCbhBorrowed { last, first: "" }),
@@ -563,7 +566,7 @@ impl<'a> EntityName<'a> {
         match &self.0 {
             NameStorage::Classic(name) => name.first(),
             NameStorage::ClassicOwned { first, .. } => first,
-            NameStorage::TwoCbh { first, .. } => first.as_bytes(),
+            NameStorage::TwoCbh { first, .. } => first.as_deref().unwrap_or("").as_bytes(),
             NameStorage::TwoCbhBorrowed { first, .. } => first.as_bytes(),
         }
     }
@@ -599,7 +602,7 @@ impl<'a> EntityName<'a> {
             NameStorage::Classic(name) => name.as_str(),
             NameStorage::ClassicOwned { last, first } if first.is_empty() => std::str::from_utf8(last).ok(),
             NameStorage::ClassicOwned { .. } => None,
-            NameStorage::TwoCbh { last, first } if first.is_empty() => Some(last),
+            NameStorage::TwoCbh { last, first: None } => Some(last),
             NameStorage::TwoCbhBorrowed { last, first: "" } => Some(last),
             NameStorage::TwoCbh { .. } | NameStorage::TwoCbhBorrowed { .. } => None,
         }
@@ -610,7 +613,7 @@ impl<'a> EntityName<'a> {
         match &self.0 {
             NameStorage::Classic(name) => name.push_text(out),
             NameStorage::ClassicOwned { last, first } => Name::pair(last, first).push_text(out),
-            NameStorage::TwoCbh { last, first } => push_native(out, last, first),
+            NameStorage::TwoCbh { last, first } => push_native(out, last, first.as_deref().unwrap_or("")),
             NameStorage::TwoCbhBorrowed { last, first } => push_native(out, last, first),
         }
     }
@@ -638,6 +641,24 @@ fn native_search_names_compare_by_content_across_storage_modes() {
     let classic = EntityName::classic(Name::pair(b"\xc9ric", b"Paul"));
     let native = EntityName::from_native("Éric".into(), "Paul".into());
     assert_eq!(classic, native);
+}
+
+#[cfg(test)]
+#[test]
+fn owned_native_names_share_storage_without_truncating_text() {
+    let long = "é".repeat(200);
+    let name = EntityName::from_native(long.clone().into(), "Jean".to_owned().into());
+    let clone = name.clone();
+    assert_eq!(name.last().as_ptr(), clone.last().as_ptr());
+    assert_eq!(name.first().as_ptr(), clone.first().as_ptr());
+    assert_eq!(name.last_text(), long);
+    let (a, b) = clone.split();
+    assert_eq!(a.last_text(), long);
+    assert_eq!(b.as_str(), Some("Jean"));
+    assert_eq!(a.last().as_ptr(), name.last().as_ptr());
+    let mut text = String::new();
+    name.push_text(&mut text);
+    assert_eq!(text, format!("{long}, Jean"));
 }
 
 /// One game a scan matched, with generation-aware header and names.
@@ -1061,6 +1082,31 @@ fn classic_search_name<'db>(
     Ok(name)
 }
 
+// Positioned native entities require I/O and owned UTF-8. Retain the
+// decoded fields once per entity per chunk; mapped names stay zero-copy.
+fn native_search_name<'db>(
+    entities: &'db cbvault_format::twocbh::Entities,
+    entity: Entity,
+    id: i64,
+    cache: &mut HashMap<i64, EntityName<'db>>,
+) -> Result<EntityName<'db>> {
+    let mapped = entities.is_mapped();
+    if !mapped && let Some(name) = cache.get(&id) {
+        return Ok(name.clone());
+    }
+    let (last, first) = if entity == Entity::Tournament {
+        let (title, _) = entities.tournament_name(id)?.unwrap_or_default();
+        (title, std::borrow::Cow::Borrowed(""))
+    } else {
+        entities.player_name(id)?.unwrap_or_default()
+    };
+    let name = EntityName::from_native(last, first);
+    if !mapped {
+        cache.insert(id, name.clone());
+    }
+    Ok(name)
+}
+
 /// The scan itself, over `ranges`.
 fn scan_ranges<'db>(
     db: &'db Database,
@@ -1078,6 +1124,8 @@ fn scan_ranges<'db>(
             // interleaved. Never reinterpret them as classic 46-byte records.
             let mut scratch = Vec::new();
             let window = db.v2_header_window(first, last, &mut scratch)?;
+            let mut players = HashMap::new();
+            let mut tournaments = HashMap::new();
             for id in first..=last {
                 let header = GameHeaderRef::from(window.get(id).ok_or(Error::NoSuchGame { id })?);
                 if !matches!(header.kind(), RecordKind::Game) || header.is_deleted() {
@@ -1086,15 +1134,12 @@ fn scan_ranges<'db>(
                 if !filter.matches(id, &header) {
                     continue;
                 }
-                let (wl, wf) = entities.player_name(header.white())?.unwrap_or_default();
-                let (bl, bf) = entities.player_name(header.black())?.unwrap_or_default();
-                let (event, _) = entities.tournament_name(header.tournament())?.unwrap_or_default();
                 out.push(Match {
                     id,
                     header,
-                    white: EntityName::from_native(wl, wf),
-                    black: EntityName::from_native(bl, bf),
-                    event: EntityName::from_native(event, std::borrow::Cow::Borrowed("")),
+                    white: native_search_name(entities, Entity::Player, header.white(), &mut players)?,
+                    black: native_search_name(entities, Entity::Player, header.black(), &mut players)?,
+                    event: native_search_name(entities, Entity::Tournament, header.tournament(), &mut tournaments)?,
                 });
             }
         } else if let Some(entities) = classic_entities {

@@ -730,19 +730,27 @@ fn v2_header_windows_preserve_named_results_across_boundaries() {
         }
     }
     builder.write_to(&temp);
-    let db = Database::open(temp.base()).unwrap();
-    let expected: Vec<_> = (3..=17000).filter(|id| id % 7 != 0).collect();
-    for threads in [1, 4] {
-        let got = scan_range(&db, 3, 17000, &Filter::All, threads).unwrap();
-        assert_eq!(got.ids(), expected);
-        for m in got.matches() {
-            assert_eq!(m.header.bytes(), db.header_ref(m.id).unwrap().bytes());
-            assert_eq!(m.white.last(), "Юрьев".as_bytes());
-            assert_eq!(m.white.first(), "Éric".as_bytes());
-            assert_eq!(m.black.last(), b"Nakamura");
-            assert_eq!(m.event.last(), b"World Blitz");
+    for mode in [cbvault::bridge::ReadMode::MappedPreferred, cbvault::bridge::ReadMode::Positioned] {
+        let db = Database::open_with_mode(temp.base(), mode).unwrap();
+        let expected: Vec<_> = (3..=17000).filter(|id| id % 7 != 0).collect();
+        for threads in [1, 4] {
+            let got = scan_range(&db, 3, 17000, &Filter::All, threads).unwrap();
+            assert_eq!(got.ids(), expected);
+            if mode == cbvault::bridge::ReadMode::Positioned {
+                let first = &got.matches()[0];
+                let second = &got.matches()[1];
+                assert_eq!(first.white.last().as_ptr(), second.white.last().as_ptr());
+                assert_eq!(first.event.last().as_ptr(), second.event.last().as_ptr());
+            }
+            for m in got.matches() {
+                assert_eq!(m.header.bytes(), db.header_ref(m.id).unwrap().bytes());
+                assert_eq!(m.white.last(), "Юрьев".as_bytes());
+                assert_eq!(m.white.first(), "Éric".as_bytes());
+                assert_eq!(m.black.last(), b"Nakamura");
+                assert_eq!(m.event.last(), b"World Blitz");
+            }
+            assert!(scan_range(&db, 17002, 17003, &Filter::All, threads).unwrap().is_empty());
         }
-        assert!(scan_range(&db, 17002, 17003, &Filter::All, threads).unwrap().is_empty());
     }
 }
 

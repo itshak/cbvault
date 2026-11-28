@@ -100,6 +100,11 @@ impl Entities {
         Ok(Entities { file, len, header_size, types, container_offset, block_size })
     }
 
+    /// Whether valid UTF-8 name fields can borrow the mapping.
+    pub fn is_mapped(&self) -> bool {
+        self.file.as_slice().is_some()
+    }
+
     /// Number of registered entities of type `typ`.
     pub fn count(&self, typ: usize) -> i64 {
         self.types.get(typ).map_or(0, |t| t.1)
