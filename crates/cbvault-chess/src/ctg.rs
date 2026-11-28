@@ -186,10 +186,10 @@ fn transform(base: &Stored, bits: u8) -> Stored {
         return base.clone();
     }
     let mut raw = base.raw.clone();
-    for i in 0..64 {
+    for (i, man) in base.raw.squares.iter().copied().enumerate() {
         let j = i ^ (if bits & 1 != 0 { 7 } else { 0 }) ^ (if bits & 2 != 0 { 56 } else { 0 });
         let j = if bits & 4 != 0 { (j % 8) * 8 + j / 8 } else { j };
-        raw.squares[j] = base.raw.squares[i];
+        raw.squares[j] = man;
     }
     Stored {
         raw,
