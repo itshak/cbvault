@@ -7,7 +7,8 @@
 //!   when the book has no damaged pages, all keys round-trip, all move bytes
 //!   are known and legal, and (with `--children`) every child position is in the book.
 //!   `--allow-overflow` explicitly accepts non-fixed markers; `--bitmap` adds
-//!   strict CTB leaf validation and implies `--native`.
+//!   strict CTB leaf validation and implies `--native`. `--native-only`
+//!   verifies directly via the native directory without a scan-built index.
 
 use std::time::Instant;
 
@@ -309,11 +310,17 @@ fn run_verify(args: impl Iterator<Item = String>) -> CliResult {
     let mut native = false;
     let mut bitmap = false;
     let mut allow_overflow = false;
+    let mut native_only = false;
     for arg in args {
         match arg.as_str() {
             "--json" => json = true,
             "--children" => children = true,
             "--native" => native = true,
+            "--native-only" => {
+                native_only = true;
+                native = true;
+                bitmap = true;
+            }
             "--bitmap" => {
                 bitmap = true;
                 native = true;
@@ -324,18 +331,34 @@ fn run_verify(args: impl Iterator<Item = String>) -> CliResult {
         }
     }
     let path = path.ok_or(USAGE)?;
-    let (native_count, bitmap_leaves) = if native {
+    let (r, damaged_pages, native_count, bitmap_leaves, index_secs, secs) = if native_only {
+        let t0 = Instant::now();
         let nb = NativeBook::open(&path)?;
-        let leaves = if bitmap { Some(nb.validate_bitmap()?) } else { None };
-        (Some(nb.validate()?), leaves)
+        let index_secs = t0.elapsed().as_secs_f64();
+        let t0 = Instant::now();
+        let r = nb.verify(children)?;
+        (
+            r,
+            r.damaged_pages,
+            nb.positions(),
+            Some(u64::from(nb.pages().saturating_sub(1))),
+            index_secs,
+            t0.elapsed().as_secs_f64(),
+        )
     } else {
-        (None, None)
+        let (native_count, bitmap_leaves) = if native {
+            let nb = NativeBook::open(&path)?;
+            let leaves = if bitmap { Some(nb.validate_bitmap()?) } else { None };
+            (Some(nb.validate()?), leaves)
+        } else {
+            (None, None)
+        };
+        let (book, index_secs) = open(&path)?;
+        let t0 = Instant::now();
+        let r = book.verify(children)?;
+        let damaged_pages = r.damaged_pages.max(book.damaged().len() as u64);
+        (r, damaged_pages, native_count, bitmap_leaves, index_secs, t0.elapsed().as_secs_f64())
     };
-    let (book, index_secs) = open(&path)?;
-    let t0 = Instant::now();
-    let r = book.verify(children)?;
-    let secs = t0.elapsed().as_secs_f64();
-    let damaged_pages = r.damaged_pages.max(book.damaged().len() as u64);
     let native_parity = native_count.is_none_or(|n| n == r.entries);
     let fully_decoded = damaged_pages == 0 && r.ok(children) && native_parity;
     let accepted = damaged_pages == 0
@@ -347,7 +370,7 @@ fn run_verify(args: impl Iterator<Item = String>) -> CliResult {
                 "{{\"entries\":{},\"damaged_pages\":{},\"bad_keys\":{},\"invalid_positions\":{},",
                 "\"key_round_trips\":{},\"key_mismatches\":{},\"moves_decoded\":{},\"moves_unknown\":{},\"moves_overflow\":{},",
                 "\"promotions\":{},\"moves_illegal\":{},\"children_checked\":{},\"children_found\":{},",
-                "\"children_missing\":{},\"duplicate_keys\":{},\"native_checked\":{},\"bitmap_leaves\":{},\"allow_overflow\":{},\"fully_decoded\":{},\"accepted\":{},\"index_seconds\":{:.2},\"verify_seconds\":{:.2}}}"
+                "\"children_missing\":{},\"duplicate_keys\":{},\"native_checked\":{},\"native_only\":{},\"bitmap_leaves\":{},\"allow_overflow\":{},\"fully_decoded\":{},\"accepted\":{},\"index_seconds\":{:.2},\"verify_seconds\":{:.2}}}"
             ),
             r.entries,
             damaged_pages,
@@ -365,6 +388,7 @@ fn run_verify(args: impl Iterator<Item = String>) -> CliResult {
             r.children_missing,
             r.duplicate_keys,
             native,
+            native_only,
             bitmap_leaves.map_or("null".to_string(), |n| n.to_string()),
             allow_overflow,
             fully_decoded,

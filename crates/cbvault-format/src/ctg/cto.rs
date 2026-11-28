@@ -109,6 +109,21 @@ impl SlotTable<'_> {
         Ok(Some(raw + 1))
     }
 
+    /// Unique occupied page on the native route, if any.
+    /// Rejects multiple occupied candidates, even if one contains the key.
+    #[inline]
+    pub fn unique_page(&self, dir: &NativeDirectory, key: &[u8]) -> Result<Option<u32>> {
+        let mut found = None;
+        for slot in dir.slots_for(key) {
+            if let Some(page) = self.page_at(dir, slot)?
+                && found.replace(page).is_some()
+            {
+                return Err(Error::corrupt(dir.file.path(), 0, "multiple occupied native candidates"));
+            }
+        }
+        Ok(found)
+    }
+
     /// Whether `page` is among the candidate slots for `key`.
     #[inline]
     pub fn reaches(&self, dir: &NativeDirectory, key: &[u8], page: u32) -> Result<bool> {

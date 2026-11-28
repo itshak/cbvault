@@ -380,74 +380,7 @@ impl Book {
     }
 
     fn verify_pages(&self, start: u32, end: u32, children: bool) -> Result<VerifyReport> {
-        let mut r = VerifyReport::default();
-        let mut buf = [0u8; PAGE_SIZE];
-        for page in start..end {
-            let bytes = match self.ctg.mapped_page(page) {
-                Some(b) => b,
-                None => {
-                    self.ctg.read_page(page, &mut buf)?;
-                    &buf[..]
-                }
-            };
-            let Ok(entries) = self.ctg.entries(page, bytes) else {
-                r.damaged_pages += 1;
-                continue;
-            };
-            let mut page_has_err = false;
-            let mut walk = entries;
-            for entry in walk.by_ref() {
-                let Ok(entry) = entry else {
-                    r.damaged_pages += 1;
-                    page_has_err = true;
-                    break;
-                };
-                r.entries += 1;
-                let Ok(raw) = position::decode(entry.key) else {
-                    r.bad_keys += 1;
-                    continue;
-                };
-                let Some(board) = chess_ctg::board_of(&raw) else {
-                    r.invalid_positions += 1;
-                    continue;
-                };
-                let Some(stored) = chess_ctg::matching_form(&board, entry.key) else {
-                    r.key_mismatches += 1;
-                    continue;
-                };
-                r.key_round_trips += 1;
-                if entry.moves.is_empty() {
-                    continue;
-                }
-                let legal = board.legal_moves();
-                for (byte, _) in entry.move_pairs() {
-                    match chess_ctg::decode_byte_with_legal(&board, &stored, byte, &legal) {
-                        Ok(mv) => {
-                            r.moves_decoded += 1;
-                            if mv.promotion().is_some() {
-                                r.promotions += 1;
-                            }
-                            if children {
-                                let mut next = board;
-                                let found = next.play(mv).is_ok() && self.probe_key_of(&next)?;
-                                if found {
-                                    r.children_found += 1;
-                                } else {
-                                    r.children_missing += 1;
-                                }
-                            }
-                        }
-                        Err(MoveError::UnknownByte(_)) => r.moves_unknown += 1,
-                        Err(MoveError::Overflow) => r.moves_overflow += 1,
-                        Err(MoveError::NoSuchPiece | MoveError::Illegal) => r.moves_illegal += 1,
-                    }
-                }
-            }
-            if !page_has_err && !walk.closed() {
-                r.damaged_pages += 1;
-            }
-        }
-        Ok(r)
+        verify_pages(&self.ctg, start, end, children, None, |b| self.probe_key_of(b))
     }
 
     fn probe_key_of(&self, board: &Board) -> Result<bool> {
@@ -460,6 +393,101 @@ impl Book {
         }
         Ok(false)
     }
+}
+
+fn verify_pages(
+    ctg: &Ctg,
+    start: u32,
+    end: u32,
+    children: bool,
+    native: Option<(&NativeDirectory, &SlotTable<'_>)>,
+    child_exists: impl Fn(&Board) -> Result<bool>,
+) -> Result<VerifyReport> {
+    let mut r = VerifyReport::default();
+    let mut buf = [0u8; PAGE_SIZE];
+    for page in start..end {
+        let bytes = match ctg.mapped_page(page) {
+            Some(b) => b,
+            None => {
+                ctg.read_page(page, &mut buf)?;
+                &buf[..]
+            }
+        };
+        let Ok(entries) = ctg.entries(page, bytes) else {
+            r.damaged_pages += 1;
+            continue;
+        };
+        let mut page_has_err = false;
+        let mut walk = entries;
+        // At least 33 statistic bytes plus a length byte per record.
+        let mut keys = [&[][..]; PAGE_SIZE / 34];
+        let mut num_keys = 0;
+        for entry in walk.by_ref() {
+            let Ok(entry) = entry else {
+                r.damaged_pages += 1;
+                page_has_err = true;
+                break;
+            };
+            r.entries += 1;
+            if let Some((dir, table)) = native {
+                if table.unique_page(dir, entry.key)? != Some(page) {
+                    return Err(Error::corrupt(ctg.path(), entry.offset, "stored key lacks unique native route"));
+                }
+                *keys
+                    .get_mut(num_keys)
+                    .ok_or_else(|| Error::corrupt(ctg.path(), entry.offset, "too many page entries"))? = entry.key;
+                num_keys += 1;
+            }
+            let Ok(raw) = position::decode(entry.key) else {
+                r.bad_keys += 1;
+                continue;
+            };
+            let Some(board) = chess_ctg::board_of(&raw) else {
+                r.invalid_positions += 1;
+                continue;
+            };
+            let Some(stored) = chess_ctg::matching_form(&board, entry.key) else {
+                r.key_mismatches += 1;
+                continue;
+            };
+            r.key_round_trips += 1;
+            if entry.moves.is_empty() {
+                continue;
+            }
+            let legal = board.legal_moves();
+            for (byte, _) in entry.move_pairs() {
+                match chess_ctg::decode_byte_with_legal(&board, &stored, byte, &legal) {
+                    Ok(mv) => {
+                        r.moves_decoded += 1;
+                        if mv.promotion().is_some() {
+                            r.promotions += 1;
+                        }
+                        if children {
+                            let mut next = board;
+                            let found = next.play(mv).is_ok() && child_exists(&next)?;
+                            if found {
+                                r.children_found += 1;
+                            } else {
+                                r.children_missing += 1;
+                            }
+                        }
+                    }
+                    Err(MoveError::UnknownByte(_)) => r.moves_unknown += 1,
+                    Err(MoveError::Overflow) => r.moves_overflow += 1,
+                    Err(MoveError::NoSuchPiece | MoveError::Illegal) => r.moves_illegal += 1,
+                }
+            }
+        }
+        if native.is_some() {
+            let keys = &mut keys[..num_keys];
+            keys.sort_unstable();
+            r.duplicate_keys += keys.windows(2).filter(|w| w[0] == w[1]).count() as u64;
+        }
+        if !page_has_err && !walk.closed() {
+            r.damaged_pages += 1;
+        }
+    }
+    Ok(r)
 }
 
 /// Bounds temporary index arenas to two tasks per worker. For mapped files,
@@ -727,6 +755,49 @@ impl NativeBook {
         let count = self.verify_and_count()?;
         let _ = self.count.set(count);
         Ok(count)
+    }
+
+    /// Verify all physical records, fixed moves, duplicate keys and optional
+    /// children without building a synthesized per-position index.
+    /// Requires strict CTB leaf coverage and one occupied native route per key.
+    /// Cross-page duplicate keys cannot both satisfy that unique route;
+    /// same-page duplicates are counted by sorting borrowed keys.
+    /// Positioned mode buffers the CTO slot table, not a per-position index.
+    pub fn verify(&self, children: bool) -> Result<VerifyReport> {
+        self.directory.validate_bitmap()?;
+        let table = self.directory.slot_table()?;
+        let ctg = &self.ctg;
+        let dir = &self.directory;
+        let child_exists = |board: &Board| -> Result<bool> {
+            for stored in chess_ctg::stored_forms(board) {
+                for (key, len) in chess_ctg::key_candidates(&stored) {
+                    let key = &key[..len];
+                    if let Some(page) = table.unique_page(dir, key)?
+                        && find_on_page(ctg, page, key, &|_| ())?.is_some()
+                    {
+                        return Ok(true);
+                    }
+                }
+            }
+            Ok(false)
+        };
+        let pages = ctg.pages();
+        let tasks: Vec<_> = (1..pages)
+            .step_by(PAGES_PER_TASK as usize)
+            .map(|s| (s, s.saturating_add(PAGES_PER_TASK).min(pages)))
+            .collect();
+        let parts: Vec<Result<VerifyReport>> = tasks
+            .par_iter()
+            .map(|&(start, end)| verify_pages(ctg, start, end, children, Some((dir, &table)), child_exists))
+            .collect();
+        let mut report = VerifyReport::default();
+        for part in parts {
+            report.add(&part?);
+        }
+        if report.damaged_pages == 0 {
+            let _ = self.count.set(report.entries);
+        }
+        Ok(report)
     }
 
     fn find<T>(&self, key: &[u8], f: impl Fn(&Entry<'_>) -> T) -> Result<Option<T>> {
