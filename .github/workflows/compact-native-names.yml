@@ -1,7 +1,7 @@
 name: Compact native named scan benchmark
 on:
   push:
-    branches: [experiment/compact-native-names]
+    branches: [experiment/compact-native-names, integration/api-v03]
   workflow_dispatch:
 permissions:
   contents: read

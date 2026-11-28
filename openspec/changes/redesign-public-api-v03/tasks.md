@@ -12,11 +12,11 @@
 - [x] Test high entity IDs and failure ordering across worker counts and limits.
 
 - [x] Replace classic-only name lookup with shared decoded entity index.
-- [ ] Complete public-corpus index performance and independent parity measurements.
+- [x] Complete public-corpus index performance and independent parity measurements.
 
 - [x] Consolidate classic namebase parsing and share files between browsing, search and PGN.
 - [x] Remove full-record allocations from positioned typed metadata lookups.
 - [ ] Revalidate the consolidated reader on private real data and public paired performance gates.
 - [x] Implement bounded resolved metadata pages and exact slice-parity tests.
-- [ ] Compare named page preparation, repeated page latency and RSS against full materialization.
-- [ ] Evaluate compact shared positioned native names against the previous named scan.
+- [x] Compare named page preparation, repeated page latency and RSS against full materialization.
+- [x] Evaluate compact shared positioned native names against the previous named scan.

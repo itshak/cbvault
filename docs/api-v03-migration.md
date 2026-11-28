@@ -99,3 +99,23 @@ mapped 2CBH construction took 1.116 s with colder filesystem pages, so
 warm-cache construction must not be described as cold-disk startup.
 The public CI benchmark repeats each mode three times and records RSS
 for the entire process, including the independent oracle.
+
+## Large result browsing
+
+Use `IdPagePlan::metadata_page(offset, limit)` instead of materializing
+every named match. The plan retains exact chunk counts and each response
+contains the selected headers and names plus total count. The source must
+remain immutable throughout the plan's lifetime.
+
+Public 3,410,497-game CI, broad filter with 1,512,321 matches, four workers:
+positioned CBH setup fell from 663.028 to 19.160 ms and RSS from 539,524
+to 4,108 KiB. Positioned 2CBH setup fell from 764.318 to 57.325 ms and RSS
+from 983,368 to 10,244 KiB. P95 for 100-row pages was 0.569 and 1.148 ms,
+respectively. All 48 sampled pages matched complete materialization.
+Full-result slicing is faster once the full result is already in memory.
+
+The compact native-name experiment independently reduced positioned
+broad four-worker search from 1.3554 to 0.5666 s (2.39x), with matching
+fingerprints and peak RSS 1,193,676 to 977,360 KiB. Mapped performance
+was within 3% across tested workloads. Both experiments passed standard
+and scale CI (runs 46202424897 and 46202532817).

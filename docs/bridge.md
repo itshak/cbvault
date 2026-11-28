@@ -496,7 +496,7 @@ Positioned metadata lookups read a fixed prefix of at most 83 bytes
 (including the nine-byte record header), without allocating a full record.
 The typed PGN metadata API preserves blank/deleted-record semantics.
 
-### Bounded metadata pages (0.3 experiment)
+### Bounded metadata pages
 
 For interactive game lists, prepare an exact-count query once and resolve
 only the displayed rows:
@@ -522,5 +522,4 @@ exports that need every match, use the full scan or ID-only scan instead.
 
 Positioned native searches share owned UTF-8 name fields within a bounded
 header chunk (within a page for page requests). Valid mapped UTF-8 remains
-borrowed. There is no unbounded cross-query name cache. These experiments
-are subject to the public paired performance gates before integration.
+borrowed. There is no unbounded cross-query name cache. Both changes passed the public standard and scale performance gates.

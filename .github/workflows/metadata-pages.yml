@@ -1,7 +1,7 @@
 name: Bounded named metadata pages
 on:
   push:
-    branches: [experiment/metadata-pages]
+    branches: [experiment/metadata-pages, integration/api-v03]
   workflow_dispatch:
 permissions:
   contents: read

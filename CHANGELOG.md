@@ -36,6 +36,11 @@ The project is pre-1.0.
 
 ### Added and fixed
 
+- Bounded named metadata pages over reusable exact-count queries; no
+  full-result materialization is required for browsing.
+- Share positioned native name storage within a bounded chunk or page,
+  preserving mapped zero-copy fields.
+
 - Consolidate classic namebase parsing in the format crate; reuse its
   open files for bridge search and individual PGN export. Read fixed
   metadata prefixes without full-record allocations in positioned mode.
