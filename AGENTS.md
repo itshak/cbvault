@@ -19,6 +19,19 @@
 - Prefix every git commit with the change ID: `[bootstrap-cbh-parser] Add cbh index reader`.
 - Before declaring done: `openspec validate <change> --strict`, `cargo fmt --check`, `cargo clippy`, `cargo test`.
 
+## Pre-1.0 API evolution and versioning
+
+- Follow [ADR-008](openspec/adr/008-pre-1-0-breaking-changes.md): breaking
+  changes are allowed before 1.0; compatibility with obsolete cbvault APIs
+  is not an acceptance criterion.
+- Do not retain legacy compatibility shims, aliases, deprecated wrappers or
+  duplicate APIs solely for backward compatibility. Replace obsolete
+  interfaces and update callers, tests and documentation directly.
+- Every breaking release MUST increment the minor version and reset the patch
+  to zero (e.g. `0.1.4` → `0.2.0`). Never ship a break in a patch release.
+  Document breaking changes and migration, and keep all workspace release
+  versions consistent.
+
 ## Licensing & provenance (non-negotiable)
 
 1. **MIT only in the tree.** Ported `cbformat` code keeps its upstream MIT headers and is listed in `THIRD_PARTY_NOTICES.md`.
