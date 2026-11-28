@@ -1,0 +1,39 @@
+name: CTG native-only verification
+on:
+  push:
+    branches: [experiment/ctg-native-verify]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-verify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      RAYON_NUM_THREADS: '4'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97.1'
+          components: clippy
+      - name: Regression tests
+        run: |
+          cargo +1.97.1 test --locked -p cbvault --test ctg_native_and_validation --test ctg_regressions
+          cargo +1.97.1 clippy --locked -p cbvault -p cbvault-format -p cbvault-cli --all-targets --all-features -- -D warnings
+          cargo +1.97.1 build --locked --release -p cbvault-cli
+      - name: Fetch checksum-verified public book
+        run: |
+          mkdir -p benchmark-report
+          python3 scripts/bench-corpus/native-book-fetch.py scripts/bench-corpus/native-book-manifest.json "$RUNNER_TEMP/book" > benchmark-report/fixture.json
+      - name: Compare scan and native verification
+        run: |
+          python3 scripts/bench-corpus/native-verify-bench.py "$RUNNER_TEMP/book/realistic-3410497.ctg" target/release/cbvault benchmark-report/native-verify.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-verify-results
+          path: benchmark-report/

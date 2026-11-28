@@ -508,6 +508,8 @@ fn duplicate_keys_detected_by_verifier_and_resolved_by_lowest_page() {
     let p_scan = scan.probe(&root).unwrap().unwrap();
     assert_eq!(p_scan.stats.games, 11);
 
+    assert!(NativeBook::open(&path).unwrap().verify(false).is_err());
+
     // Native & Adaptive resolve candidate duplicate slots to the lowest physical page (page 1 -> games=11).
     let ab = AdaptiveBook::open(&path).unwrap();
     assert_eq!(ab.probe(&root).unwrap(), NativeProbe::Found(p_scan.clone()));
@@ -918,4 +920,34 @@ fn overflow_marker_is_not_a_move_but_can_discover_multiple_legal_children() {
         .unwrap();
     assert!(report.complete());
     assert_eq!(overflows, 1);
+}
+
+#[test]
+fn native_only_verification_matches_scan_and_counts_same_page_duplicates() {
+    use cbvault::book::ReadMode;
+    let dir = TempDir::new("native_verify");
+    let (ctg, cto, ctb) = book_with_root_and_e4();
+    let path = dir.write("valid.ctg", &ctg);
+    dir.write("valid.cto", &cto);
+    dir.write("valid.ctb", &ctb);
+    for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+        let native = NativeBook::open_with_mode(&path, mode).unwrap();
+        let scan = Book::open_with_mode(&path, mode).unwrap();
+        assert_eq!(native.positions(), None);
+        assert_eq!(native.verify(true).unwrap(), scan.verify(true).unwrap());
+        assert_eq!(native.positions(), Some(3));
+    }
+    let k = key_for(&Board::startpos().to_fen());
+    let e = ctg_entry(&k, &[], 1, 1, 0, 0);
+    let path = dir.write("same.ctg", &build_ctg(&[ctg_page(&[e.clone(), e])]));
+    dir.write("same.cto", &cto);
+    dir.write("same.ctb", &ctb);
+    for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+        let native = NativeBook::open_with_mode(&path, mode).unwrap();
+        let scan = Book::open_with_mode(&path, mode).unwrap();
+        let report = native.verify(false).unwrap();
+        assert_eq!(report, scan.verify(false).unwrap());
+        assert_eq!(report.duplicate_keys, 1);
+        assert!(!report.ok(false));
+    }
 }
