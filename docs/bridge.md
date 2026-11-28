@@ -471,3 +471,19 @@ against a 15 M/s budget (5.1–5.8s for full 11.1M-game position scan).
   place in cbvault that knows the namebase bytes, and it is written to be moved
   down into `cbvault-format` as `Entities::find_player` and friends when that
   crate can be edited.
+
+
+### Classic metadata searches without mmap
+
+Classic named scans support positioned reads, preserving raw code-page bytes
+in `SearchName::ClassicOwned` and sharing repeated entities within a bounded
+header chunk. Mapped names still borrow bytes directly. Exact and prefix
+entity lookup, entity enumeration, and text rendering support both I/O modes.
+Use `Entities::with_name` for a short-lived callback in either mode;
+`Entities::name` remains the strictly borrowed mapped-only API. The sorted
+entity key table reads bounded record windows rather than mapping the entire
+namebase. Named scans still materialize their entire result; use ID paging
+for bounded result memory.
+
+Consumers matching every `SearchName` variant must accommodate
+`ClassicOwned`, or use the storage-independent accessor methods.

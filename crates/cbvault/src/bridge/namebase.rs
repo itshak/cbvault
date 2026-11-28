@@ -327,7 +327,7 @@ impl Namebase {
     /// this walks the tree once and collects every match rather than assuming a
     /// range. It is bounded by the record count exactly as `descend` is, so a
     /// damaged file stops instead of looping.
-    /// Returns the sorted key table, building it from the mapped file on first lookup.
+    /// Returns the sorted key table, building it on first lookup.
     fn table(&self) -> Result<&KeyTable> {
         if let Some(t) = self.table.get() {
             return Ok(t);
@@ -337,42 +337,59 @@ impl Namebase {
         Ok(self.table.get().expect("just set"))
     }
 
-    /// Builds the sorted key table by scanning all records in the mapped file.
-    fn build_table(&self) -> Result<KeyTable> {
-        let Some(file_bytes) = self.file.as_slice() else {
-            return Err(Error::corrupt(
-                self.file.path(),
-                0,
-                "an entity name is borrowed from the memory map; build with the `mmap` feature",
-            ));
-        };
-        let mut keys = Vec::with_capacity((self.count as usize).saturating_mul(12));
-        let mut index = Vec::with_capacity(self.count as usize);
+    /// Visit full record windows in order, borrowing mapped bytes or reusing
+    /// a bounded scratch buffer for positioned files.
+    fn visit_records(&self, mut add: impl FnMut(u32, &[u8]) -> Result<()>) -> Result<()> {
         let rec_size = self.record as usize;
-        let name_w = self.kind.name_width();
-        let header = self.header as usize;
-
-        for id in 0..self.count {
-            let at = header + (id as usize) * rec_size;
-            let Some(slice) = file_bytes.get(at..at + rec_size) else {
-                continue;
+        let per_batch = (64 * 1024 / rec_size).max(1) as u32;
+        let mut scratch = Vec::new();
+        let mut first = 0;
+        while first < self.count {
+            let count = (self.count - first).min(per_batch);
+            let at = self.header + u64::from(first) * self.record;
+            let len = count as usize * rec_size;
+            let bytes = if let Some(bytes) = self.file.slice_at(at, len) {
+                bytes
+            } else {
+                scratch.resize(len, 0);
+                self.file.read_into(at, &mut scratch)?;
+                &scratch
             };
-            if slice.len() < NODE_HEAD {
-                continue;
+            for (i, slice) in bytes.chunks_exact(rec_size).enumerate() {
+                add(first + i as u32, slice)?;
             }
-            let left = i32::from_le_bytes(slice[0..4].try_into().unwrap_or_default());
-            if left == DELETED {
-                continue;
-            }
-            let key = field(&slice[NODE_HEAD..], 0, name_w);
+            first += count;
+        }
+
+        Ok(())
+    }
+
+    /// Builds the sorted key table in bounded record windows in either I/O mode.
+    fn build_table(&self) -> Result<KeyTable> {
+        let mut keys = Vec::new();
+        let mut index = Vec::new();
+        keys.try_reserve((self.count as usize).saturating_mul(12))
+            .map_err(|_| Error::corrupt(self.file.path(), 0, "name key table allocation failed"))?;
+        index
+            .try_reserve(self.count as usize)
+            .map_err(|_| Error::corrupt(self.file.path(), 0, "name index allocation failed"))?;
+        let name_w = self.kind.name_width();
+        let mut add = |id, slice: &[u8]| -> Result<()> {
+            let Some(node) = node_of(slice) else {
+                return Ok(());
+            };
+            let key = field(node.data, 0, name_w);
             if key.is_empty() {
-                continue;
+                return Ok(());
             }
-            let offset = keys.len() as u32;
+            let offset = u32::try_from(keys.len())
+                .map_err(|_| Error::corrupt(self.file.path(), 0, "name key table exceeds u32 offsets"))?;
             keys.push(key.len() as u8);
             keys.extend_from_slice(key);
             index.push(KeyEntry { offset, id });
-        }
+            Ok(())
+        };
+        self.visit_records(&mut add)?;
 
         use rayon::prelude::*;
         index.par_sort_unstable_by(|a, b| {
@@ -662,9 +679,15 @@ impl Entities {
         }
     }
 
+    /// Whether the namebase is memory mapped. Absent optional namebases
+    /// behave like mapped empty sources.
+    pub(crate) fn name_is_mapped(&self, entity: Entity) -> bool {
+        self.of(entity).is_none_or(|file| file.file.as_slice().is_some())
+    }
+
     /// Visit a classic name for the duration of a callback, using a bounded
     /// stack record for positioned reads when memory mapping is disabled.
-    pub(crate) fn with_name<T>(&self, entity: Entity, id: u32, f: impl FnOnce(Option<Name<'_>>) -> T) -> Result<T> {
+    pub fn with_name<T>(&self, entity: Entity, id: u32, f: impl FnOnce(Option<Name<'_>>) -> T) -> Result<T> {
         let Some(file) = self.of(entity) else {
             return Ok(f(None));
         };
@@ -692,12 +715,15 @@ impl Entities {
     /// and source tables from. A deleted or blank record is skipped.
     pub fn for_each(&self, entity: Entity, mut f: impl FnMut(u32, Name<'_>)) -> Result<()> {
         let Some(file) = self.of(entity) else { return Ok(()) };
-        for id in 0..file.count() {
-            if let Some(name) = file.name(id)? {
-                f(id, name);
+        file.visit_records(|id, bytes| {
+            if let Some(node) = node_of(bytes) {
+                let last = file.key(&node);
+                if !last.is_empty() {
+                    f(id, Name::pair(last, file.second(&node)));
+                }
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     /// The id of the player `name` names and the path that resolved it. `name`
@@ -829,17 +855,19 @@ impl Entities {
     /// lookup can be checked against what the database holds. `false` for an id
     /// the file does not have.
     pub fn player_text(&self, id: u32, buf: &mut String) -> Result<bool> {
-        let Some(name) = self.players.name(id)? else { return Ok(false) };
-        name.push_text(buf);
-        Ok(true)
+        self.entity_text(Entity::Player, id, buf)
     }
 
     /// The name of the entity `id` written into `buf`, the way the PGN tags
     /// spell it: `Last, First` for a player, `title, place` for a tournament,
     /// and the name alone for an annotator, a source and a team.
     pub fn entity_text(&self, entity: Entity, id: u32, buf: &mut String) -> Result<bool> {
-        let Some(name) = self.name(entity, id)? else { return Ok(false) };
-        name.push_text(buf);
-        Ok(true)
+        self.with_name(entity, id, |name| {
+            let Some(name) = name else {
+                return false;
+            };
+            name.push_text(buf);
+            true
+        })
     }
 }
