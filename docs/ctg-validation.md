@@ -90,7 +90,7 @@ CBVAULT_NO_MMAP=1 cbvault book verify "/path/to/MyBook.ctg" --children --json
 
 The source has optional real-book tests gated by `CBVAULT_TEST_CTG`. Do not upload commercial books, PGNs, extracts, binary pages or large derived datasets to the repository or public CI.
 
-For format details, review [the clean-room CTG observations](research/ctg-observations-2026-11-14.md), [provenance](provenance.md) and the source's `cbvault::book` API. This remains a **read-only CTG reader**: it does not interpret the `.cto` hash or `.ctb` bitmap, and book move encoding does not identify under-promotion pieces.
+For format details, review [the clean-room CTG observations](research/ctg-observations-2026-11-14.md), [provenance](provenance.md) and the source's `cbvault::book` API. This remains a **read-only opening book reader**. Native CTO hash routing and opt-in CTB split-bitmap validation are now supported; fixed move encoding does not identify underpromotion pieces.
 
 ## 2026-11-27 Comprehensive CTO/CTB/CTG Validation & Integration
 
@@ -204,3 +204,56 @@ entries and `+0` for Black-to-move entries. Whole-database replay of a
 (`3,398,310 + 12` mainline start-position revisits `= 3,398,322`), selective RAV
 inclusion (`rav_ply0 = 14,102`), and 32-bit Elo accumulator halving
 (`rated_games /= 2, rating_sum /= 2` on `u32::MAX` overflow).
+
+### Full-depth V4 promotion corpus (2026-11-28)
+
+The maintainer generated a new CTG from the 3,778-game standard-start
+synthetic PGN. All source endings are present (maximum 257 plies).
+Archive SHA-256 `13009e7a34cc81e4f0b831d0138ab955666b8794c8e36dd68a8d2f2b0939e23c`.
+CTG SHA-256 `9d240d9898c0ad6758002203d2f1cf3393ee6ab6842d4f5df09f858fb82d0bd5`.
+
+- Every one of 5,599 physical keys reconstructs and round-trips; no
+  duplicate keys, damage, unknown codes or illegal fixed moves.
+- 3,142 fixed moves, all 3,142 child positions present; 467 occurrences
+  of the non-fixed overflow byte 0x1f. Strict verification intentionally
+  exits nonzero on unresolved overflow; `VerifyReport::ok_allow_overflow`
+  is a separate fixed-move/structural acceptance predicate.
+- CTO/CTB: 121 data pages, 121 occupied slots and 121 bitmap leaves,
+  zero missing/ambiguous routes. No companion is modified.
+- 49 additional fixed third-piece codes (228 established fixed codes
+  overall); all first/second/third queen, rook, bishop and knight
+  displacements are now represented. The remaining 27 byte values
+  other than 0x1f are unestablished, not presumed invalid.
+- Pawnless, castling-free boards require additional rank reflection and
+  diagonal transpose. A second-king tie-break matches 1,485/1,485
+  source nodes in the V4 corpus. Lookup tries the preferred form,
+  legacy form, then other exact pawnless dihedral forms, and decodes
+  with the inverse of the actual matching transform. This precedence
+  is deterministic but not a claim that every possible book writer
+  chooses the same key; physical traversal preserves the stored
+  orientation. No extra symmetry is allowed when pawns or castling
+  rights exist.
+- Independent python-chess source oracle matched every game count
+  and all 3,778 endings. On 5,605 source FEN rows, scan/native/adaptive
+  readers agreed in both I/O modes on 3,160 fixed-move occurrences
+  (source rows can revisit the same physical key) and all 467 markers.
+  All 2,426 remaining source overflow-child offsets were discoverable;
+  54 additional candidate child offsets were also present. The latter
+  are evidence that child existence is not proof of a recorded edge.
+  Overflow discovery is therefore opt-in and never fabricates
+  `BookMove` or `BookTree` continuations.
+
+Reproduce with local fixtures (do not upload fixture bytes):
+
+```sh
+python scripts/bench-corpus/ctg-source-oracle.py SOURCE.pgn BOOK.ctg oracle.tsv
+cargo run --release -p cbvault --example book_source_oracle -- BOOK.ctg oracle.tsv
+cargo run --release -p cbvault --example native_cto_audit -- BOOK.ctg
+cargo run --release -p cbvault-cli -- book verify BOOK.ctg --native --children --json
+```
+
+The public `Stored` struct now includes rank-reflection and transpose flags;
+`MoveError` has an additional `Overflow` variant. Consumers using exhaustive
+matches or constructing `Stored` literals need to update. The prior local
+commercial-book acceptance applies to the preceding revision; new full-scale
+public and cross-platform validation is required before release.

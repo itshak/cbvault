@@ -575,3 +575,18 @@ Empirical checks across 9 ChessBase `.ctg`/`.cto`/`.ctb` books (`228,697,037` en
 - **Controlled statistical oracle & Elo accumulator**: Replay of all `212 / 212` entries across `special-ctg-standard-v3`, `special-ctg-coverage-v3`, and `special-expanded-v3` matched `games`, `wins`, `draws`, `losses`, and `raw_score` identically (`[SetUp "1"]` start-from-FEN games skipped on import; all three truncated at ply `33`, `17.<White>` leaves, before ply-`37+` promotions). Replay of `realistic-3410497.2cbh` (`3,410,497` games) confirmed per-visit root counting (`3,398,310 + 12` start-position revisits `= 3,398,322`), selective RAV inclusion (`rav_ply0 = 14,102`), and 32-bit unsigned overflow halving (`rated_games /= 2, rating_sum /= 2` when exceeding `u32::MAX`).
 - **1-byte move-table capacity ceiling**: With `179` mapped codes leaving `77` unassigned byte slots versus `592` distinct White-canonical `(role, ordinal, df, dr)` cells (`count >= 3`, ordinals `0..=9`) in `special-ctg-coverage-v3.pgn`, arbitrary 4th+ promoted pieces cannot fit in CTG's single-byte parent move alphabet.
 - **Bitboard ordinal experiment (`experiment/ctg-bitboard-ordinals`, `c27d177`)**: Exhaustive audit across all `9` books (`228,697,037` entries, `232,736,748` moves) found `0` ordinal or move-sum diffs, but `c27d177` failed public CI `46162027386` and regressed local multi-threaded `verify --children` by `~10–12%` on `PowerBook2025` and `Hiarcs14zmBook`, so it was left unadopted.
+
+## Full-depth V4 follow-up (2026-11-28)
+
+The earlier 33-ply special-book limitation was eliminated by regenerating the
+standard-start 3,778-game corpus. The resulting 5,599-entry book has 221
+distinct observed move bytes. Forty-nine previously unestablished bytes
+resolve to the remaining third-piece displacements through consistent legal
+child intersections, one-to-one elimination and source-PGN edge checks.
+The 0x1f byte is a non-fixed overflow marker (467 occurrences, including 222
+positions with multiple remaining source edges); it cannot be assigned a
+single piece ordinal and displacement. Do not infer recorded parent
+continuations from child presence. Pawnless castling-free positions also
+require rank reflection and diagonal transpose; a second-king tie-break
+accounts for all 1,485 source nodes checked. See CTG validation for the
+independent source oracle, exact counters, and deterministic fallback policy.
