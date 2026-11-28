@@ -956,6 +956,33 @@ fn scan_id_page_impl(
     IdPagePlan::build(db, filter, threads, pool)?.page(offset, limit)
 }
 
+/// A bounded page of resolved metadata, with the complete query's count.
+#[derive(Debug)]
+pub struct MetadataPage<'db> {
+    rows: Vec<Match<'db>>,
+    offset: u64,
+    stats: SearchStats,
+}
+
+impl<'db> MetadataPage<'db> {
+    /// Rows in ascending source record order.
+    pub fn matches(&self) -> &[Match<'db>] {
+        &self.rows
+    }
+    /// Take ownership of the rows.
+    pub fn into_matches(self) -> Vec<Match<'db>> {
+        self.rows
+    }
+    /// Requested zero-based result offset.
+    pub fn offset(&self) -> u64 {
+        self.offset
+    }
+    /// Statistics for the entire query, not just this page.
+    pub fn stats(&self) -> SearchStats {
+        self.stats
+    }
+}
+
 /// A reusable exact-count query over an immutable database. Retains one
 /// cumulative count per header chunk, not one ID per match. Subsequent pages
 /// seek directly to their first matching chunk. The source must not change
@@ -997,6 +1024,43 @@ impl<'db> IdPagePlan<'db> {
     /// Exact counts from the preparation scan.
     pub fn stats(&self) -> SearchStats {
         self.stats
+    }
+
+    /// Resolve only the selected page's headers and names. Memory remains
+    /// proportional to the number of header chunks and requested page size,
+    /// independent of the total number of matches. The database must remain
+    /// immutable, just as for [Self::page].
+    pub fn metadata_page(&self, offset: u64, limit: usize) -> Result<MetadataPage<'db>> {
+        let page = self.page(offset, limit)?;
+        let source = self.db.entity_source();
+        let mut rows = Vec::with_capacity(page.ids.len());
+        let mut classic_players = HashMap::new();
+        let mut classic_tournaments = HashMap::new();
+        let mut native_players = HashMap::new();
+        let mut native_tournaments = HashMap::new();
+        for id in page.ids {
+            let header = self.db.header_ref(id)?;
+            if header.kind() != RecordKind::Game || header.is_deleted() || !self.filter.matches(id, &header) {
+                return Err(Error::corrupt(self.db.base(), u64::from(id), "page source changed during lookup"));
+            }
+            let (white, black, event) = if let Some(e) = source.as_classic() {
+                (
+                    classic_search_name(e, Entity::Player, header.white() as u32, &mut classic_players)?,
+                    classic_search_name(e, Entity::Player, header.black() as u32, &mut classic_players)?,
+                    classic_search_name(e, Entity::Tournament, header.tournament() as u32, &mut classic_tournaments)?,
+                )
+            } else if let Some(e) = source.as_twocbh() {
+                (
+                    native_search_name(e, Entity::Player, header.white(), &mut native_players)?,
+                    native_search_name(e, Entity::Player, header.black(), &mut native_players)?,
+                    native_search_name(e, Entity::Tournament, header.tournament(), &mut native_tournaments)?,
+                )
+            } else {
+                return Err(Error::corrupt(self.db.base(), 0, "missing metadata source"));
+            };
+            rows.push(Match { id, header, white, black, event });
+        }
+        Ok(MetadataPage { rows, offset, stats: page.stats })
     }
 
     /// Return a page without recounting the database.

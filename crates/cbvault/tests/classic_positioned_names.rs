@@ -78,6 +78,22 @@ fn positioned_name_resolution_and_named_scans_match_mapped() {
     assert_eq!(low.game_count().unwrap(), 17000);
     for filter in [Filter::All, Filter::player(a), Filter::player(z)] {
         let expected = scan(&mapped, &filter, 1).unwrap();
+        let plan = cbvault::bridge::IdPagePlan::new(&low, &filter, 4).unwrap();
+        for (offset, limit) in [(0, 0), (0, 100), (8190, 100), (16000, 100), (20000, 100)] {
+            let page = plan.metadata_page(offset as u64, limit).unwrap();
+            let start = offset.min(expected.len());
+            let end = (start + limit).min(expected.len());
+            assert_eq!(page.stats().matches, expected.len() as u64);
+            assert_eq!(page.matches().len(), end - start);
+            for (x, y) in page.matches().iter().zip(&expected.matches()[start..end]) {
+                assert_eq!(x.id, y.id);
+                assert_eq!(x.header.bytes(), y.header.bytes());
+                assert_eq!(x.white, y.white);
+                assert_eq!(x.black, y.black);
+                assert_eq!(x.event, y.event);
+            }
+        }
+
         for threads in [1, 4] {
             let actual = scan(&low, &filter, threads).unwrap();
             assert_eq!(actual.ids(), expected.ids());

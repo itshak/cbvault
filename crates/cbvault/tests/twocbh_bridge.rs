@@ -735,6 +735,23 @@ fn v2_header_windows_preserve_named_results_across_boundaries() {
         let expected: Vec<_> = (3..=17000).filter(|id| id % 7 != 0).collect();
         for threads in [1, 4] {
             let got = scan_range(&db, 3, 17000, &Filter::All, threads).unwrap();
+            let plan = cbvault::bridge::IdPagePlan::new(&db, &Filter::All, threads).unwrap();
+            let full = cbvault::bridge::scan(&db, &Filter::All, threads).unwrap();
+            for (offset, limit) in [(0, 0), (0, 100), (8190, 100), (15000, 500), (20000, 100)] {
+                let page = plan.metadata_page(offset as u64, limit).unwrap();
+                let start = offset.min(full.len());
+                let end = (start + limit).min(full.len());
+                assert_eq!(page.stats().matches, full.len() as u64);
+                assert_eq!(page.offset(), offset as u64);
+                assert_eq!(page.matches().len(), end - start);
+                for (x, y) in page.matches().iter().zip(&full.matches()[start..end]) {
+                    assert_eq!(x.id, y.id);
+                    assert_eq!(x.header.bytes(), y.header.bytes());
+                    assert_eq!(x.white, y.white);
+                    assert_eq!(x.black, y.black);
+                    assert_eq!(x.event, y.event);
+                }
+            }
             assert_eq!(got.ids(), expected);
             if mode == cbvault::bridge::ReadMode::Positioned {
                 let first = &got.matches()[0];
