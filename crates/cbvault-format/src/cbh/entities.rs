@@ -458,7 +458,7 @@ mod tests {
                     Ok(())
                 })
                 .unwrap();
-            assert_eq!(ids, [live, legacy]);
+            assert_eq!(ids, [0, 1, live, legacy]);
             assert_eq!(entities.player(legacy).unwrap().unwrap().last, "Éric");
             assert!(entities.player(deleted).unwrap().is_none());
             assert_eq!(entities.player(blank).unwrap().unwrap().last, "");
