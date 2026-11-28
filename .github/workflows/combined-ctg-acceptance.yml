@@ -1,7 +1,7 @@
 name: Combined CTG routing and stream acceptance
 on:
   push:
-    branches: [integration/native-readers-and-ctg]
+    branches: [integration/native-readers-and-ctg, integration/ctg-v4-acceptance]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,6 +23,7 @@ jobs:
           cargo +1.97.1 clippy --locked -p cbvault-format -p cbvault --lib --example native_cto_audit -- -D warnings
           cargo +1.97.1 test --locked -p cbvault --test ctg_native_and_validation
           cargo +1.97.1 build --locked --release -p cbvault --example native_cto_audit --example book_stream_workload
+          cargo +1.97.1 build --locked --release -p cbvault-cli
       - name: Fetch checksum-verified public book
         run: |
           mkdir -p benchmark-report
@@ -32,6 +33,15 @@ jobs:
           set -o pipefail
           target/release/examples/native_cto_audit "$RUNNER_TEMP/book/realistic-3410497.ctg" | tee benchmark-report/cto.json
           python3 -c 'import json; r=json.load(open("benchmark-report/cto.json")); assert r["positions"]==85834993 and r["missed"]==0 and r["ambiguous_routes"]==0'
+      - name: Strict whole-book legal move and child verification
+        run: |
+          target/release/cbvault book verify "$RUNNER_TEMP/book/realistic-3410497.ctg" --native --children --json > benchmark-report/full-verify.json
+          python3 - <<'PY'
+          import json
+          r=json.load(open("benchmark-report/full-verify.json"))
+          assert r["entries"]==85834993 and r["moves_decoded"]==87463673 and r["children_found"]==87463673
+          assert all(r[k]==0 for k in ("moves_unknown","moves_overflow","moves_illegal","children_missing","key_mismatches","damaged_pages","duplicate_keys"))
+          PY
       - name: Exhaustive raw and decoded stream fingerprint parity
         run: |
           for mode in mapped positioned; do
@@ -41,7 +51,7 @@ jobs:
           done
           python3 - <<'PY'
           import json,pathlib
-          rows=[json.loads(p.read_text()) for p in pathlib.Path("benchmark-report").glob("*-*.json")]
+          rows=[json.loads(p.read_text()) for p in pathlib.Path("benchmark-report").glob("*-raw.json")]+[json.loads(p.read_text()) for p in pathlib.Path("benchmark-report").glob("*-decoded.json")]+[json.loads(p.read_text()) for p in pathlib.Path("benchmark-report").glob("*-oracle.json")]
           assert len(rows)==6
           assert {(r["entries"],r["moves"],r["fingerprint"]) for r in rows} == {(85834993,87463673,rows[0]["fingerprint"])}
           PY
