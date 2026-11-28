@@ -21,7 +21,11 @@
 //!    native book: all 12 occurrences had exactly one legal, previously
 //!    unassigned code with a child key found in the complete book.
 //!
-//! Bytes never seen are `None`.
+//! 6. 49 additional third-piece displacements were established by the
+//! synthetic standard-start V4 promotion corpus: consistent legal child
+//! intersections, one-to-one mapping, and independent PGN edge parity.
+//! 0x1f is an overflow marker, not an ordinary fixed displacement.
+//! Other unestablished bytes remain `None`.
 
 use super::position::Kind;
 
@@ -39,6 +43,10 @@ pub struct MoveCode {
     /// Rank delta, modulo 8.
     pub drank: u8,
 }
+
+/// A non-fixed continuation marker observed in the V4 promotion corpus.
+/// Multiple distinct source moves share this byte; no fixed displacement.
+pub const OVERFLOW_MOVE_BYTE: u8 = 0x1f;
 
 /// The meaning of `byte`, when it was established.
 ///
@@ -95,7 +103,7 @@ const MOVE_TABLE: [Option<MoveCode>; 256] = [
     Some(MoveCode { kind: Kind::Pawn, ordinal: 1, dfile: 0, drank: 1 }), // 0x04
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 0, drank: 1 }), // 0x05
     Some(MoveCode { kind: Kind::Pawn, ordinal: 3, dfile: 7, drank: 1 }), // 0x06
-    None,                                                                // 0x07
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 7, drank: 0 }), // 0x07 (V4)
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 4, drank: 0 }), // 0x08 (child existence)
     Some(MoveCode { kind: Kind::Bishop, ordinal: 1, dfile: 6, drank: 6 }), // 0x09
     Some(MoveCode { kind: Kind::King, ordinal: 0, dfile: 0, drank: 7 }), // 0x0a
@@ -104,14 +112,14 @@ const MOVE_TABLE: [Option<MoveCode>; 256] = [
     Some(MoveCode { kind: Kind::Bishop, ordinal: 0, dfile: 3, drank: 3 }), // 0x0d
     Some(MoveCode { kind: Kind::Rook, ordinal: 1, dfile: 3, drank: 0 }), // 0x0e
     Some(MoveCode { kind: Kind::Knight, ordinal: 0, dfile: 6, drank: 7 }), // 0x0f
-    None,                                                                // 0x10
+    Some(MoveCode { kind: Kind::Rook, ordinal: 2, dfile: 0, drank: 2 }), // 0x10 (V4)
     None,                                                                // 0x11
     Some(MoveCode { kind: Kind::Bishop, ordinal: 0, dfile: 7, drank: 7 }), // 0x12
     Some(MoveCode { kind: Kind::King, ordinal: 0, dfile: 0, drank: 1 }), // 0x13
     Some(MoveCode { kind: Kind::Pawn, ordinal: 7, dfile: 1, drank: 1 }), // 0x14
     Some(MoveCode { kind: Kind::Bishop, ordinal: 0, dfile: 5, drank: 5 }), // 0x15
-    None,                                                                // 0x16
-    None,                                                                // 0x17
+    Some(MoveCode { kind: Kind::Bishop, ordinal: 2, dfile: 6, drank: 6 }), // 0x16 (V4)
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 4, drank: 0 }), // 0x17 (V4)
     Some(MoveCode { kind: Kind::Pawn, ordinal: 6, dfile: 0, drank: 1 }), // 0x18
     Some(MoveCode { kind: Kind::Knight, ordinal: 2, dfile: 6, drank: 1 }), // 0x19
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 0, drank: 6 }), // 0x1a (child existence, other books)
@@ -125,23 +133,23 @@ const MOVE_TABLE: [Option<MoveCode>; 256] = [
     Some(MoveCode { kind: Kind::Bishop, ordinal: 1, dfile: 6, drank: 2 }), // 0x22
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 6, drank: 6 }), // 0x23 (child existence)
     Some(MoveCode { kind: Kind::Pawn, ordinal: 7, dfile: 7, drank: 1 }), // 0x24
-    None,                                                                // 0x25
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 1, drank: 1 }), // 0x25 (V4)
     Some(MoveCode { kind: Kind::Bishop, ordinal: 0, dfile: 1, drank: 7 }), // 0x26
     Some(MoveCode { kind: Kind::Pawn, ordinal: 2, dfile: 7, drank: 1 }), // 0x27
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 5, drank: 5 }), // 0x28
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 6, drank: 0 }), // 0x29
     Some(MoveCode { kind: Kind::Knight, ordinal: 1, dfile: 1, drank: 6 }), // 0x2a
     Some(MoveCode { kind: Kind::Knight, ordinal: 2, dfile: 7, drank: 2 }), // 0x2b
-    None,                                                                // 0x2c
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 3, drank: 5 }), // 0x2c (V4)
     Some(MoveCode { kind: Kind::Pawn, ordinal: 5, dfile: 1, drank: 1 }), // 0x2d
     Some(MoveCode { kind: Kind::Bishop, ordinal: 0, dfile: 1, drank: 1 }), // 0x2e
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 1, drank: 0 }), // 0x2f
     Some(MoveCode { kind: Kind::Knight, ordinal: 1, dfile: 7, drank: 6 }), // 0x30
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 3, drank: 0 }), // 0x31
     Some(MoveCode { kind: Kind::Bishop, ordinal: 1, dfile: 5, drank: 5 }), // 0x32
-    None,                                                                // 0x33
+    Some(MoveCode { kind: Kind::Rook, ordinal: 2, dfile: 4, drank: 0 }), // 0x33 (V4)
     Some(MoveCode { kind: Kind::Knight, ordinal: 0, dfile: 1, drank: 2 }), // 0x34
-    None,                                                                // 0x35
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 4, drank: 4 }), // 0x35 (V4)
     Some(MoveCode { kind: Kind::Knight, ordinal: 0, dfile: 2, drank: 1 }), // 0x36
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 0, drank: 4 }), // 0x37
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 4, drank: 4 }), // 0x38 (child existence)
@@ -150,12 +158,12 @@ const MOVE_TABLE: [Option<MoveCode>; 256] = [
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 3, drank: 5 }), // 0x3b (child existence)
     Some(MoveCode { kind: Kind::Bishop, ordinal: 0, dfile: 3, drank: 5 }), // 0x3c
     Some(MoveCode { kind: Kind::Knight, ordinal: 2, dfile: 6, drank: 7 }), // 0x3d (scale unique child)
-    None,                                                                // 0x3e
-    None,                                                                // 0x3f
-    None,                                                                // 0x40
+    Some(MoveCode { kind: Kind::Bishop, ordinal: 2, dfile: 5, drank: 5 }), // 0x3e (V4)
+    Some(MoveCode { kind: Kind::Knight, ordinal: 2, dfile: 2, drank: 1 }), // 0x3f (V4)
+    Some(MoveCode { kind: Kind::Rook, ordinal: 2, dfile: 2, drank: 0 }), // 0x40 (V4)
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 5, drank: 5 }), // 0x41 (child existence)
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 1, drank: 7 }), // 0x42
-    None,                                                                // 0x43
+    Some(MoveCode { kind: Kind::Knight, ordinal: 2, dfile: 2, drank: 7 }), // 0x43 (V4)
     Some(MoveCode { kind: Kind::King, ordinal: 0, dfile: 1, drank: 7 }), // 0x44
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 3, drank: 3 }), // 0x45
     Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 5, drank: 5 }), // 0x46 (scale unique child)
@@ -169,7 +177,7 @@ const MOVE_TABLE: [Option<MoveCode>; 256] = [
     Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 6, drank: 6 }), // 0x4e (scale unique child)
     Some(MoveCode { kind: Kind::Bishop, ordinal: 2, dfile: 7, drank: 7 }), // 0x4f (scale unique child)
     Some(MoveCode { kind: Kind::Rook, ordinal: 0, dfile: 0, drank: 6 }), // 0x50
-    None,                                                                // 0x51
+    Some(MoveCode { kind: Kind::Bishop, ordinal: 2, dfile: 1, drank: 7 }), // 0x51 (V4)
     Some(MoveCode { kind: Kind::Rook, ordinal: 0, dfile: 6, drank: 0 }), // 0x52
     None,                                                                // 0x53
     Some(MoveCode { kind: Kind::Bishop, ordinal: 1, dfile: 7, drank: 1 }), // 0x54
@@ -177,37 +185,37 @@ const MOVE_TABLE: [Option<MoveCode>; 256] = [
     None,                                                                // 0x56
     Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 0, drank: 6 }), // 0x57 (scale unique child)
     None,                                                                // 0x58
-    None,                                                                // 0x59
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 0, drank: 1 }), // 0x59 (V4)
     None,                                                                // 0x5a
     None,                                                                // 0x5b
     Some(MoveCode { kind: Kind::Pawn, ordinal: 6, dfile: 1, drank: 1 }), // 0x5c
-    None,                                                                // 0x5d
-    None,                                                                // 0x5e
+    Some(MoveCode { kind: Kind::Rook, ordinal: 2, dfile: 3, drank: 0 }), // 0x5d (V4)
+    Some(MoveCode { kind: Kind::Rook, ordinal: 2, dfile: 0, drank: 3 }), // 0x5e (V4)
     Some(MoveCode { kind: Kind::Pawn, ordinal: 4, dfile: 0, drank: 2 }), // 0x5f
-    None,                                                                // 0x60
+    Some(MoveCode { kind: Kind::Knight, ordinal: 2, dfile: 1, drank: 2 }), // 0x60 (V4)
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 6, drank: 6 }), // 0x61
     Some(MoveCode { kind: Kind::Pawn, ordinal: 1, dfile: 0, drank: 2 }), // 0x62
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 1, drank: 7 }), // 0x63 (child existence)
-    None,                                                                // 0x64
-    None,                                                                // 0x65
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 1, drank: 0 }), // 0x64 (V4)
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 0, drank: 2 }), // 0x65 (V4)
     Some(MoveCode { kind: Kind::Bishop, ordinal: 0, dfile: 5, drank: 3 }), // 0x66
     Some(MoveCode { kind: Kind::King, ordinal: 0, dfile: 1, drank: 1 }), // 0x67
-    None,                                                                // 0x68
+    Some(MoveCode { kind: Kind::Bishop, ordinal: 2, dfile: 4, drank: 4 }), // 0x68 (V4)
     Some(MoveCode { kind: Kind::Rook, ordinal: 1, dfile: 0, drank: 7 }), // 0x69
     Some(MoveCode { kind: Kind::Bishop, ordinal: 0, dfile: 4, drank: 4 }), // 0x6a
     Some(MoveCode { kind: Kind::King, ordinal: 0, dfile: 2, drank: 0 }), // 0x6b
-    None,                                                                // 0x6c
-    None,                                                                // 0x6d
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 2, drank: 6 }), // 0x6c (V4)
+    Some(MoveCode { kind: Kind::Bishop, ordinal: 2, dfile: 2, drank: 2 }), // 0x6d (V4)
     Some(MoveCode { kind: Kind::Rook, ordinal: 0, dfile: 5, drank: 0 }), // 0x6e
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 7, drank: 7 }), // 0x6f (child existence)
-    None,                                                                // 0x70
-    None,                                                                // 0x71
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 5, drank: 3 }), // 0x70 (V4)
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 0, drank: 3 }), // 0x71 (V4)
     Some(MoveCode { kind: Kind::Bishop, ordinal: 1, dfile: 1, drank: 7 }), // 0x72
-    None,                                                                // 0x73
+    Some(MoveCode { kind: Kind::Bishop, ordinal: 2, dfile: 1, drank: 1 }), // 0x73 (V4)
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 2, drank: 0 }), // 0x74
-    None,                                                                // 0x75
-    None,                                                                // 0x76
-    None,                                                                // 0x77
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 6, drank: 2 }), // 0x75 (V4)
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 0, drank: 5 }), // 0x76 (V4)
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 5, drank: 0 }), // 0x77 (V4)
     None,                                                                // 0x78
     Some(MoveCode { kind: Kind::Bishop, ordinal: 1, dfile: 2, drank: 6 }), // 0x79
     Some(MoveCode { kind: Kind::Rook, ordinal: 0, dfile: 0, drank: 3 }), // 0x7a
@@ -219,7 +227,7 @@ const MOVE_TABLE: [Option<MoveCode>; 256] = [
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 2, drank: 6 }), // 0x80
     Some(MoveCode { kind: Kind::Rook, ordinal: 0, dfile: 0, drank: 1 }), // 0x81
     Some(MoveCode { kind: Kind::Pawn, ordinal: 5, dfile: 7, drank: 1 }), // 0x82
-    None,                                                                // 0x83
+    Some(MoveCode { kind: Kind::Rook, ordinal: 2, dfile: 5, drank: 0 }), // 0x83 (V4)
     None,                                                                // 0x84
     Some(MoveCode { kind: Kind::Knight, ordinal: 0, dfile: 7, drank: 2 }), // 0x85
     Some(MoveCode { kind: Kind::Rook, ordinal: 0, dfile: 7, drank: 0 }), // 0x86
@@ -232,35 +240,35 @@ const MOVE_TABLE: [Option<MoveCode>; 256] = [
     None,                                                                // 0x8d
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 6, drank: 2 }), // 0x8e (child existence)
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 7, drank: 0 }), // 0x8f
-    None,                                                                // 0x90
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 6, drank: 0 }), // 0x90 (V4)
     None,                                                                // 0x91
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 1, drank: 1 }), // 0x92 (child existence)
-    None,                                                                // 0x93
+    Some(MoveCode { kind: Kind::Bishop, ordinal: 2, dfile: 6, drank: 2 }), // 0x93 (V4)
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 0, drank: 3 }), // 0x94
-    None,                                                                // 0x95
+    Some(MoveCode { kind: Kind::Rook, ordinal: 2, dfile: 0, drank: 4 }), // 0x95 (V4)
     Some(MoveCode { kind: Kind::Pawn, ordinal: 1, dfile: 1, drank: 1 }), // 0x96
     Some(MoveCode { kind: Kind::King, ordinal: 0, dfile: 7, drank: 0 }), // 0x97
     Some(MoveCode { kind: Kind::Rook, ordinal: 0, dfile: 3, drank: 0 }), // 0x98
     Some(MoveCode { kind: Kind::Rook, ordinal: 0, dfile: 0, drank: 4 }), // 0x99
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 0, drank: 6 }), // 0x9a
     Some(MoveCode { kind: Kind::Pawn, ordinal: 2, dfile: 0, drank: 2 }), // 0x9b
-    None,                                                                // 0x9c
+    Some(MoveCode { kind: Kind::Rook, ordinal: 2, dfile: 0, drank: 5 }), // 0x9c (V4)
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 0, drank: 2 }), // 0x9d
-    None,                                                                // 0x9e
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 3, drank: 0 }), // 0x9e (V4)
     Some(MoveCode { kind: Kind::Bishop, ordinal: 1, dfile: 4, drank: 4 }), // 0x9f
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 0, drank: 3 }), // 0xa0 (child existence)
-    None,                                                                // 0xa1
+    Some(MoveCode { kind: Kind::Bishop, ordinal: 2, dfile: 7, drank: 1 }), // 0xa1 (V4)
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 2, drank: 2 }), // 0xa2
     Some(MoveCode { kind: Kind::Pawn, ordinal: 7, dfile: 0, drank: 1 }), // 0xa3
     None,                                                                // 0xa4
     Some(MoveCode { kind: Kind::Rook, ordinal: 1, dfile: 0, drank: 5 }), // 0xa5
     None,                                                                // 0xa6
     None,                                                                // 0xa7
-    None,                                                                // 0xa8
+    Some(MoveCode { kind: Kind::Rook, ordinal: 2, dfile: 0, drank: 1 }), // 0xa8 (V4)
     Some(MoveCode { kind: Kind::Rook, ordinal: 1, dfile: 2, drank: 0 }), // 0xa9
     None,                                                                // 0xaa
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 2, drank: 6 }), // 0xab (child existence, other books)
-    None,                                                                // 0xac
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 7, drank: 7 }), // 0xac (V4)
     Some(MoveCode { kind: Kind::Rook, ordinal: 1, dfile: 4, drank: 0 }), // 0xad
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 3, drank: 3 }), // 0xae (child existence)
     None,                                                                // 0xaf
@@ -272,15 +280,15 @@ const MOVE_TABLE: [Option<MoveCode>; 256] = [
     Some(MoveCode { kind: Kind::Rook, ordinal: 1, dfile: 5, drank: 0 }), // 0xb5
     None,                                                                // 0xb6
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 0, drank: 5 }), // 0xb7
-    None,                                                                // 0xb8
+    Some(MoveCode { kind: Kind::Bishop, ordinal: 2, dfile: 3, drank: 5 }), // 0xb8 (V4)
     Some(MoveCode { kind: Kind::Bishop, ordinal: 1, dfile: 3, drank: 3 }), // 0xb9
-    None,                                                                // 0xba
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 2, drank: 2 }), // 0xba (V4)
     Some(MoveCode { kind: Kind::Pawn, ordinal: 4, dfile: 0, drank: 1 }), // 0xbb
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 5, drank: 0 }), // 0xbc (child existence)
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 0, drank: 2 }), // 0xbd (child existence)
     Some(MoveCode { kind: Kind::King, ordinal: 0, dfile: 1, drank: 0 }), // 0xbe
-    None,                                                                // 0xbf
-    None,                                                                // 0xc0
+    Some(MoveCode { kind: Kind::Rook, ordinal: 2, dfile: 6, drank: 0 }), // 0xbf (V4)
+    Some(MoveCode { kind: Kind::Rook, ordinal: 2, dfile: 0, drank: 6 }), // 0xc0 (V4)
     Some(MoveCode { kind: Kind::Bishop, ordinal: 0, dfile: 2, drank: 2 }), // 0xc1
     Some(MoveCode { kind: Kind::Bishop, ordinal: 1, dfile: 2, drank: 2 }), // 0xc2
     Some(MoveCode { kind: Kind::Bishop, ordinal: 0, dfile: 6, drank: 2 }), // 0xc3
@@ -294,35 +302,35 @@ const MOVE_TABLE: [Option<MoveCode>; 256] = [
     Some(MoveCode { kind: Kind::Pawn, ordinal: 5, dfile: 0, drank: 1 }), // 0xcb
     Some(MoveCode { kind: Kind::Bishop, ordinal: 1, dfile: 3, drank: 5 }), // 0xcc
     Some(MoveCode { kind: Kind::Rook, ordinal: 0, dfile: 2, drank: 0 }), // 0xcd
-    None,                                                                // 0xce
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 0, drank: 7 }), // 0xce (V4)
     Some(MoveCode { kind: Kind::Pawn, ordinal: 3, dfile: 0, drank: 1 }), // 0xcf
     None,                                                                // 0xd0
     Some(MoveCode { kind: Kind::Pawn, ordinal: 1, dfile: 7, drank: 1 }), // 0xd1
     Some(MoveCode { kind: Kind::Knight, ordinal: 1, dfile: 2, drank: 1 }), // 0xd2
     Some(MoveCode { kind: Kind::Knight, ordinal: 1, dfile: 6, drank: 1 }), // 0xd3
     Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 2, drank: 0 }), // 0xd4 (scale unique child)
-    None,                                                                // 0xd5
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 7, drank: 1 }), // 0xd5 (V4)
     Some(MoveCode { kind: Kind::Rook, ordinal: 2, dfile: 0, drank: 7 }), // 0xd6 (scale unique child)
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 7, drank: 1 }), // 0xd7
     Some(MoveCode { kind: Kind::Rook, ordinal: 1, dfile: 6, drank: 0 }), // 0xd8
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 6, drank: 2 }), // 0xd9
     Some(MoveCode { kind: Kind::Knight, ordinal: 0, dfile: 7, drank: 6 }), // 0xda
     Some(MoveCode { kind: Kind::Pawn, ordinal: 0, dfile: 0, drank: 2 }), // 0xdb
-    None,                                                                // 0xdc
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 3, drank: 3 }), // 0xdc (V4)
     None,                                                                // 0xdd
     Some(MoveCode { kind: Kind::Pawn, ordinal: 4, dfile: 7, drank: 1 }), // 0xde
     Some(MoveCode { kind: Kind::King, ordinal: 0, dfile: 7, drank: 1 }), // 0xdf
     Some(MoveCode { kind: Kind::Knight, ordinal: 1, dfile: 2, drank: 7 }), // 0xe0
     Some(MoveCode { kind: Kind::Rook, ordinal: 0, dfile: 0, drank: 7 }), // 0xe1
-    None,                                                                // 0xe2
+    Some(MoveCode { kind: Kind::Bishop, ordinal: 2, dfile: 5, drank: 3 }), // 0xe2 (V4)
     Some(MoveCode { kind: Kind::Rook, ordinal: 1, dfile: 0, drank: 3 }), // 0xe3
-    None,                                                                // 0xe4
+    Some(MoveCode { kind: Kind::Bishop, ordinal: 2, dfile: 2, drank: 6 }), // 0xe4 (V4)
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 4, drank: 0 }), // 0xe5
     Some(MoveCode { kind: Kind::Pawn, ordinal: 3, dfile: 0, drank: 2 }), // 0xe6
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 4, drank: 4 }), // 0xe7
     Some(MoveCode { kind: Kind::Rook, ordinal: 0, dfile: 0, drank: 2 }), // 0xe8
     Some(MoveCode { kind: Kind::Knight, ordinal: 0, dfile: 2, drank: 7 }), // 0xe9
-    None,                                                                // 0xea
+    Some(MoveCode { kind: Kind::Queen, ordinal: 2, dfile: 0, drank: 4 }), // 0xea (V4)
     Some(MoveCode { kind: Kind::Pawn, ordinal: 3, dfile: 1, drank: 1 }), // 0xeb
     Some(MoveCode { kind: Kind::Pawn, ordinal: 0, dfile: 0, drank: 1 }), // 0xec
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 7, drank: 7 }), // 0xed
@@ -330,7 +338,7 @@ const MOVE_TABLE: [Option<MoveCode>; 256] = [
     Some(MoveCode { kind: Kind::Rook, ordinal: 0, dfile: 4, drank: 0 }), // 0xef
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 7, drank: 0 }), // 0xf0 (child existence)
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 1, drank: 1 }), // 0xf1
-    None,                                                                // 0xf2
+    Some(MoveCode { kind: Kind::Rook, ordinal: 2, dfile: 1, drank: 0 }), // 0xf2 (V4)
     Some(MoveCode { kind: Kind::Knight, ordinal: 1, dfile: 7, drank: 2 }), // 0xf3
     Some(MoveCode { kind: Kind::Rook, ordinal: 1, dfile: 0, drank: 2 }), // 0xf4
     Some(MoveCode { kind: Kind::Bishop, ordinal: 1, dfile: 1, drank: 1 }), // 0xf5
@@ -340,7 +348,7 @@ const MOVE_TABLE: [Option<MoveCode>; 256] = [
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 6, drank: 0 }), // 0xf9 (child existence)
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 3, drank: 0 }), // 0xfa (child existence)
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 2, drank: 2 }), // 0xfb (child existence)
-    None,                                                                // 0xfc
+    Some(MoveCode { kind: Kind::Bishop, ordinal: 2, dfile: 3, drank: 3 }), // 0xfc (V4)
     Some(MoveCode { kind: Kind::Queen, ordinal: 0, dfile: 0, drank: 7 }), // 0xfd
     Some(MoveCode { kind: Kind::Queen, ordinal: 1, dfile: 5, drank: 3 }), // 0xfe (child existence)
     None,                                                                // 0xff
@@ -389,7 +397,7 @@ mod tests {
         for (i, a) in all.iter().enumerate() {
             assert!(!all[i + 1..].contains(a), "{a:?} appears twice");
         }
-        assert_eq!(all.len(), 179); // 170 original + 9 independently verified codes.
+        assert_eq!(all.len(), 228); // Includes all third-piece displacements.
     }
 
     #[test]

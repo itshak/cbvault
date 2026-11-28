@@ -866,3 +866,56 @@ fn strict_ctb_bitmap_audit_rejects_changed_split_bits() {
     // Header/size checks alone cannot detect the changed bit.
     assert!(directory.validate_pages().is_ok());
 }
+
+#[test]
+fn overflow_marker_is_not_a_move_but_can_discover_multiple_legal_children() {
+    use cbvault::book::{BookStream, ReadMode, StreamEvent, StreamOptions};
+    use cbvault_chess::ctg::MoveError;
+    let root = Board::startpos();
+    let a = san_to_move(&root, "e4").unwrap();
+    let b = san_to_move(&root, "d4").unwrap();
+    let mut after_a = root;
+    after_a.play(a).unwrap();
+    let mut after_b = root;
+    after_b.play(b).unwrap();
+    let entries = [
+        ctg_entry(&key_for(&root.to_fen()), &[(0x1f, 0)], 10, 5, 2, 3),
+        ctg_entry(&key_for(&after_a.to_fen()), &[], 4, 2, 1, 1),
+        ctg_entry(&key_for(&after_b.to_fen()), &[], 6, 3, 1, 2),
+    ];
+    let dir = TempDir::new("overflow");
+    let path = dir.write("overflow.ctg", &build_ctg(&[ctg_page(&entries)]));
+    let (cto, ctb) = build_small_trie_cto_ctb(1);
+    dir.write("overflow.cto", &cto);
+    dir.write("overflow.ctb", &ctb);
+    let scan = Book::open_with_mode(&path, ReadMode::Positioned).unwrap();
+    let parent = scan.probe(&root).unwrap().unwrap();
+    assert_eq!(parent.moves[0].mv, Err(MoveError::Overflow));
+    assert_eq!(scan.probe_tree(&root).unwrap().unwrap().children, vec![None]);
+    let candidates = scan.probe_overflow_children(&root).unwrap().unwrap();
+    assert_eq!(candidates.len(), 2);
+    assert!(candidates.iter().any(|c| c.mv == a));
+    assert!(candidates.iter().any(|c| c.mv == b));
+    let native = NativeBook::open_with_mode(&path, ReadMode::Positioned).unwrap();
+    assert_eq!(native.probe_overflow_children(&root).unwrap(), NativeProbe::UnverifiedMiss);
+    native.validate().unwrap();
+    assert_eq!(native.probe_overflow_children(&root).unwrap(), NativeProbe::Found(candidates.clone()));
+    let adaptive = AdaptiveBook::open_with_mode(&path, ReadMode::Positioned).unwrap();
+    assert_eq!(adaptive.probe_overflow_children(&root).unwrap(), NativeProbe::Found(candidates));
+    let r = scan.verify(true).unwrap();
+    assert_eq!((r.moves_overflow, r.moves_unknown, r.moves_illegal, r.moves_decoded), (1, 0, 0, 0));
+    assert!(!r.ok(true));
+    assert!(r.ok_allow_overflow(true));
+    let stream = BookStream::open(&path).unwrap();
+    let mut overflows = 0;
+    let report = stream
+        .visit(&StreamOptions { decode: true, ..Default::default() }, |e| {
+            if let StreamEvent::Decoded { position, .. } = e {
+                overflows += position.moves.iter().filter(|m| m.mv == Err(MoveError::Overflow)).count();
+            }
+            true
+        })
+        .unwrap();
+    assert!(report.complete());
+    assert_eq!(overflows, 1);
+}

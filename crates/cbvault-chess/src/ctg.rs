@@ -8,7 +8,9 @@
 //! (rank r ↔ 8 − r). After that, a position with **no castling rights** and the
 //! white king on files a–d is mirrored left to right (file f ↔ h − f). Both
 //! transforms are undone on the way back, when a book move is turned into a
-//! legal `gigachess` move.
+//! legal `gigachess` move. Pawnless castling-free positions may additionally
+//! reflect ranks and transpose files/ranks; exact lookup retains the matching
+//! transform, including the legacy orientation for older books.
 
 use cbvault_format::ctg::position::{
     self, AlignedPad, CASTLE_BLACK_KING, CASTLE_BLACK_QUEEN, CASTLE_WHITE_KING, CASTLE_WHITE_QUEEN, MAX_ENCODED,
@@ -23,8 +25,12 @@ pub struct Stored {
     pub raw: RawPosition,
     /// Colours were swapped and ranks reversed (Black was to move).
     pub flipped: bool,
-    /// Files were reversed (no castling rights, white king on a–d).
+    /// Files were reversed after color normalization.
     pub mirrored: bool,
+    /// Additional rank reflection after color normalization (pawnless).
+    pub rank_reflected: bool,
+    /// File/rank transpose after reflections (pawnless).
+    pub transposed: bool,
 }
 
 /// Why a book move could not be turned into a legal move.
@@ -32,6 +38,8 @@ pub struct Stored {
 pub enum MoveError {
     /// The move byte's meaning is not established.
     UnknownByte(u8),
+    /// Non-fixed CTG overflow marker; no unique move can be decoded.
+    Overflow,
     /// The stored position has no such piece (kind and ordinal).
     NoSuchPiece,
     /// No legal move matches the decoded squares.
@@ -42,6 +50,7 @@ impl std::fmt::Display for MoveError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             MoveError::UnknownByte(b) => write!(f, "move byte {b:#04x} is not established"),
+            MoveError::Overflow => f.write_str("non-fixed CTG overflow move (0x1f)"),
             MoveError::NoSuchPiece => f.write_str("no piece of that kind and ordinal"),
             MoveError::Illegal => f.write_str("decodes to no legal move"),
         }
@@ -62,6 +71,12 @@ fn kind_of(role: Role) -> Kind {
 /// The real square of a stored square index (`rank * 8 + file`).
 fn real_square(stored: &Stored, index: usize) -> Square {
     let (mut file, mut rank) = ((index % 8) as u8, (index / 8) as u8);
+    if stored.transposed {
+        std::mem::swap(&mut file, &mut rank);
+    }
+    if stored.rank_reflected {
+        rank = 7 - rank;
+    }
     if stored.mirrored {
         file = 7 - file;
     }
@@ -134,11 +149,11 @@ fn stored_form_reference(board: &Board) -> Stored {
         raw.squares = squares;
         raw.ep_file = raw.ep_file.map(|f| 7 - f);
     }
-    Stored { raw, flipped, mirrored }
+    Stored { raw, flipped, mirrored, rank_reflected: false, transposed: false }
 }
 
 /// The stored form of `board`.
-pub fn stored_form(board: &Board) -> Stored {
+fn legacy_form(board: &Board) -> Stored {
     let flipped = board.turn() == Color::Black;
     let rights = board.castling_rights() & 0xf;
     let mirrored = rights == 0 && board.king_square(board.turn()).file() < 4;
@@ -161,7 +176,89 @@ pub fn stored_form(board: &Board) -> Stored {
     }
     raw.castling = if flipped { ((rights & 3) << 2) | ((rights & 12) >> 2) } else { rights };
     raw.ep_file = en_passant_file(board).map(|f| if mirrored { 7 - f } else { f });
-    Stored { raw, flipped, mirrored }
+    Stored { raw, flipped, mirrored, rank_reflected: false, transposed: false }
+}
+
+// Transform relative to the legacy color/file-normalized form. Bits
+// 0/1 reflect file/rank, bit 2 transposes. Undo in reverse order.
+fn transform(base: &Stored, bits: u8) -> Stored {
+    if bits == 0 {
+        return base.clone();
+    }
+    let mut raw = base.raw.clone();
+    for i in 0..64 {
+        let j = i ^ (if bits & 1 != 0 { 7 } else { 0 }) ^ (if bits & 2 != 0 { 56 } else { 0 });
+        let j = if bits & 4 != 0 { (j % 8) * 8 + j / 8 } else { j };
+        raw.squares[j] = base.raw.squares[i];
+    }
+    Stored {
+        raw,
+        flipped: base.flipped,
+        mirrored: base.mirrored ^ (bits & 1 != 0),
+        rank_reflected: bits & 2 != 0,
+        transposed: bits & 4 != 0,
+    }
+}
+
+fn pawnless_transform(board: &Board, base: &Stored) -> Option<u8> {
+    if base.raw.castling != 0
+        || board.piece_bb(Color::White, Role::Pawn) != 0
+        || board.piece_bb(Color::Black, Role::Pawn) != 0
+    {
+        return None;
+    }
+    let king = |white| base.raw.squares.iter().position(|m| *m == Some(Man { white, kind: Kind::King }));
+    let k = king(true)?;
+    let other = king(false)?;
+    let reflect = k / 8 >= 4;
+    let mask = if reflect { 56 } else { 0 };
+    let k = k ^ mask;
+    let other = other ^ mask;
+    let sum = k % 8 + k / 8;
+    let transpose = sum < 7 || (sum == 7 && other % 8 + other / 8 < 7);
+    Some((if reflect { 2 } else { 0 }) | (if transpose { 4 } else { 0 }))
+}
+
+/// The preferred stored form of `board`. Pawnless, castling-free positions
+/// also use rank reflection and diagonal transpose, with a second-king
+/// tie-break. Use [`stored_forms`] for lookup across book variants.
+pub fn stored_form(board: &Board) -> Stored {
+    let base = legacy_form(board);
+    transform(&base, pawnless_transform(board, &base).unwrap_or(0))
+}
+
+/// Candidate orientations, preferred first. Only pawnless positions with no
+/// castling rights can use the extra symmetries. The legacy orientation is
+/// tried next; remaining dihedral transforms are exact-position fallbacks.
+/// The caller must use the form that matched the actual encoded key when
+/// decoding moves. No alternative is tried for positions with pawns/rights.
+pub fn stored_forms(board: &Board) -> impl Iterator<Item = Stored> {
+    let base = legacy_form(board);
+    let preferred = pawnless_transform(board, &base);
+    let first = preferred.unwrap_or(0);
+    [first, 0, 1, 2, 3, 4, 5, 6, 7]
+        .into_iter()
+        .enumerate()
+        .filter(move |&(i, bits)| i == 0 || (preferred.is_some() && bits != first && (i == 1 || bits != 0)))
+        .map(move |(_, bits)| transform(&base, bits))
+}
+
+/// Find the exact orientation represented by a physical key, for validation
+/// and inverse move decoding. Do not assume stored normalization is idempotent.
+pub fn matching_form(board: &Board, key: &[u8]) -> Option<Stored> {
+    let base = legacy_form(board);
+    if pawnless_transform(board, &base).is_none() {
+        return key_candidates(&base).any(|(k, l)| &k[..l] == key).then_some(base);
+    }
+    if !base.flipped {
+        // Physical traversal reconstructs the actual stored board. Preserve
+        // that orientation even when another transform yields the same key.
+        let identity = transform(&base, u8::from(base.mirrored));
+        if key_candidates(&identity).any(|(k, l)| &k[..l] == key) {
+            return Some(identity);
+        }
+    }
+    stored_forms(board).find(|s| key_candidates(s).any(|(k, l)| &k[..l] == key))
 }
 
 /// The keys to look `stored` up under, most likely first.
@@ -304,12 +401,18 @@ pub fn board_of(raw: &RawPosition) -> Option<Board> {
 
 /// Decode a raw byte using the already generated complete legal move list.
 pub fn decode_byte_with_legal(board: &Board, stored: &Stored, byte: u8, legal: &[Move]) -> Result<Move, MoveError> {
+    if byte == cbvault_format::ctg::moves::OVERFLOW_MOVE_BYTE {
+        return Err(MoveError::Overflow);
+    }
     let code = cbvault_format::ctg::move_code(byte).ok_or(MoveError::UnknownByte(byte))?;
     decode_move_with_legal(board, stored, code, legal)
 }
 
 /// [`decode_move`] for a raw move byte.
 pub fn decode_byte(board: &Board, stored: &Stored, byte: u8) -> Result<Move, MoveError> {
+    if byte == cbvault_format::ctg::moves::OVERFLOW_MOVE_BYTE {
+        return Err(MoveError::Overflow);
+    }
     let code = cbvault_format::ctg::move_code(byte).ok_or(MoveError::UnknownByte(byte))?;
     decode_move(board, stored, code)
 }
@@ -330,7 +433,7 @@ mod tests {
     fn bitboard_normalization_matches_reference() {
         let check = |b: &Board| {
             let old = stored_form_reference(b);
-            let new = stored_form(b);
+            let new = legacy_form(b);
             assert_eq!(new, old, "{}", b.to_fen());
             assert_eq!(keys(&new), keys(&old));
         };
@@ -359,6 +462,48 @@ mod tests {
     }
 
     #[test]
+    fn pawnless_symmetry_and_inverse_moves() {
+        // Synthetic anti-diagonal tie: after horizontal reflection the white
+        // king is f3 and the black king a4. Transpose is required.
+        let board = parse_fen("8/8/8/8/7k/2K5/R7/8 w - - 0 1").unwrap();
+        let form = stored_form(&board);
+        assert!(form.mirrored && form.transposed && !form.rank_reflected);
+        let canonical = board_of(&form.raw).unwrap();
+        assert_eq!(canonical.king_square(Color::White).to_string(), "c6");
+        let (key, len) = keys(&form)[0];
+        let exact = matching_form(&canonical, &key[..len]).unwrap();
+        assert!(!exact.flipped && !exact.mirrored && !exact.rank_reflected && !exact.transposed);
+        // Check every fixed displacement against independently transformed
+        // squares, and reverse it to the original legal move.
+        for stored in stored_forms(&board) {
+            for byte in 0..=255u8 {
+                if let Ok(mv) = decode_byte(&board, &stored, byte) {
+                    assert!(board.legal_moves().contains(&mv));
+                    let encoded = cbvault_format::ctg::move_code(byte).unwrap();
+                    let i = nth_piece(&stored.raw, encoded.kind, encoded.ordinal).unwrap();
+                    let mut f = mv.from().file();
+                    let mut r = mv.from().rank();
+                    if stored.flipped {
+                        r = 7 - r;
+                    }
+                    if stored.mirrored {
+                        f = 7 - f;
+                    }
+                    if stored.rank_reflected {
+                        r = 7 - r;
+                    }
+                    if stored.transposed {
+                        std::mem::swap(&mut f, &mut r);
+                    }
+                    assert_eq!(i, usize::from(r * 8 + f));
+                }
+            }
+        }
+        assert_eq!(decode_byte(&board, &form, 0x1f), Err(MoveError::Overflow));
+        assert_eq!(decode_byte(&board, &form, 0xff), Err(MoveError::UnknownByte(0xff)));
+    }
+
+    #[test]
     fn shared_legal_list_and_stack_keys_preserve_decoding() {
         for fen in [
             "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
@@ -374,7 +519,8 @@ mod tests {
                 assert_eq!(decode_byte(&board, &stored, byte), decode_byte_with_legal(&board, &stored, byte, &legal));
             }
             let canonical = board_of(&stored.raw).unwrap();
-            assert_eq!(stored.raw, stored_form(&canonical).raw);
+            let (key, len) = keys(&stored)[0];
+            assert!(matching_form(&canonical, &key[..len]).is_some());
         }
     }
 
@@ -450,7 +596,7 @@ mod tests {
 
     #[test]
     fn a_castle_free_king_on_the_queen_side_is_mirrored() {
-        let board = parse_fen("8/8/8/8/8/8/5k2/1K6 w - - 0 1").unwrap();
+        let board = parse_fen("8/8/8/8/8/7P/5k2/1K6 w - - 0 1").unwrap();
         let stored = stored_form(&board);
         assert!(stored.mirrored && !stored.flipped);
         // b1 mirrored is g1.

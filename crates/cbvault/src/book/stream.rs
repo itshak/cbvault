@@ -87,7 +87,7 @@ pub enum StreamEvent<'a> {
         raw: Entry<'a>,
         /// Reconstructed board in stored orientation.
         board: Board,
-        /// Validated moves and parsed statistics.
+        /// Validated fixed moves, explicit overflow markers, and parsed statistics.
         position: BookPosition,
     },
     /// Recoverable framing or decoding error.
@@ -258,12 +258,9 @@ fn decode<'a>(path: &Path, entry: Entry<'a>) -> Result<StreamEvent<'a>> {
     let bad = |detail: &str| Error::corrupt(path, entry.offset, detail);
     let raw = position::decode(entry.key).map_err(|_| bad("invalid CTG position key"))?;
     let board = ctg::board_of(&raw).ok_or_else(|| bad("invalid CTG board"))?;
-    let stored = ctg::stored_form(&board);
-    if !ctg::key_candidates(&stored).any(|(key, len)| &key[..len] == entry.key) {
-        return Err(bad("CTG key round trip failed"));
-    }
+    let stored = ctg::matching_form(&board, entry.key).ok_or_else(|| bad("CTG key round trip failed"))?;
     let position = book_position(&board, &stored, &entry);
-    if position.moves.iter().any(|m| m.mv.is_err()) {
+    if position.moves.iter().any(|m| m.mv.is_err() && m.mv != Err(ctg::MoveError::Overflow)) {
         return Err(bad("unknown or illegal CTG move"));
     }
     Ok(StreamEvent::Decoded { raw: entry, board, position })

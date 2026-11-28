@@ -201,10 +201,11 @@ impl Book {
 
     /// Looks `board` up. `Ok(None)` when the book does not have the position.
     pub fn probe(&self, board: &Board) -> Result<Option<BookPosition>> {
-        let stored = chess_ctg::stored_form(board);
-        for (key, len) in chess_ctg::key_candidates(&stored) {
-            if let Some(found) = self.find(&key[..len], |entry| book_position(board, &stored, entry))? {
-                return Ok(Some(found));
+        for stored in chess_ctg::stored_forms(board) {
+            for (key, len) in chess_ctg::key_candidates(&stored) {
+                if let Some(found) = self.find(&key[..len], |entry| book_position(board, &stored, entry))? {
+                    return Ok(Some(found));
+                }
             }
         }
         Ok(None)
@@ -221,10 +222,11 @@ impl Book {
 
     /// Look up statistics without allocating or decoding a continuation list.
     pub fn probe_stats(&self, board: &Board) -> Result<Option<BookPositionStats>> {
-        let stored = chess_ctg::stored_form(board);
-        for (key, len) in chess_ctg::key_candidates(&stored) {
-            if let Some(found) = self.find(&key[..len], |entry| entry_stats(&stored, entry))? {
-                return Ok(Some(found));
+        for stored in chess_ctg::stored_forms(board) {
+            for (key, len) in chess_ctg::key_candidates(&stored) {
+                if let Some(found) = self.find(&key[..len], |entry| entry_stats(&stored, entry))? {
+                    return Ok(Some(found));
+                }
             }
         }
         Ok(None)
@@ -269,6 +271,23 @@ impl Book {
             })
         })? {
             NativeProbe::Found(list) => Ok(Some(list)),
+            NativeProbe::Absent | NativeProbe::UnverifiedMiss => Ok(None),
+        }
+    }
+
+    /// Discover legal unencoded children when the parent has an overflow
+    /// marker. Candidates are not stored moves and may be transpositions.
+    pub fn probe_overflow_children(&self, board: &Board) -> Result<Option<Vec<DiscoveredOverflow>>> {
+        let Some(parent) = self.probe(board)? else {
+            return Ok(None);
+        };
+        match collect_overflow_children(board, &parent, |mv| {
+            Ok(match self.probe_stats_after(board, mv)? {
+                Some(child) => NativeProbe::Found(child),
+                None => NativeProbe::Absent,
+            })
+        })? {
+            NativeProbe::Found(v) => Ok(Some(v)),
             NativeProbe::Absent | NativeProbe::UnverifiedMiss => Ok(None),
         }
     }
@@ -392,14 +411,11 @@ impl Book {
                     r.invalid_positions += 1;
                     continue;
                 };
-                let stored = chess_ctg::stored_form(&board);
-                let round_trips = chess_ctg::key_candidates(&stored).any(|(k, l)| &k[..l] == entry.key);
-                if round_trips {
-                    r.key_round_trips += 1;
-                } else {
+                let Some(stored) = chess_ctg::matching_form(&board, entry.key) else {
                     r.key_mismatches += 1;
                     continue;
-                }
+                };
+                r.key_round_trips += 1;
                 if entry.moves.is_empty() {
                     continue;
                 }
@@ -422,6 +438,7 @@ impl Book {
                             }
                         }
                         Err(MoveError::UnknownByte(_)) => r.moves_unknown += 1,
+                        Err(MoveError::Overflow) => r.moves_overflow += 1,
                         Err(MoveError::NoSuchPiece | MoveError::Illegal) => r.moves_illegal += 1,
                     }
                 }
@@ -434,10 +451,11 @@ impl Book {
     }
 
     fn probe_key_of(&self, board: &Board) -> Result<bool> {
-        let stored = chess_ctg::stored_form(board);
-        for (key, len) in chess_ctg::key_candidates(&stored) {
-            if self.contains_key(&key[..len])? {
-                return Ok(true);
+        for stored in chess_ctg::stored_forms(board) {
+            for (key, len) in chess_ctg::key_candidates(&stored) {
+                if self.contains_key(&key[..len])? {
+                    return Ok(true);
+                }
             }
         }
         Ok(false)
@@ -555,6 +573,38 @@ fn collect_discovered_promotions(
                 let encoded_in_parent = parent.moves.iter().any(|m| m.mv == Ok(mv));
                 out.push(DiscoveredPromotion { mv, encoded_in_parent, child });
             }
+            NativeProbe::Absent => {}
+            NativeProbe::UnverifiedMiss => return Ok(NativeProbe::UnverifiedMiss),
+        }
+    }
+    Ok(NativeProbe::Found(out))
+}
+
+/// A legal unencoded continuation with a child found in the book.
+/// Existence does not prove that the move was played from this parent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiscoveredOverflow {
+    /// Legal move not already represented by a decoded parent move.
+    pub mv: Move,
+    /// Child position statistics (may include transpositions).
+    pub child: BookPositionStats,
+}
+
+fn collect_overflow_children(
+    board: &Board,
+    parent: &BookPosition,
+    mut probe_child: impl FnMut(Move) -> Result<NativeProbe<BookPositionStats>>,
+) -> Result<NativeProbe<Vec<DiscoveredOverflow>>> {
+    let mut out = Vec::new();
+    if !parent.moves.iter().any(|m| m.mv == Err(MoveError::Overflow)) {
+        return Ok(NativeProbe::Found(out));
+    }
+    for mv in board.legal_moves() {
+        if parent.moves.iter().any(|m| m.mv == Ok(mv)) {
+            continue;
+        }
+        match probe_child(mv)? {
+            NativeProbe::Found(child) => out.push(DiscoveredOverflow { mv, child }),
             NativeProbe::Absent => {}
             NativeProbe::UnverifiedMiss => return Ok(NativeProbe::UnverifiedMiss),
         }
@@ -693,10 +743,11 @@ impl NativeBook {
 
     /// Looks up `board` using the same canonical key candidates as [`Book::probe`].
     pub fn probe(&self, board: &Board) -> Result<NativeProbe<BookPosition>> {
-        let stored = chess_ctg::stored_form(board);
-        for (key, len) in chess_ctg::key_candidates(&stored) {
-            if let Some(found) = self.find(&key[..len], |entry| book_position(board, &stored, entry))? {
-                return Ok(NativeProbe::Found(found));
+        for stored in chess_ctg::stored_forms(board) {
+            for (key, len) in chess_ctg::key_candidates(&stored) {
+                if let Some(found) = self.find(&key[..len], |entry| book_position(board, &stored, entry))? {
+                    return Ok(NativeProbe::Found(found));
+                }
             }
         }
         Ok(self.miss_status())
@@ -712,10 +763,11 @@ impl NativeBook {
 
     /// Looks up statistics for `board` without decoding continuation moves.
     pub fn probe_stats(&self, board: &Board) -> Result<NativeProbe<BookPositionStats>> {
-        let stored = chess_ctg::stored_form(board);
-        for (key, len) in chess_ctg::key_candidates(&stored) {
-            if let Some(found) = self.find(&key[..len], |entry| entry_stats(&stored, entry))? {
-                return Ok(NativeProbe::Found(found));
+        for stored in chess_ctg::stored_forms(board) {
+            for (key, len) in chess_ctg::key_candidates(&stored) {
+                if let Some(found) = self.find(&key[..len], |entry| entry_stats(&stored, entry))? {
+                    return Ok(NativeProbe::Found(found));
+                }
             }
         }
         Ok(self.miss_status())
@@ -763,6 +815,16 @@ impl NativeBook {
             NativeProbe::UnverifiedMiss => return Ok(NativeProbe::UnverifiedMiss),
         };
         collect_discovered_promotions(board, &parent, |mv| self.probe_stats_after(board, mv))
+    }
+
+    /// Discover overflow candidates, preserving uncertain native child misses.
+    pub fn probe_overflow_children(&self, board: &Board) -> Result<NativeProbe<Vec<DiscoveredOverflow>>> {
+        let parent = match self.probe(board)? {
+            NativeProbe::Found(p) => p,
+            NativeProbe::Absent => return Ok(NativeProbe::Absent),
+            NativeProbe::UnverifiedMiss => return Ok(NativeProbe::UnverifiedMiss),
+        };
+        collect_overflow_children(board, &parent, |mv| self.probe_stats_after(board, mv))
     }
 
     /// Probes a raw encoded key without decoding chess moves.
@@ -1021,6 +1083,11 @@ impl AdaptiveBook {
         self.dispatch(|n| n.probe_promotion_children(board), |s| s.probe_promotion_children(board))
     }
 
+    /// Discover overflow candidates, validating or falling back on uncertain misses.
+    pub fn probe_overflow_children(&self, board: &Board) -> Result<NativeProbe<Vec<DiscoveredOverflow>>> {
+        self.dispatch(|n| n.probe_overflow_children(board), |s| s.probe_overflow_children(board))
+    }
+
     /// Probes a raw encoded key without decoding chess moves.
     pub fn contains_key(&self, key: &[u8]) -> Result<NativeProbe<()>> {
         self.dispatch(|n| n.contains_key(key), |s| s.contains_key(key).map(|found| found.then_some(())))
@@ -1105,6 +1172,8 @@ pub struct VerifyReport {
     pub moves_decoded: u64,
     /// Move bytes whose meaning is not established.
     pub moves_unknown: u64,
+    /// Recognized overflow markers without a uniquely encoded move.
+    pub moves_overflow: u64,
     /// Decoded moves that promote (always to a queen: see `cbvault_chess::ctg`).
     pub promotions: u64,
     /// Move bytes that decode to no legal move.
@@ -1127,6 +1196,7 @@ impl VerifyReport {
         self.key_mismatches += o.key_mismatches;
         self.moves_decoded += o.moves_decoded;
         self.moves_unknown += o.moves_unknown;
+        self.moves_overflow += o.moves_overflow;
         self.promotions += o.promotions;
         self.moves_illegal += o.moves_illegal;
         self.children_found += o.children_found;
@@ -1137,6 +1207,12 @@ impl VerifyReport {
     /// True when no structural, decoding, duplicate, or (when checked) missing
     /// child errors were recorded.
     pub fn ok(&self, children: bool) -> bool {
+        self.moves_overflow == 0 && self.ok_allow_overflow(children)
+    }
+
+    /// Structural and fixed-move verification, allowing recognized overflow
+    /// markers. Does not claim complete continuation decoding.
+    pub fn ok_allow_overflow(&self, children: bool) -> bool {
         self.damaged_pages == 0
             && self.bad_keys == 0
             && self.invalid_positions == 0

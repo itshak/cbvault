@@ -331,7 +331,7 @@ fn run_verify(args: impl Iterator<Item = String>) -> CliResult {
         println!(
             concat!(
                 "{{\"entries\":{},\"damaged_pages\":{},\"bad_keys\":{},\"invalid_positions\":{},",
-                "\"key_round_trips\":{},\"key_mismatches\":{},\"moves_decoded\":{},\"moves_unknown\":{},",
+                "\"key_round_trips\":{},\"key_mismatches\":{},\"moves_decoded\":{},\"moves_unknown\":{},\"moves_overflow\":{},",
                 "\"promotions\":{},\"moves_illegal\":{},\"children_checked\":{},\"children_found\":{},",
                 "\"children_missing\":{},\"duplicate_keys\":{},\"native_checked\":{},\"index_seconds\":{:.2},\"verify_seconds\":{:.2}}}"
             ),
@@ -343,6 +343,7 @@ fn run_verify(args: impl Iterator<Item = String>) -> CliResult {
             r.key_mismatches,
             r.moves_decoded,
             r.moves_unknown,
+            r.moves_overflow,
             r.promotions,
             r.moves_illegal,
             children,
@@ -361,6 +362,7 @@ fn run_verify(args: impl Iterator<Item = String>) -> CliResult {
         println!("keys round-trip    {} (mismatches {})", r.key_round_trips, r.key_mismatches);
         println!("moves decoded      {}", r.moves_decoded);
         println!("moves unknown byte {}", r.moves_unknown);
+        println!("moves overflow     {} (not uniquely encoded)", r.moves_overflow);
         println!("  of which promote {} (always to a queen)", r.promotions);
         println!("moves illegal      {}", r.moves_illegal);
         println!("duplicate keys     {}", r.duplicate_keys);
