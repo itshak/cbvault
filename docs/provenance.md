@@ -175,3 +175,5 @@ State: `planned` until the porting task lands; then `ported`/`ported (chess swap
 
 - `cbvault-format/src/ctg/cto.rs` (`NativeDirectory`, `native_hash`, `SlotTable`, `validate_headers`, `validate_directory_bytes`): Original clean-room Rust implementation written in `cbvault` from documented Sesse v0.2 CTG public-domain specification notes and independently verified empirically against 9 local `.ctg`/`.cto`/`.ctb` books (`0` missed or ambiguous routes across `228,697,037` positions).
 - `cbvault/src/book.rs` (`NativeBook`, `NativeProbe`, `AdaptiveBook`, `LookupMode`, bounded `build_index`, duplicate-key checks): Original clean-room `cbvault` code, verified via differential comparison against scan-based `Book` and physical enumeration.
+
+- `cbvault/src/failures.rs`: original bounded deterministic diagnostic heap; no third-party code.

@@ -1024,13 +1024,17 @@ fn criteria_compose_and_each_one_narrows_the_result() {
     assert_eq!(ids, vec![kasparov], "one Kasparov in this fixture");
 
     // The acceptance case: a player AND a rating range.
-    let both = AllOf::new().and(any_player(&ids)).and(Filter::WhiteEloBetween(Range::at_least(2800))).filter();
+    let both = AllOf::new()
+        .and(Filter::players(PlayerSide::Either, ids.iter().copied().map(i64::from)))
+        .and(Filter::WhiteEloBetween(Range::at_least(2800)))
+        .filter();
     let hits = scan(&database, &both, 4).expect("scan");
     assert_eq!(hits.len(), 1, "Kasparov at 2900; Kasparov at 2600 is below the bound");
 
     // Each criterion alone is wider, which is what proves the conjunction did the
     // narrowing rather than one of them doing all of it.
-    let player_only = AllOf::new().and(any_player(&ids)).filter();
+    let player_only =
+        AllOf::new().and(Filter::players(PlayerSide::Either, ids.iter().copied().map(i64::from))).filter();
     assert_eq!(scan(&database, &player_only, 4).expect("scan").len(), 2, "both Kasparov games");
     let elo_only = AllOf::new().and(Filter::WhiteEloBetween(Range::at_least(2800))).filter();
     assert!(scan(&database, &elo_only, 4).expect("scan").len() >= 2, "the high-rated games");
@@ -1043,7 +1047,7 @@ fn criteria_compose_and_each_one_narrows_the_result() {
     // An absent name matches nothing, which is the opposite of an empty filter.
     let nobody = entities.find_players("Nobody").expect("find");
     assert!(nobody.is_empty());
-    let missing = AllOf::new().and(any_player(&nobody)).filter();
+    let missing = AllOf::new().and(Filter::players(PlayerSide::Either, nobody.iter().copied().map(i64::from))).filter();
     assert_eq!(scan(&database, &missing, 4).expect("scan").len(), 0, "a misspelt name finds nothing");
 }
 

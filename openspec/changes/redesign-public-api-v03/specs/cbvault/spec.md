@@ -32,3 +32,19 @@ Verification SHALL use the strict native-only path when supported.
 - **GIVEN** a book with strict CTB leaf coverage and unique native routes
 - **WHEN** the facade verifies all entries and optional child positions
 - **THEN** its verification report SHALL match the scan verifier without building a per-position index
+
+### Requirement: Full-width entity filtering
+
+Entity filters SHALL preserve nonnegative 64-bit IDs and support explicit white, black, or either-player selection.
+
+#### Scenario: Native entity IDs exceed 32 bits
+- **WHEN** a native entity ID exceeds 32 bits
+- **THEN** filtering SHALL distinguish it from an entity sharing its low 32 bits.
+
+### Requirement: Deterministic bounded diagnostics
+
+Parallel export and replay SHALL report the earliest failures in record order up to the diagnostic limit independently of worker scheduling.
+
+#### Scenario: Failures exceed the diagnostic limit
+- **WHEN** failures exceed the requested limit
+- **THEN** changing worker count SHALL NOT change the reported earliest failures or successful exported records.

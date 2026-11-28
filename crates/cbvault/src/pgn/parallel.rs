@@ -163,7 +163,7 @@ pub fn export_span_report(
         id = end + 1;
     }
 
-    let failures = Mutex::new(Vec::new());
+    let failures = crate::failures::FailureLog::new(failure_limit);
     let mut stats = ExportStats::default();
     let sink = &mut *out;
 
@@ -181,29 +181,27 @@ pub fn export_span_report(
     // One wave of chunks per worker, each rendered into its own buffer; the
     // next wave renders while the current one is written.
     let render = |wave: &[(u32, u32)]| -> Vec<(u32, Vec<u8>, ExportStats)> {
-        wave.par_iter()
-            .map(|&(first, last)| {
-                let mut bytes = buffers.lock().unwrap_or_else(|e| e.into_inner()).pop().unwrap_or_default();
-                bytes.clear();
-                let hint = high_water.load(Ordering::Relaxed);
-                if bytes.capacity() < hint {
-                    bytes.reserve(hint - bytes.len());
-                }
-                let s = render_chunk(
-                    &headers,
-                    &entities,
-                    &annotations,
-                    wide.as_ref(),
-                    &cbg,
-                    first,
-                    last,
-                    &mut bytes,
-                    &failures,
-                    failure_limit,
-                );
-                (first, bytes, s)
-            })
-            .collect()
+        let one = |&(first, last): &(u32, u32)| {
+            let mut bytes = buffers.lock().unwrap_or_else(|e| e.into_inner()).pop().unwrap_or_default();
+            bytes.clear();
+            let hint = high_water.load(Ordering::Relaxed);
+            if bytes.capacity() < hint {
+                bytes.reserve(hint - bytes.len());
+            }
+            let s = render_chunk(
+                &headers,
+                &entities,
+                &annotations,
+                wide.as_ref(),
+                &cbg,
+                first,
+                last,
+                &mut bytes,
+                &failures,
+            );
+            (first, bytes, s)
+        };
+        if threads <= 1 { wave.iter().map(one).collect() } else { wave.par_iter().map(one).collect() }
     };
 
     let mut write = |rendered: Vec<(u32, Vec<u8>, ExportStats)>, stats: &mut ExportStats| -> Result<()> {
@@ -215,6 +213,7 @@ pub fn export_span_report(
             stats.texts += s.texts;
             stats.bytes += s.bytes;
             stats.failures += s.failures;
+            stats.peak_writer = stats.peak_writer.max(s.peak_writer);
             // The bytes are out: the buffer goes back for the next chunk, and
             // the high-water mark is what the next worker's buffer is sized for.
             high_water.fetch_max(bytes.len(), Ordering::Relaxed);
@@ -243,7 +242,7 @@ pub fn export_span_report(
         }
     }
     out.flush().map_err(|source| cbvault_format::error::Error::Io { path: base.to_path_buf(), source })?;
-    let failures = failures.into_inner().unwrap_or_else(|e| e.into_inner());
+    let failures = failures.finish();
     Ok((stats, failures))
 }
 
@@ -259,8 +258,7 @@ fn render_chunk(
     first: u32,
     last: u32,
     bytes: &mut Vec<u8>,
-    failures: &Mutex<Vec<String>>,
-    failure_limit: usize,
+    failures: &crate::failures::FailureLog,
 ) -> ExportStats {
     let mut stats = ExportStats::default();
     let mut writer = PgnWriter::new();
@@ -271,7 +269,7 @@ fn render_chunk(
     let batch = match Batch::open(headers, cbg, wide, first, last) {
         Ok(b) => b,
         Err(e) => {
-            record(failures, failure_limit, format!("batch open {first}..={last}: {e}"));
+            failures.record(first, 0, || format!("batch open {first}..={last}: {e}"));
             stats.failures += 1;
             return stats;
         }
@@ -293,7 +291,7 @@ fn render_chunk(
         let game = match batch.moves_of_ref(&header, &mut move_scratch) {
             Ok(g) => g,
             Err(e) => {
-                record(failures, failure_limit, format!("game {id}: {e}"));
+                failures.record(id, 0, || format!("game {id}: {e}"));
                 stats.failures += 1;
                 continue;
             }
@@ -301,7 +299,7 @@ fn render_chunk(
         let anns = match annotations.of_ref(&header, wide, &mut ann_scratch) {
             Ok(a) => Some(a),
             Err(e) => {
-                record(failures, failure_limit, format!("game {id} annotations: {e}"));
+                failures.record(id, 1, || format!("game {id} annotations: {e}"));
                 stats.failures += 1;
                 None
             }
@@ -314,7 +312,7 @@ fn render_chunk(
         match writer.write_game(bytes, &header, entities, &game, anns.as_ref()) {
             Ok(()) => stats.games += 1,
             Err(e) => {
-                record(failures, failure_limit, format!("game {id}: {e}"));
+                failures.record(id, 2, || format!("game {id}: {e}"));
                 stats.failures += 1;
                 continue;
             }
@@ -325,14 +323,6 @@ fn render_chunk(
     stats.bytes = bytes.len() as u64;
     stats.peak_writer = peak as u64;
     stats
-}
-
-/// A failure message, up to the caller's limit — the `verify_parallel` shape.
-fn record(failures: &Mutex<Vec<String>>, limit: usize, message: String) {
-    let mut list = failures.lock().unwrap_or_else(|e| e.into_inner());
-    if list.len() < limit {
-        list.push(message);
-    }
 }
 
 /// Exports 2CBH databases in parallel.
@@ -368,7 +358,7 @@ fn export_span_report_v2(
         id = end + 1;
     }
 
-    let failures = Mutex::new(Vec::new());
+    let failures = crate::failures::FailureLog::new(failure_limit);
     let mut stats = ExportStats::default();
     let sink = &mut *out;
 
@@ -423,7 +413,7 @@ fn export_span_report_v2(
                 Ok(h) => h,
                 Err(e) => {
                     local_stats.failures += 1;
-                    record(&failures, failure_limit, format!("game {rec_id}: {e}"));
+                    failures.record(rec_id, 0, || format!("game {rec_id}: {e}"));
                     continue;
                 }
             };
@@ -445,7 +435,7 @@ fn export_span_report_v2(
                 Ok(r) => r,
                 Err(e) => {
                     local_stats.failures += 1;
-                    record(&failures, failure_limit, format!("game {rec_id}: {e}"));
+                    failures.record(rec_id, 0, || format!("game {rec_id}: {e}"));
                     continue;
                 }
             };
@@ -453,7 +443,7 @@ fn export_span_report_v2(
                 Ok(m) => m,
                 Err(e) => {
                     local_stats.failures += 1;
-                    record(&failures, failure_limit, format!("game {rec_id}: {e}"));
+                    failures.record(rec_id, 0, || format!("game {rec_id}: {e}"));
                     continue;
                 }
             };
@@ -464,17 +454,14 @@ fn export_span_report_v2(
                         Ok(r) => Some(r),
                         Err(e) => {
                             local_stats.failures += 1;
-                            record(&failures, failure_limit, format!("game {rec_id} annotations: {e}"));
+                            failures.record(rec_id, 1, || format!("game {rec_id} annotations: {e}"));
                             continue;
                         }
                     },
                     None => {
                         local_stats.failures += 1;
-                        record(
-                            &failures,
-                            failure_limit,
-                            format!("game {rec_id}: referenced 2CBA annotation file is missing"),
-                        );
+                        failures
+                            .record(rec_id, 1, || format!("game {rec_id}: referenced 2CBA annotation file is missing"));
                         continue;
                     }
                 }
@@ -487,7 +474,7 @@ fn export_span_report_v2(
                 Ok(()) => local_stats.games += 1,
                 Err(e) => {
                     local_stats.failures += 1;
-                    record(&failures, failure_limit, format!("game {rec_id}: {e}"));
+                    failures.record(rec_id, 2, || format!("game {rec_id}: {e}"));
                 }
             }
         }
@@ -537,5 +524,5 @@ fn export_span_report_v2(
     }
 
     sink.flush().map_err(|source| cbvault_format::error::Error::Io { path: base.to_path_buf(), source })?;
-    Ok((stats, failures.into_inner().unwrap()))
+    Ok((stats, failures.finish()))
 }

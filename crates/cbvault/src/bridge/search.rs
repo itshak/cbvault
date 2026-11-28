@@ -34,25 +34,6 @@ use gigachess::Board;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Games where either player is one of `ids`.
-///
-/// The companion to [`Entities::find_players`](crate::bridge::Entities::find_players):
-/// that returns every id a surname names, and this turns the set into one filter,
-/// so a common surname gets all its players' games rather than one player's.
-///
-/// Games where either player is one of `ids`.
-///
-/// The companion to [`Entities::find_players`](crate::bridge::Entities::find_players):
-/// that returns every id a surname names, and this turns the set into one filter,
-/// so a common surname gets all its players' games rather than one player's.
-///
-/// Evaluated via binary search over an [`IdSet`] in $O(\log N)$ time with no
-/// heap allocations or recursive stack frames during header matching. An
-/// **empty** `ids` matches nothing, not everything.
-pub fn any_player(ids: &[u32]) -> Filter {
-    Filter::PlayerSet(IdSet::from_ids(ids.iter().copied()))
-}
-
 /// A conjunction of criteria, built once and reused.
 ///
 /// This is the piece that makes "white player AND Elo range" one question rather
@@ -157,6 +138,54 @@ impl FromIterator<u32> for IdSet {
     fn from_iter<T: IntoIterator<Item = u32>>(ids: T) -> IdSet {
         IdSet::from_ids(ids)
     }
+}
+
+/// Sorted, unique signed 64-bit entity IDs (distinct from u32 game IDs).
+/// Negative stored IDs denote missing entities and cannot match a set.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EntityIdSet {
+    ids: Vec<i64>,
+}
+
+impl EntityIdSet {
+    /// Construct a set from nonnegative entity IDs.
+    pub fn from_ids(ids: impl IntoIterator<Item = i64>) -> Self {
+        let mut ids: Vec<_> = ids.into_iter().filter(|id| *id >= 0).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        Self { ids }
+    }
+
+    /// The sorted unique IDs.
+    pub fn ids(&self) -> &[i64] {
+        &self.ids
+    }
+
+    /// Membership without allocation.
+    pub fn contains(&self, id: i64) -> bool {
+        self.ids.binary_search(&id).is_ok()
+    }
+
+    /// Number of unique entity IDs.
+    pub fn len(&self) -> usize {
+        self.ids.len()
+    }
+
+    /// Whether no entity can match.
+    pub fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+}
+
+/// Which side a player predicate applies to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayerSide {
+    /// White only.
+    White,
+    /// Black only.
+    Black,
+    /// Either player.
+    Either,
 }
 
 /// A closed numeric range, either end of which may be open.
@@ -297,24 +326,19 @@ pub enum Filter {
     // flags — and a tag search over a raw database does not open the moves
     // file, so the question cannot be answered without breaking that. A
     // consumer that needs it has the position keys and can test them.
-    /// Games whose white player is this entity id.
-    Player(u32),
-    /// Games whose black player is this entity id.
-    Opponent(u32),
-    /// Games where either player is this entity id.
-    Either(u32),
-    /// Games where either player is one of these entity ids.
-    PlayerSet(IdSet),
-    /// Games whose white player is one of these entity ids.
-    WhiteSet(IdSet),
-    /// Games whose black player is one of these entity ids.
-    BlackSet(IdSet),
-    /// Games in this tournament's entity id.
-    Tournament(u32),
-    /// Games whose annotator is this entity id.
-    Annotator(u32),
-    /// Games whose source is this entity id.
-    Source(u32),
+    /// Games whose selected side matches one of these entity IDs.
+    Players {
+        /// Which player field to match.
+        side: PlayerSide,
+        /// IDs resolved by a name query or supplied by the consumer.
+        ids: EntityIdSet,
+    },
+    /// Games in any of these tournaments.
+    Tournament(EntityIdSet),
+    /// Games whose annotator matches this set.
+    Annotator(EntityIdSet),
+    /// Games whose source matches this set.
+    Source(EntityIdSet),
     /// Games in this set of ids, and no others.
     Ids(IdSet),
     /// Games that satisfy both.
@@ -326,25 +350,14 @@ pub enum Filter {
 }
 
 impl Filter {
-    /// Games where the named player is white or black. Resolve the name once
-    /// with [`crate::bridge::Entities::find_player`] and build the filter from the id.
-    pub fn player(id: u32) -> Filter {
-        Filter::Either(id)
+    /// Games where either player has this entity ID.
+    pub fn player(id: impl Into<i64>) -> Filter {
+        Self::players(PlayerSide::Either, [id.into()])
     }
 
-    /// Games where either player is one of `ids`.
-    pub fn player_set(ids: IdSet) -> Filter {
-        Filter::PlayerSet(ids)
-    }
-
-    /// Games whose white player is one of `ids`.
-    pub fn white_set(ids: IdSet) -> Filter {
-        Filter::WhiteSet(ids)
-    }
-
-    /// Games whose black player is one of `ids`.
-    pub fn black_set(ids: IdSet) -> Filter {
-        Filter::BlackSet(ids)
+    /// Games whose selected player belongs to this set of IDs.
+    pub fn players(side: PlayerSide, ids: impl IntoIterator<Item = i64>) -> Filter {
+        Self::Players { side, ids: EntityIdSet::from_ids(ids) }
     }
 
     /// Games whose ECO code is the `code` part of a text like `"B20"`, with every
@@ -383,8 +396,6 @@ impl Filter {
         let (round, subround) = header.round();
         let white = header.white();
         let black = header.black();
-        let id_eq = |stored: i64, expected: u32| stored == i64::from(expected);
-        let id_in = |stored: i64, ids: &IdSet| u32::try_from(stored).is_ok_and(|value| ids.contains(value));
         match self {
             Filter::All => true,
             Filter::WhiteEloAtLeast(min) => welo >= *min,
@@ -402,15 +413,14 @@ impl Filter {
                 Eco::Code { code: c, sub: s } => c == *code && sub.is_none_or(|w| s == w),
                 _ => false,
             },
-            Filter::Player(want) => id_eq(white, *want),
-            Filter::Opponent(want) => id_eq(black, *want),
-            Filter::Either(want) => id_eq(white, *want) || id_eq(black, *want),
-            Filter::PlayerSet(ids) => id_in(white, ids) || id_in(black, ids),
-            Filter::WhiteSet(ids) => id_in(white, ids),
-            Filter::BlackSet(ids) => id_in(black, ids),
-            Filter::Tournament(want) => id_eq(header.tournament(), *want),
-            Filter::Annotator(want) => id_eq(header.annotator(), *want),
-            Filter::Source(want) => id_eq(header.source_id(), *want),
+            Filter::Players { side, ids } => match side {
+                PlayerSide::White => ids.contains(white),
+                PlayerSide::Black => ids.contains(black),
+                PlayerSide::Either => ids.contains(white) || ids.contains(black),
+            },
+            Filter::Tournament(ids) => ids.contains(header.tournament()),
+            Filter::Annotator(ids) => ids.contains(header.annotator()),
+            Filter::Source(ids) => ids.contains(header.source_id()),
             Filter::Ids(ids) => ids.contains(id),
             Filter::AllOf(a, b) => a.matches(id, header) && b.matches(id, header),
             Filter::AnyOf(a, b) => a.matches(id, header) || b.matches(id, header),
@@ -1654,7 +1664,7 @@ mod tests {
 
     #[test]
     fn any_player_empty_matches_nothing() {
-        let f = any_player(&[]);
+        let f = Filter::players(PlayerSide::Either, []);
         assert!(!f.matches(1, &mock_header(1, 2)));
         assert!(!f.matches(1, &mock_header(0, 0)));
     }
@@ -1666,13 +1676,13 @@ mod tests {
                 return Filter::Not(Box::new(Filter::All));
             }
             let mut iter = ids.iter();
-            let first = Filter::Either(*iter.next().expect("non-empty"));
-            iter.fold(first, |acc, id| Filter::AnyOf(Box::new(acc), Box::new(Filter::Either(*id))))
+            let first = Filter::player(*iter.next().expect("non-empty"));
+            iter.fold(first, |acc, id| Filter::AnyOf(Box::new(acc), Box::new(Filter::player(*id))))
         };
 
         // 1 player
         let ids_1 = [42];
-        let f1 = any_player(&ids_1);
+        let f1 = Filter::players(PlayerSide::Either, ids_1.iter().copied().map(i64::from));
         let fold1 = legacy_fold(&ids_1);
         for (w, b) in [(42, 1), (1, 42), (42, 42), (99, 100)] {
             let h = mock_header(w, b);
@@ -1681,7 +1691,7 @@ mod tests {
 
         // 2 players
         let ids_2 = [10, 20];
-        let f2 = any_player(&ids_2);
+        let f2 = Filter::players(PlayerSide::Either, ids_2.iter().copied().map(i64::from));
         let fold2 = legacy_fold(&ids_2);
         for (w, b) in [(10, 1), (1, 20), (20, 10), (30, 40)] {
             let h = mock_header(w, b);
@@ -1690,7 +1700,7 @@ mod tests {
 
         // 100 players: executes without stack overflow or recursion
         let ids_100: Vec<u32> = (1..=100).collect();
-        let f100 = any_player(&ids_100);
+        let f100 = Filter::players(PlayerSide::Either, ids_100.iter().copied().map(i64::from));
         let fold100 = legacy_fold(&ids_100);
         for id in [1, 50, 100, 101, 500] {
             let h_white = mock_header(id, 9999);
@@ -1700,8 +1710,8 @@ mod tests {
         }
 
         // Directional sets
-        let white_set = Filter::white_set(IdSet::from_ids([10, 20]));
-        let black_set = Filter::black_set(IdSet::from_ids([10, 20]));
+        let white_set = Filter::players(PlayerSide::White, [10, 20]);
+        let black_set = Filter::players(PlayerSide::Black, [10, 20]);
         assert!(white_set.matches(1, &mock_header(10, 99)));
         assert!(!white_set.matches(1, &mock_header(99, 10)));
         assert!(black_set.matches(1, &mock_header(99, 20)));

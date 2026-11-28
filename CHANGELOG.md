@@ -26,7 +26,15 @@ The project is pre-1.0.
   Default lookups validate routing before the first answer; use
   `BookOptions` to select explicit latency/validation policy.
 
+- Replace narrow and overlapping player selectors with `PlayerSide`,
+  `Filter::players` and `EntityIdSet` (64-bit entity IDs, distinct from
+  game record IDs); tournament, annotator and source predicates accept sets.
+
 ### Added and fixed
+
+- Parallel PGN export and verification retain the earliest bounded
+  diagnostics in record order regardless of worker scheduling, including
+  a corrected classic writer high-water statistic and zero-worker handling.
 
 - Native-only CTG verification with strict CTB and exact route validation.
 - Positioned classic name resolution, enumeration and named scans.

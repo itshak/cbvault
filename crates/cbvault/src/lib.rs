@@ -71,6 +71,7 @@
 
 pub mod book;
 pub mod bridge;
+mod failures;
 pub mod pgn;
 pub mod replay;
 

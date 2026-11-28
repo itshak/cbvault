@@ -7,3 +7,6 @@
 - [x] Set target workspace version 0.3.0 and write migration guide.
 - [ ] Validate complete workspace, V4 source oracle, public corpus parity and throughput.
 - [ ] Migrate downstream consumers against the validated new release.
+- [x] Separate full-width entity IDs from game record IDs and unify player-side filters.
+- [x] Implement deterministic bounded diagnostics for parallel export and replay.
+- [x] Test high entity IDs and failure ordering across worker counts and limits.

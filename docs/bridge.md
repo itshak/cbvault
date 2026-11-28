@@ -351,7 +351,7 @@ record:
 let source = db.entity_source();
 let classic = source.as_classic().expect("classic CBH");
 let ids = classic.find_players("Kasparov")?;
-let found = scan(&db, &any_player(&ids), 10)?;
+let found = scan(&db, &Filter::players(PlayerSide::Either, ids.into_iter().map(i64::from)), 10)?;
 for m in found.matches() {
     println!("{} {} - {}", m.id, m.white.last_text(), m.black.last_text());
 }
@@ -362,12 +362,11 @@ for m in found.matches() {
   paths answered (see below). A last name is not unique, so the answer is *an*
   id that resolves to the name; `Entities::player_text` reads the name back to
   see which.
-- `Filter` is the resolved form: `All`, `WhiteEloAtLeast`, `BlackEloAtLeast`,
-  `EloAtLeast`, `Player`, `Opponent`, `Either`, `Tournament`, `Annotator`,
-  `Source`, `Ids`, `PlayerSet`, and `and` / `or` / `not`.
-- `Filter::player_set(&[u32])` wraps an `IdSet` (sorted unique list) and matches
-  against white/black IDs using $O(\log K)$ binary search with zero allocations per game,
-  allowing multi-ID surname queries (e.g. all Kasparov entries) to execute at native scan speed.
+- `Filter` is the resolved predicate. Player selectors use
+  `Filter::players(PlayerSide, ids)`; tournament, annotator and source
+  predicates take `EntityIdSet`. All entity identifiers are full-width
+  i64, separately from u32 game IDs in `IdSet`. Predicates are composed
+  with `and`, `or` and `not`.
 - `scan(db, filter, threads)` and `scan_range(db, first, last, filter, threads)`
   return a `Scan` of `Match`es in ascending game order. The same predicate over
   the same range yields the same set at any thread count — asserted at 1, 2, 5

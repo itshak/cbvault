@@ -1,7 +1,6 @@
 //! High-throughput parallel replay and verification across database games.
 
 use std::path::Path;
-use std::sync::Mutex;
 
 use cbvault_chess::decode::{GameRef, MoveSink, NULL_MOVE, TreeStats, start_as_played, walk_from};
 use cbvault_chess::start::Start;
@@ -146,19 +145,15 @@ pub fn verify_parallel(
     let mut chunks = Vec::new();
     let mut id = 1u32;
     while id <= total {
-        let last = (id + batch_size - 1).min(total);
+        let last = id.saturating_add(batch_size - 1).min(total);
         chunks.push((id, last));
+        if last == total {
+            break;
+        }
         id = last + 1;
     }
 
-    let failures = Mutex::new(Vec::new());
-
-    let record_failure = |msg: String| {
-        let mut list = failures.lock().unwrap_or_else(|e| e.into_inner());
-        if list.len() < failure_limit {
-            list.push(msg);
-        }
-    };
+    let failures = crate::failures::FailureLog::new(failure_limit);
 
     let run_chunk = |(first, last): (u32, u32)| -> ReplayStats {
         let mut stats = ReplayStats::default();
@@ -169,7 +164,7 @@ pub fn verify_parallel(
             Ok(b) => b,
             Err(e) => {
                 stats.failures += 1;
-                record_failure(format!("batch open {first}..={last}: {e}"));
+                failures.record(first, 0, || format!("batch open {first}..={last}: {e}"));
                 return stats;
             }
         };
@@ -196,7 +191,7 @@ pub fn verify_parallel(
                 Ok(g) => g,
                 Err(e) => {
                     stats.failures += 1;
-                    record_failure(format!("game {rec_id}: {e}"));
+                    failures.record(rec_id, 0, || format!("game {rec_id}: {e}"));
                     continue;
                 }
             };
@@ -217,7 +212,7 @@ pub fn verify_parallel(
                     }
                     Err(e) => {
                         stats.failures += 1;
-                        record_failure(format!("game {rec_id}: {e}"));
+                        failures.record(rec_id, 0, || format!("game {rec_id}: {e}"));
                         continue;
                     }
                 }
@@ -229,7 +224,7 @@ pub fn verify_parallel(
                 Ok(s) => s,
                 Err(e) => {
                     stats.failures += 1;
-                    record_failure(format!("game {rec_id}: {e}"));
+                    failures.record(rec_id, 0, || format!("game {rec_id}: {e}"));
                     continue;
                 }
             };
@@ -248,7 +243,7 @@ pub fn verify_parallel(
         stats
     };
 
-    let total_stats = if threads == 1 {
+    let total_stats = if threads <= 1 {
         // Sequential single-threaded execution
         chunks.into_iter().map(run_chunk).fold(ReplayStats::default(), |mut acc, s| {
             acc.merge(&s);
@@ -269,7 +264,7 @@ pub fn verify_parallel(
         })
     };
 
-    let failures = failures.into_inner().unwrap_or_else(|e| e.into_inner());
+    let failures = failures.finish();
     Ok((total_stats, failures))
 }
 
@@ -288,18 +283,15 @@ fn verify_parallel_v2(
     let mut chunks = Vec::new();
     let mut id = 1u32;
     while id <= total {
-        let last = (id + batch_size - 1).min(total);
+        let last = id.saturating_add(batch_size - 1).min(total);
         chunks.push((id, last));
+        if last == total {
+            break;
+        }
         id = last + 1;
     }
 
-    let failures = Mutex::new(Vec::new());
-    let record_failure = |msg: String| {
-        let mut list = failures.lock().unwrap_or_else(|e| e.into_inner());
-        if list.len() < failure_limit {
-            list.push(msg);
-        }
-    };
+    let failures = crate::failures::FailureLog::new(failure_limit);
 
     let run_chunk = |(first, last): (u32, u32)| -> ReplayStats {
         let mut stats = ReplayStats::default();
@@ -310,7 +302,7 @@ fn verify_parallel_v2(
                 Ok(h) => h,
                 Err(e) => {
                     stats.failures += 1;
-                    record_failure(format!("game {rec_id}: {e}"));
+                    failures.record(rec_id, 0, || format!("game {rec_id}: {e}"));
                     continue;
                 }
             };
@@ -335,7 +327,7 @@ fn verify_parallel_v2(
                 Ok(r) => r,
                 Err(e) => {
                     stats.failures += 1;
-                    record_failure(format!("game {rec_id}: {e}"));
+                    failures.record(rec_id, 0, || format!("game {rec_id}: {e}"));
                     continue;
                 }
             };
@@ -343,7 +335,7 @@ fn verify_parallel_v2(
                 Ok(m) => m,
                 Err(e) => {
                     stats.failures += 1;
-                    record_failure(format!("game {rec_id}: {e}"));
+                    failures.record(rec_id, 0, || format!("game {rec_id}: {e}"));
                     continue;
                 }
             };
@@ -361,7 +353,7 @@ fn verify_parallel_v2(
                 }
                 Err(e) => {
                     stats.failures += 1;
-                    record_failure(format!("game {rec_id}: {e}"));
+                    failures.record(rec_id, 0, || format!("game {rec_id}: {e}"));
                     continue;
                 }
             };
@@ -370,7 +362,7 @@ fn verify_parallel_v2(
                 Ok(s) => s,
                 Err(e) => {
                     stats.failures += 1;
-                    record_failure(format!("game {rec_id}: {e}"));
+                    failures.record(rec_id, 0, || format!("game {rec_id}: {e}"));
                     continue;
                 }
             };
@@ -389,7 +381,7 @@ fn verify_parallel_v2(
         stats
     };
 
-    let total_stats = if threads == 1 {
+    let total_stats = if threads <= 1 {
         chunks.into_iter().map(run_chunk).fold(ReplayStats::default(), |mut acc, s| {
             acc.merge(&s);
             acc
@@ -409,6 +401,6 @@ fn verify_parallel_v2(
         })
     };
 
-    let failures = failures.into_inner().unwrap_or_else(|e| e.into_inner());
+    let failures = failures.finish();
     Ok((total_stats, failures))
 }

@@ -47,3 +47,16 @@ NativeProbe becomes Probe. No compatibility aliases are retained.
 
 A known CTG overflow marker is not a decoded move. Opt in to discovery of
 possible child positions separately; do not present those as recorded edges.
+
+## Full-width entity filters
+
+Game record IDs remain u32 and use IdSet. Entity IDs now have a separate
+EntityIdSet of nonnegative i64 values, so valid native keys cannot alias
+their low 32 bits. Filter::players(PlayerSide::White / Black / Either, ids)
+replaces the overlapping Player, Opponent, Either and player-set variants.
+Filter::player(id) is a single-entity convenience. Tournament, Annotator
+and Source predicates take EntityIdSet, supporting multiple matching
+entities. Negative IDs denote missing entities and do not match.
+
+Classic raw name lookup still returns u32 IDs; convert those with i64::from.
+Generation-neutral reverse name search remains a separate improvement.

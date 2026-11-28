@@ -783,3 +783,26 @@ fn v2_early_stop_predicate_sees_current_hash_and_checkers() {
     assert_eq!(result.failures, 0);
     assert_eq!(result.plies, 3);
 }
+
+#[test]
+fn full_width_entity_ids_never_alias_low_32_bits() {
+    use cbvault::bridge::{EntityIdSet, Filter, PlayerSide, ReadMode, scan_ids};
+    let temp = TempDb::create("v2_full_width_entity_filters");
+    let mut builder = Builder::new();
+    let at = builder.moves(1, &words(&mut Board::startpos(), "e2e4"));
+    let high = i64::from(u32::MAX) + 42;
+    let low = high & i64::from(u32::MAX);
+    for id in [low, high, -1] {
+        let h = builder.game(at);
+        set_entities(h, id, 0, id);
+    }
+    builder.write_to(&temp);
+    for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+        let db = Database::open_with_mode(temp.base(), mode).unwrap();
+        let get = |f| scan_ids(&db, &f, 4).unwrap().into_ids();
+        assert_eq!(get(Filter::player(high)), vec![2]);
+        assert_eq!(get(Filter::players(PlayerSide::White, [low, high])), vec![1, 2]);
+        assert_eq!(get(Filter::Tournament(EntityIdSet::from_ids([high]))), vec![2]);
+        assert!(get(Filter::players(PlayerSide::Either, [-1])).is_empty());
+    }
+}
