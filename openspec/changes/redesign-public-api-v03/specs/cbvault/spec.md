@@ -50,6 +50,22 @@ Parallel export and replay SHALL report the earliest failures in record order up
 - **THEN** changing worker count SHALL NOT change the reported earliest failures or successful exported records.
 
 
+### Requirement: Bounded resolved metadata pages
+
+A prepared immutable metadata query SHALL support resolved result pages with the same record order, header bytes, names and complete match count as a full named scan. It SHALL retain only chunk counts and the requested page, and SHALL NOT read move or annotation records.
+
+#### Scenario: Browse a broad query across chunk boundaries
+
+- **GIVEN** an immutable classic or native database with a prepared query
+- **WHEN** a caller requests a bounded page crossing matching chunks
+- **THEN** the page SHALL contain exactly the corresponding slice of the full named result and the exact total match count.
+
+#### Scenario: Empty or out-of-range page
+
+- **WHEN** the requested limit is zero or the offset exceeds the total
+- **THEN** the result SHALL be empty while preserving its requested offset and total count.
+
+
 ## MODIFIED Requirements
 
 ### Requirement: Namebase exact and prefix lookup via key table

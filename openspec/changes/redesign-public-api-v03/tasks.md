@@ -17,3 +17,6 @@
 - [x] Consolidate classic namebase parsing and share files between browsing, search and PGN.
 - [x] Remove full-record allocations from positioned typed metadata lookups.
 - [ ] Revalidate the consolidated reader on private real data and public paired performance gates.
+- [x] Implement bounded resolved metadata pages and exact slice-parity tests.
+- [ ] Compare named page preparation, repeated page latency and RSS against full materialization.
+- [ ] Evaluate compact shared positioned native names against the previous named scan.

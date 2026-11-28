@@ -495,3 +495,32 @@ Individual PGN export reuses the database's already-open entity files.
 Positioned metadata lookups read a fixed prefix of at most 83 bytes
 (including the nine-byte record header), without allocating a full record.
 The typed PGN metadata API preserves blank/deleted-record semantics.
+
+### Bounded metadata pages (0.3 experiment)
+
+For interactive game lists, prepare an exact-count query once and resolve
+only the displayed rows:
+
+```rust
+use cbvault::bridge::{Filter, IdPagePlan};
+let plan = IdPagePlan::new(&db, &Filter::EloAtLeast(1800), 4)?;
+let first = plan.metadata_page(0, 100)?;
+let next = plan.metadata_page(100, 100)?;
+assert_eq!(first.stats().matches, next.stats().matches);
+for row in next.matches() {
+    println!("{}: {} - {}", row.id, row.white.last_text(), row.black.last_text());
+}
+```
+
+A metadata page has the same header and player/tournament fields as a
+materialized named scan. It owns only the requested rows, keeps the
+query's exact total count, and never opens moves or annotations. The
+source database must remain immutable for the plan's lifetime. Preparation
+scans headers once and retains cumulative counts per chunk; each page
+reads the necessary chunks and resolves only selected rows. For larger
+exports that need every match, use the full scan or ID-only scan instead.
+
+Positioned native searches share owned UTF-8 name fields within a bounded
+header chunk (within a page for page requests). Valid mapped UTF-8 remains
+borrowed. There is no unbounded cross-query name cache. These experiments
+are subject to the public paired performance gates before integration.
