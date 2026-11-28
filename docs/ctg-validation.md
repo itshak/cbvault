@@ -257,3 +257,19 @@ The public `Stored` struct now includes rank-reflection and transpose flags;
 matches or constructing `Stored` literals need to update. The prior local
 commercial-book acceptance applies to the preceding revision; new full-scale
 public and cross-platform validation is required before release.
+
+### V4 statistics and explicit verification policy
+
+The source oracle also independently aggregated win/loss/draw results in
+side-to-move perspective across all source mainlines. On V4 every one of
+5,599 positions matched all five tested counters (games, wins, losses,
+draws, raw score). This is evidence for this controlled corpus, not a
+general interpretation of raw score in commercial books.
+
+`book verify BOOK.ctg --bitmap --children --allow-overflow --json`
+requests strict CTB leaf and native routing audits, fixed-move legality
+and child verification, and explicitly permits known non-fixed overflow
+markers. Without `--allow-overflow`, the default remains strict. JSON
+distinguishes `accepted` from `fully_decoded`; unknown bytes, illegal
+fixed moves, missing checked children, duplicate keys and damage still
+fail under either policy.

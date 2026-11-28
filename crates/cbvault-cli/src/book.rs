@@ -6,6 +6,8 @@
 //! - `book verify <book> [--children] [--json]`: checks every entry. Exits 0
 //!   when the book has no damaged pages, all keys round-trip, all move bytes
 //!   are known and legal, and (with `--children`) every child position is in the book.
+//!   `--allow-overflow` explicitly accepts non-fixed markers; `--bitmap` adds
+//!   strict CTB leaf validation and implies `--native`.
 
 use std::time::Instant;
 
@@ -305,21 +307,29 @@ fn run_verify(args: impl Iterator<Item = String>) -> CliResult {
     let mut json = false;
     let mut children = false;
     let mut native = false;
+    let mut bitmap = false;
+    let mut allow_overflow = false;
     for arg in args {
         match arg.as_str() {
             "--json" => json = true,
             "--children" => children = true,
             "--native" => native = true,
+            "--bitmap" => {
+                bitmap = true;
+                native = true;
+            }
+            "--allow-overflow" => allow_overflow = true,
             other if !other.starts_with('-') && path.is_none() => path = Some(other.to_string()),
             _ => return Err(USAGE.into()),
         }
     }
     let path = path.ok_or(USAGE)?;
-    let native_count = if native {
+    let (native_count, bitmap_leaves) = if native {
         let nb = NativeBook::open(&path)?;
-        Some(nb.validate()?)
+        let leaves = if bitmap { Some(nb.validate_bitmap()?) } else { None };
+        (Some(nb.validate()?), leaves)
     } else {
-        None
+        (None, None)
     };
     let (book, index_secs) = open(&path)?;
     let t0 = Instant::now();
@@ -327,13 +337,17 @@ fn run_verify(args: impl Iterator<Item = String>) -> CliResult {
     let secs = t0.elapsed().as_secs_f64();
     let damaged_pages = r.damaged_pages.max(book.damaged().len() as u64);
     let native_parity = native_count.is_none_or(|n| n == r.entries);
+    let fully_decoded = damaged_pages == 0 && r.ok(children) && native_parity;
+    let accepted = damaged_pages == 0
+        && native_parity
+        && if allow_overflow { r.ok_allow_overflow(children) } else { r.ok(children) };
     if json {
         println!(
             concat!(
                 "{{\"entries\":{},\"damaged_pages\":{},\"bad_keys\":{},\"invalid_positions\":{},",
                 "\"key_round_trips\":{},\"key_mismatches\":{},\"moves_decoded\":{},\"moves_unknown\":{},\"moves_overflow\":{},",
                 "\"promotions\":{},\"moves_illegal\":{},\"children_checked\":{},\"children_found\":{},",
-                "\"children_missing\":{},\"duplicate_keys\":{},\"native_checked\":{},\"index_seconds\":{:.2},\"verify_seconds\":{:.2}}}"
+                "\"children_missing\":{},\"duplicate_keys\":{},\"native_checked\":{},\"bitmap_leaves\":{},\"allow_overflow\":{},\"fully_decoded\":{},\"accepted\":{},\"index_seconds\":{:.2},\"verify_seconds\":{:.2}}}"
             ),
             r.entries,
             damaged_pages,
@@ -351,6 +365,10 @@ fn run_verify(args: impl Iterator<Item = String>) -> CliResult {
             r.children_missing,
             r.duplicate_keys,
             native,
+            bitmap_leaves.map_or("null".to_string(), |n| n.to_string()),
+            allow_overflow,
+            fully_decoded,
+            accepted,
             index_secs,
             secs
         );
@@ -369,13 +387,19 @@ fn run_verify(args: impl Iterator<Item = String>) -> CliResult {
         if native {
             println!("native cto/ctb     {} entries validated", native_count.unwrap_or(0));
         }
+        if let Some(leaves) = bitmap_leaves {
+            println!("ctb bitmap          {leaves} leaves verified");
+        }
+        if allow_overflow && r.moves_overflow != 0 {
+            println!("overflow accepted by explicit policy; continuation decoding incomplete");
+        }
         if children {
             println!("children in book   {} (missing {})", r.children_found, r.children_missing);
         } else {
             println!("children           not checked (pass --children)");
         }
     }
-    Ok(damaged_pages == 0 && r.ok(children) && native_parity)
+    Ok(accepted)
 }
 
 #[cfg(test)]
@@ -411,6 +435,26 @@ mod tests {
         let path = temp.write(".ctg", &ctg_bytes);
         let res = run_verify([path.to_str().unwrap().to_string()].into_iter()).expect("run_verify completes");
         assert!(!res, "unknown move byte must return Ok(false) causing non-zero exit status");
+    }
+
+    #[test]
+    fn run_verify_overflow_policy_never_accepts_unknown_or_damage() {
+        use cbvault_fixtures::ctg::CtgBuilder;
+        let temp = TempDb::create("cli_verify_overflow");
+        let mut builder = CtgBuilder::new();
+        let page = builder.add_page();
+        builder.add_position(page, &Board::startpos(), &[(0x1f, 0)], &Default::default());
+        let path = builder.write_temp(&temp);
+        let path_arg = path.to_str().unwrap().to_string();
+        assert!(!run_verify([path_arg.clone()].into_iter()).unwrap());
+        assert!(run_verify([path_arg, "--allow-overflow".into(), "--children".into()].into_iter()).unwrap());
+
+        let unknown = TempDb::create("cli_verify_allow_unknown");
+        let path = unknown.write(".ctg", &unknown_move_byte_book());
+        assert!(!run_verify([path.to_str().unwrap().into(), "--allow-overflow".into()].into_iter()).unwrap());
+        let broken = TempDb::create("cli_verify_allow_damage");
+        let path = broken.write(".ctg", &malformed_unclosed_book());
+        assert!(!run_verify([path.to_str().unwrap().into(), "--allow-overflow".into()].into_iter()).unwrap());
     }
 
     #[test]

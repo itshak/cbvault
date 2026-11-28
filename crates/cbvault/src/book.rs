@@ -614,7 +614,8 @@ fn collect_overflow_children(
 
 /// Native directory reader with zero synthesized scan index.
 ///
-/// Exact hits are authoritative immediately; misses return
+/// Exact hits prove presence immediately, but complete candidate precedence
+/// requires validation (for example, unreachable duplicates). Misses return
 /// [`NativeProbe::UnverifiedMiss`] until [`NativeBook::validate`] checks the
 /// entire book and `.cto`/`.ctb` routing.
 #[derive(Debug)]
@@ -666,6 +667,12 @@ impl NativeBook {
     /// Count of validated positions; unknown before exhaustive validation.
     pub fn positions(&self) -> Option<u64> {
         self.count.get().copied()
+    }
+
+    /// Strictly audit the CTB split bitmap against all occupied CTO slots.
+    /// Returns the number of leaf pages; does not establish key routing.
+    pub fn validate_bitmap(&self) -> Result<u64> {
+        self.directory.validate_bitmap()
     }
 
     fn verify_and_count(&self) -> Result<u64> {

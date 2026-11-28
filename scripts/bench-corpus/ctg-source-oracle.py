@@ -63,7 +63,7 @@ def decode(k):
   end-=4
  if k[0]&32: b.ep_square=chess.square(int(bits[end-3:end],2),5)
  return b
-records={}; offsets={}; source_rows={}
+records={}; offsets={}; source_rows={}; stats={}
 blob=args.ctg.read_bytes()
 for pos in range(4096,len(blob),4096):
  page=blob[pos:pos+4096]; n,used=struct.unpack('>HH',page[:4]); i=4
@@ -72,10 +72,12 @@ for pos in range(4096,len(blob),4096):
   assert s not in records,(s,pos)
   records[s]=(b,list(page[i+k+1:i+k+m:2]),int.from_bytes(page[i+k+m:i+k+m+3],'big'))
   offsets[s]=pos+i
+  block=page[i+k+m:i+k+m+33]
+  stats[s]=tuple(int.from_bytes(block[j:j+3],"big") for j in (0,3,6,9))+(int.from_bytes(block[12:16],"big"),)
   i+=k+m+33
  assert i==used
 print('decoded',len(records),'invalid python-chess',sum(not b.is_valid() for b,_,_ in records.values()),flush=True)
-edges=collections.defaultdict(collections.Counter); visits=collections.Counter(); depths=collections.Counter(); final_cells=collections.Counter()
+edges=collections.defaultdict(collections.Counter); visits=collections.Counter(); depths=collections.Counter(); final_cells=collections.Counter(); wdl=collections.defaultdict(collections.Counter)
 # Parse only unique textual mainline prefixes in trie, avoiding replay of repeated games.
 pgn=args.pgn.read_text()
 games=re.split(r'(?=^\[Event )',pgn,flags=re.M)
@@ -87,24 +89,28 @@ for g in games:
  tokens=[t for t in text.split() if not re.fullmatch(r'\d+\.{1,3}|1-0|0-1|1/2-1/2|\*',t)]
  node=trie
  for t in tokens: node=node.setdefault(t,{})
- node['']=node.get('',0)+1
+ result=re.search(r'^\[Result "(1-0|0-1|1/2-1/2|\*)"\]',g,re.M)
+ assert result
+ node.setdefault('',collections.Counter())[result[1]]+=1
 def walk(b,node,depth):
- s=sig(b); source_rows[b.fen(en_passant='fen')]=s; total=node.get('',0)
+ s=sig(b); source_rows[b.fen(en_passant='fen')]=s; results=node.get('',collections.Counter()).copy()
  for san,child in node.items():
   if not san: continue
   m=b.parse_san(san)
   b.push(m)
   child_s=sig(b)
-  n=walk(b,child,depth+1); b.pop()
-  total+=n
+  child_results=walk(b,child,depth+1); b.pop()
+  results.update(child_results)
+  n=sum(child_results.values())
   if s in records:
    edges[s][(child_s,m.promotion or 0)]+=n
    if child_s in records: depths[depth]+=n
  if s in records:
-  visits[s]+=total
-  if node.get(''): final_cells[depth]+=node['']
- return total
-n=walk(chess.Board(),trie,0)
+  visits[s]+=sum(results.values())
+  wdl[s].update({"wins":results["1-0" if b.turn else "0-1"],"losses":results["0-1" if b.turn else "1-0"],"draws":results["1/2-1/2"]})
+  if node.get(''): final_cells[depth]+=sum(node[''].values())
+ return results
+n=sum(walk(chess.Board(),trie,0).values())
 print('source games',n,'covered source positions',len(visits),'book only',len(records)-len(visits),'last covered edge depth',max(depths),'final source games covered',sum(final_cells.values()),flush=True)
 
 
@@ -112,6 +118,12 @@ assert len(visits)==len(records)
 assert all(b.is_valid() for b,_,_ in records.values())
 assert sum(final_cells.values())==n
 assert all(visits[s]==n for s,(_,_,n) in records.items())
+mismatches=[]
+for s,actual in stats.items():
+ expected=(visits[s],wdl[s]["wins"],wdl[s]["losses"],wdl[s]["draws"],10*wdl[s]["wins"]+5*wdl[s]["draws"])
+ if actual!=expected: mismatches.append((records[s][0].fen(),actual,expected))
+print("WDL/raw score discrepancies",len(mismatches),mismatches[:5])
+assert not mismatches
 print('source FEN rows',len(source_rows))
 expected={}
 for s,(b,bs,n) in records.items():
