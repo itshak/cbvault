@@ -42,7 +42,7 @@
 //!     let report = book.verify(true)?;
 //!     assert!(book.damaged().is_empty());
 //!     assert_eq!(report.damaged_pages + report.bad_keys + report.invalid_positions
-//!         + report.key_mismatches + report.moves_unknown + report.moves_illegal
+//!         + report.key_mismatches + report.moves_unknown + report.moves_overflow + report.moves_illegal
 //!         + report.children_missing, 0);
 //!     Ok(())
 //! }

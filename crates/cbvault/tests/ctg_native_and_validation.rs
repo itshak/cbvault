@@ -457,7 +457,7 @@ fn all_nineteen_corruption_scenarios_fail_closed_or_fall_back() {
         assert!(!rep.ok(false));
         assert_eq!(rep.key_mismatches, 1);
 
-        let illegal = ctg_entry(&key_for(&root.to_fen()), &[(0x40, 0), (0x00, 0)], 1, 1, 0, 0);
+        let illegal = ctg_entry(&key_for(&root.to_fen()), &[(0xff, 0), (0x00, 0)], 1, 1, 0, 0);
         let p_mv = dir.write("bad_mv.ctg", &build_ctg(&[ctg_page(&[illegal])]));
         let rep2 = Book::open(&p_mv).unwrap().verify(false).unwrap();
         assert_eq!(rep2.moves_unknown, 1);

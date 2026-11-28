@@ -22,8 +22,9 @@
 //!    unassigned code with a child key found in the complete book.
 //!
 //! 6. 49 additional third-piece displacements were established by the
-//! synthetic standard-start V4 promotion corpus: consistent legal child
-//! intersections, one-to-one mapping, and independent PGN edge parity.
+//!    synthetic standard-start V4 promotion corpus: consistent legal child
+//!    intersections, one-to-one mapping, and independent PGN edge parity.
+//!
 //! 0x1f is an overflow marker, not an ordinary fixed displacement.
 //! Other unestablished bytes remain `None`.
 
