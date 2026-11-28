@@ -46,7 +46,7 @@ release notes consistent.
 **4. Make breaks explicit.** Describe the old and new contracts, why they
 changed and how to migrate in the change proposal and changelog/release
 notes. Update in-tree callers and tests in the same change; coordinate
-downstream dependency and caller updates, including BlindBase when relevant.
+downstream dependency and caller updates when relevant.
 Run the existing correctness and performance gates. This policy does not
 waive any of them.
 
