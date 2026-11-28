@@ -1,0 +1,70 @@
+//! Named classic CBH searches agree in mapped and positioned modes.
+use cbvault::bridge::{Database, Filter, ReadMode, scan};
+use cbvault_fixtures::classic::Builder;
+use cbvault_format::cbh::Entity;
+
+#[test]
+fn positioned_name_resolution_and_named_scans_match_mapped() {
+    let mut b = Builder::new();
+    let a = b.player("Shared", "Alice");
+    let c = b.player("Shared", "Éric");
+    let event = b.tournament("Café", "Paris");
+    for i in 0..3000 {
+        b.player(&format!("Name{i:04}"), "First");
+    }
+    let z = b.player("Shared", "Late");
+    for i in 0..17000 {
+        let h = b.game(&[0; 6]);
+        let white = if i % 2 == 0 { a } else { c };
+        h[0x09..0x0c].copy_from_slice(&white.to_be_bytes()[1..]);
+        h[0x0c..0x0f].copy_from_slice(&z.to_be_bytes()[1..]);
+        h[0x0f..0x12].copy_from_slice(&event.to_be_bytes()[1..]);
+    }
+    let fixture = b.write("classic-positioned-names");
+    // Inject a legacy Windows-1252 byte into an otherwise generated fixture.
+    let path = fixture.base().with_extension("cbp");
+    let mut bytes = std::fs::read(&path).unwrap();
+    let at = bytes.windows(5).position(|w| w == b"Alice").unwrap();
+    bytes[at] = 0xc9;
+    std::fs::write(&path, bytes).unwrap();
+
+    let mapped = Database::open_with_mode(fixture.base(), ReadMode::MappedPreferred).unwrap();
+    let low = Database::open_with_mode(fixture.base(), ReadMode::Positioned).unwrap();
+    for db in [&mapped, &low] {
+        let entities = db.entities();
+        assert_eq!(entities.find_players("Shared").unwrap(), vec![a, c, z]);
+        assert_eq!(entities.find_players_prefix("Share").unwrap(), vec![a, c, z]);
+        assert!(entities.find_players("Missing").unwrap().is_empty());
+        assert_eq!(entities.find_tournaments("Café").unwrap(), vec![event]);
+        let mut out = String::new();
+        assert!(entities.player_text(a, &mut out).unwrap());
+        assert_eq!(out, "Shared, Élice");
+        let mut found = Vec::new();
+        entities
+            .for_each(Entity::Player, |id, name| {
+                let mut s = String::new();
+                name.push_text(&mut s);
+                found.push((id, s));
+            })
+            .unwrap();
+        assert!(found.contains(&(z, "Shared, Late".to_string())));
+        assert!(found.contains(&(a, "Shared, Élice".to_string())));
+        assert!(entities.with_name(Entity::Player, u32::MAX, |n| n.is_none()).unwrap());
+    }
+    for filter in [Filter::All, Filter::player(a), Filter::player(z)] {
+        let expected = scan(&mapped, &filter, 1).unwrap();
+        for threads in [1, 4] {
+            let actual = scan(&low, &filter, threads).unwrap();
+            assert_eq!(actual.ids(), expected.ids());
+            assert!(!actual.is_empty());
+            for (x, y) in actual.matches().iter().zip(expected.matches()) {
+                assert_eq!(x.header.bytes(), y.header.bytes());
+                assert_eq!(x.white, y.white);
+                assert_eq!(x.black, y.black);
+                assert_eq!(x.event, y.event);
+                assert_eq!(x.event.first(), b"");
+                assert_eq!(x.event.last(), "Café".as_bytes());
+            }
+        }
+    }
+}

@@ -25,12 +25,14 @@ use cbvault_format::game::Head;
 use cbvault_format::game::{Eco, GameResult, RecordKind};
 use rayon::prelude::*;
 
-use super::namebase::Name;
+use super::namebase::{Entities, Name};
 use super::sink::GameHeaderRef;
 use super::{Database, walk::Flow};
 use cbvault_chess::decode::{GameRef as Walked, MoveSink, TreeStats, start_as_played, walk_from};
 use cbvault_chess::start::{Start, StartCache, start_board_cached};
 use gigachess::Board;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 /// Games where either player is one of `ids`.
 ///
@@ -464,6 +466,9 @@ fn parse_eco(text: &str) -> Option<(u16, Option<u8>)> {
 pub enum SearchName<'a> {
     /// Borrowed classic namebase record.
     Classic(Name<'a>),
+    /// Classic raw code-page bytes retained from a positioned read.
+    /// Repeated entities in a scan chunk share the same backing storage.
+    ClassicOwned { last: Arc<[u8]>, first: Arc<[u8]> },
     /// The two native v2 UTF-8 entity fields.
     TwoCbh { last: String, first: String },
     /// Valid UTF-8 fields borrowed from the mapped native entity file.
@@ -473,8 +478,12 @@ pub enum SearchName<'a> {
 impl PartialEq for SearchName<'_> {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Classic(a), Self::Classic(b)) => a == b,
-            (Self::Classic(_), _) | (_, Self::Classic(_)) => false,
+            (Self::Classic(_) | Self::ClassicOwned { .. }, Self::Classic(_) | Self::ClassicOwned { .. }) => {
+                self.last() == other.last() && self.first() == other.first()
+            }
+            (Self::Classic(_) | Self::ClassicOwned { .. }, _) | (_, Self::Classic(_) | Self::ClassicOwned { .. }) => {
+                false
+            }
             _ => self.last() == other.last() && self.first() == other.first(),
         }
     }
@@ -496,6 +505,7 @@ impl<'a> SearchName<'a> {
     pub fn last(&self) -> &[u8] {
         match self {
             Self::Classic(name) => name.last(),
+            Self::ClassicOwned { last, .. } => last,
             Self::TwoCbh { last, .. } => last.as_bytes(),
             Self::TwoCbhBorrowed { last, .. } => last.as_bytes(),
         }
@@ -505,6 +515,7 @@ impl<'a> SearchName<'a> {
     pub fn first(&self) -> &[u8] {
         match self {
             Self::Classic(name) => name.first(),
+            Self::ClassicOwned { first, .. } => first,
             Self::TwoCbh { first, .. } => first.as_bytes(),
             Self::TwoCbhBorrowed { first, .. } => first.as_bytes(),
         }
@@ -519,6 +530,8 @@ impl<'a> SearchName<'a> {
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Self::Classic(name) => name.as_str(),
+            Self::ClassicOwned { last, first } if first.is_empty() => std::str::from_utf8(last).ok(),
+            Self::ClassicOwned { .. } => None,
             Self::TwoCbh { last, first } if first.is_empty() => Some(last),
             Self::TwoCbhBorrowed { last, first: "" } => Some(last),
             Self::TwoCbh { .. } | Self::TwoCbhBorrowed { .. } => None,
@@ -529,6 +542,7 @@ impl<'a> SearchName<'a> {
     pub fn push_text(&self, out: &mut String) {
         match self {
             Self::Classic(name) => name.push_text(out),
+            Self::ClassicOwned { last, first } => Name::pair(last, first).push_text(out),
             Self::TwoCbh { last, first } => push_native(out, last, first),
             Self::TwoCbhBorrowed { last, first } => push_native(out, last, first),
         }
@@ -574,10 +588,8 @@ pub struct Match<'a> {
 /// Every match of a scan, in ascending game order, with the names each one
 /// needs borrowed from the mapped namebase.
 ///
-/// The names are [`Name`]s, not decoded strings: a scan returns slices of the
-/// mapped entity data and allocates no per-game string, which is what lets a
-/// 100,000-game result cost a few hundred kilobytes rather than a few
-/// megabytes. [`Match::player`] joins the two fields of a player into one
+/// Mapped classic names borrow entity bytes; positioned classic names
+/// retain shared raw bytes per chunk. Native v2 names preserve UTF-8. [`Match::player`] joins the two fields of a player into one
 /// borrowed string when a caller wants it as text.
 #[derive(Debug, Default)]
 pub struct Scan<'a> {
@@ -988,6 +1000,36 @@ fn ranges_of(db: &Database, first: u32, last: u32) -> Vec<(u32, u32)> {
     out
 }
 
+// Borrow when mapped; otherwise retain exact source bytes and share names
+// within one bounded header chunk. No global cache or environment mutation.
+fn classic_search_name<'db>(
+    entities: &'db Entities,
+    entity: Entity,
+    id: u32,
+    cache: &mut HashMap<u32, SearchName<'db>>,
+) -> Result<SearchName<'db>> {
+    let title_only = entity == Entity::Tournament;
+    if entities.name_is_mapped(entity) {
+        let name = entities.name(entity, id)?.unwrap_or(BLANK);
+        return Ok(SearchName::Classic(if title_only { Name::of(name.last()) } else { name }));
+    }
+    if let Some(name) = cache.get(&id) {
+        return Ok(name.clone());
+    }
+    let name = entities.with_name(entity, id, |name| {
+        let name = name.unwrap_or(BLANK);
+        if name.is_empty() {
+            return SearchName::Classic(BLANK);
+        }
+        SearchName::ClassicOwned {
+            last: Arc::from(name.last()),
+            first: Arc::from(if title_only { &[][..] } else { name.first() }),
+        }
+    })?;
+    cache.insert(id, name.clone());
+    Ok(name)
+}
+
 /// The scan itself, over `ranges`.
 fn scan_ranges<'db>(
     db: &'db Database,
@@ -1026,6 +1068,8 @@ fn scan_ranges<'db>(
             }
         } else if let Some(entities) = classic_entities {
             let mut batch = db.record_batch(first, last)?;
+            let mut players = HashMap::new();
+            let mut tournaments = HashMap::new();
             for header in batch.by_ref() {
                 if !matches!(header.kind(), RecordKind::Game) || header.is_deleted() {
                     continue;
@@ -1036,11 +1080,9 @@ fn scan_ranges<'db>(
                 out.push(Match {
                     id: header.id(),
                     header: GameHeaderRef::ClassicOwned(header),
-                    white: SearchName::Classic(entities.name(Entity::Player, header.white())?.unwrap_or(BLANK)),
-                    black: SearchName::Classic(entities.name(Entity::Player, header.black())?.unwrap_or(BLANK)),
-                    event: SearchName::Classic(Name::of(
-                        entities.name(Entity::Tournament, header.tournament())?.unwrap_or(BLANK).last(),
-                    )),
+                    white: classic_search_name(entities, Entity::Player, header.white(), &mut players)?,
+                    black: classic_search_name(entities, Entity::Player, header.black(), &mut players)?,
+                    event: classic_search_name(entities, Entity::Tournament, header.tournament(), &mut tournaments)?,
                 });
             }
         }
