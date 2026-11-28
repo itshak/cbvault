@@ -74,3 +74,28 @@ normalization is implied. The native team entity layout remains unsupported.
 Each lazy per-kind index is built once from physical records and shared
 across concurrent searches. Low-level classic raw-name enumeration and
 native container access remain available for diagnostic uses.
+
+
+### Preliminary entity lookup measurements
+
+Local aiserver measurements on the existing redistributable realistic
+25K, 1M and 3,410,497-game CBH/2CBH sets: each of 50 sampled exact/prefix
+queries matched independent physical ID enumeration, with identical
+fingerprints between mapped and positioned readers for each generation.
+The largest corpus produced 40,517 summed query matches for CBH and 40,629
+for 2CBH (entity IDs and sample names are format-local, not cross-format
+identifiers). Second runs on warm filesystem pages measured:
+
+| Format / mode | Cold per-handle index build + 50 queries | Warm median | Warm p95 |
+|---|---:|---:|---:|
+| CBH mapped | 20.60 ms | 1.08 us | 85.79 us |
+| CBH positioned | 28.88 ms | 1.06 us | 83.10 us |
+| 2CBH mapped | 38.71 ms | 0.78 us | 78.39 us |
+| 2CBH positioned | 68.20 ms | 0.79 us | 79.83 us |
+
+Each warm distribution contains 5,000 calls. This is preliminary local
+evidence, not a paired speedup against the prior classic index. First
+mapped 2CBH construction took 1.116 s with colder filesystem pages, so
+warm-cache construction must not be described as cold-disk startup.
+The public CI benchmark repeats each mode three times and records RSS
+for the entire process, including the independent oracle.

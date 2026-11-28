@@ -340,7 +340,8 @@ impl<'a> EntitySource<'a> {
 
     /// Find every matching entity ID, sorted and deduplicated. Queries use
     /// decoded text, not raw code-page bytes. Blank queries match nothing.
-    /// First access builds a per-kind index; subsequent lookups are logarithmic.
+    /// First access builds a per-kind index. Warm lookup locates the matching
+    /// range in logarithmic time, plus materializing and ordering its IDs.
     /// 2CBH team name decoding is not yet supported.
     pub fn find(&self, entity: Entity, query: &str, mode: NameMatch) -> Result<EntityIdSet> {
         if query.is_empty() {
