@@ -248,7 +248,8 @@ pub fn stored_forms(board: &Board) -> impl Iterator<Item = Stored> {
 pub fn matching_form(board: &Board, key: &[u8]) -> Option<Stored> {
     let base = legacy_form(board);
     if pawnless_transform(board, &base).is_none() {
-        return key_candidates(&base).any(|(k, l)| &k[..l] == key).then_some(base);
+        let matches = key_candidates(&base).any(|(k, l)| &k[..l] == key);
+        return matches.then_some(base);
     }
     if !base.flipped {
         // Physical traversal reconstructs the actual stored board. Preserve
