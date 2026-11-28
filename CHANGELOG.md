@@ -30,7 +30,14 @@ The project is pre-1.0.
   `Filter::players` and `EntityIdSet` (64-bit entity IDs, distinct from
   game record IDs); tournament, annotator and source predicates accept sets.
 
+- Remove classic-only reverse lookup methods and obsolete Found/Via types.
+  `EntitySource::find(Entity, query, NameMatch)` returns all matching
+  full-width IDs across both generations and I/O modes.
+
 ### Added and fixed
+
+- Shared lazy sorted Unicode name index, including classic Windows-1252
+  decoding, bounded native entity windows and lock-free warm queries.
 
 - Parallel PGN export and verification retain the earliest bounded
   diagnostics in record order regardless of worker scheduling, including

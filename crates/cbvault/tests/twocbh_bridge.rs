@@ -477,7 +477,7 @@ fn twocbh_tag_scan_and_owned_names_use_v2_headers_and_lid() {
 
 #[test]
 fn v2_unified_header_and_entity_sources_are_safe_and_typed() {
-    use cbvault::bridge::{EntitySource, HeaderSource};
+    use cbvault::bridge::HeaderSource;
 
     let temp = TempDb::create("v2_typed_header_entity_sources");
     let mut builder = Builder::new();
@@ -493,10 +493,7 @@ fn v2_unified_header_and_entity_sources_are_safe_and_typed() {
         HeaderSource::TwoCbh(h) => assert_eq!(h.games(), 1),
         HeaderSource::Classic(_) => panic!("2CBH must not be presented as classic headers"),
     }
-    match db.entity_source() {
-        EntitySource::TwoCbh(_) => {}
-        EntitySource::Classic(_) => panic!("2CBH must not be presented as classic entities"),
-    }
+    assert!(db.entity_source().as_twocbh().is_some());
 }
 
 #[test]

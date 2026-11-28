@@ -652,10 +652,10 @@ fn a_name_resolves_to_the_id_the_namebase_answers_with() {
     ];
     for (entity, name) in cases {
         let id = match entity {
-            Entity::Player => entities.find_player(name),
-            Entity::Tournament => entities.find_tournament(name),
-            Entity::Annotator => entities.find_annotator(name),
-            _ => entities.find_source(name),
+            Entity::Player => entities.lookup(Entity::Player, name, false).map(|ids| ids.first().copied()),
+            Entity::Tournament => entities.lookup(Entity::Tournament, name, false).map(|ids| ids.first().copied()),
+            Entity::Annotator => entities.lookup(Entity::Annotator, name, false).map(|ids| ids.first().copied()),
+            _ => entities.lookup(Entity::Source, name, false).map(|ids| ids.first().copied()),
         }
         .expect("the lookup succeeds")
         .unwrap_or_else(|| panic!("{name} is in the set"));
@@ -669,11 +669,24 @@ fn a_name_resolves_to_the_id_the_namebase_answers_with() {
     // neighbour.
     // The fixture's source file holds one blank record, which reads as the
     // empty name rather than as a failure.
-    assert!(entities.find_source("CBM 126").expect("a lookup").is_none());
-    assert!(entities.find_source("").expect("an empty name").is_none());
-    assert_eq!(entities.find_player("Nobody").expect("a lookup"), None);
-    assert_eq!(entities.find_tournament("Nowhere").expect("a lookup"), None);
-    assert_eq!(entities.find_annotator("").expect("an empty name"), None);
+    assert!(
+        entities.lookup(Entity::Source, "CBM 126", false).map(|ids| ids.first().copied()).expect("a lookup").is_none()
+    );
+    assert!(
+        entities.lookup(Entity::Source, "", false).map(|ids| ids.first().copied()).expect("an empty name").is_none()
+    );
+    assert_eq!(
+        entities.lookup(Entity::Player, "Nobody", false).map(|ids| ids.first().copied()).expect("a lookup"),
+        None
+    );
+    assert_eq!(
+        entities.lookup(Entity::Tournament, "Nowhere", false).map(|ids| ids.first().copied()).expect("a lookup"),
+        None
+    );
+    assert_eq!(
+        entities.lookup(Entity::Annotator, "", false).map(|ids| ids.first().copied()).expect("an empty name"),
+        None
+    );
 
     // Every name of the set round-trips: the id a name resolves to is the id
     // the same name is stored under.
@@ -686,10 +699,14 @@ fn a_name_resolves_to_the_id_the_namebase_answers_with() {
                 name.push_text(&mut text);
                 let key = text.split(", ").next().unwrap_or(&text).to_owned();
                 let found = match entity {
-                    Entity::Player => entities.find_player(&key),
-                    Entity::Tournament => entities.find_tournament(&key),
-                    Entity::Annotator => entities.find_annotator(&key),
-                    _ => entities.find_source(&key),
+                    Entity::Player => entities.lookup(Entity::Player, &key, false).map(|ids| ids.first().copied()),
+                    Entity::Tournament => {
+                        entities.lookup(Entity::Tournament, &key, false).map(|ids| ids.first().copied())
+                    }
+                    Entity::Annotator => {
+                        entities.lookup(Entity::Annotator, &key, false).map(|ids| ids.first().copied())
+                    }
+                    _ => entities.lookup(Entity::Source, &key, false).map(|ids| ids.first().copied()),
                 }
                 .expect("a lookup");
                 assert!(found.is_some(), "{entity:?} {key:?} was not found by name");
@@ -704,8 +721,14 @@ fn a_name_resolves_to_the_id_the_namebase_answers_with() {
 fn a_name_predicate_is_resolved_once_and_pushed_down_to_the_records() {
     let db = fixture("bridge-pushdown", 200);
     let database = Database::open(db.base()).expect("open");
-    let id =
-        database.entity_source().as_classic().unwrap().find_player("Keres").expect("a lookup").expect("Keres is there");
+    let id = database
+        .entity_source()
+        .as_classic()
+        .unwrap()
+        .lookup(Entity::Player, "Keres", false)
+        .map(|ids| ids.first().copied())
+        .expect("a lookup")
+        .expect("Keres is there");
 
     // The same predicate at every thread count yields the same ids, ascending.
     let mut reference = None;
@@ -916,7 +939,7 @@ fn a_shared_last_name_resolves_to_every_player_with_it() {
     let db = builder.write("namebase-shared");
     let database = Database::open(db.base()).expect("open");
 
-    let found = database.entity_source().as_classic().unwrap().find_players("Kasparov").expect("find");
+    let found = database.entity_source().as_classic().unwrap().lookup(Entity::Player, "Kasparov", false).expect("find");
     assert_eq!(
         found,
         vec![kasparov_a, kasparov_b, kasparov_c],
@@ -925,22 +948,39 @@ fn a_shared_last_name_resolves_to_every_player_with_it() {
 
     // The single-id lookup still works and is one of them — it is kept because a
     // caller that only wants *an* id should not pay for the whole set.
-    let one =
-        database.entity_source().as_classic().unwrap().find_player("Kasparov").expect("find one").expect("some id");
+    let one = database
+        .entity_source()
+        .as_classic()
+        .unwrap()
+        .lookup(Entity::Player, "Kasparov", false)
+        .map(|ids| ids.first().copied())
+        .expect("find one")
+        .expect("some id");
     assert!(found.contains(&one), "find_player must agree with find_players");
 
     // A distinct name is unaffected, and a longer name is not swept in.
-    assert_eq!(database.entity_source().as_classic().unwrap().find_players("Kamsky").expect("find"), vec![kamsky]);
     assert_eq!(
-        database.entity_source().as_classic().unwrap().find_players("Kasparovsky").expect("find"),
+        database.entity_source().as_classic().unwrap().lookup(Entity::Player, "Kamsky", false).expect("find"),
+        vec![kamsky]
+    );
+    assert_eq!(
+        database.entity_source().as_classic().unwrap().lookup(Entity::Player, "Kasparovsky", false).expect("find"),
         vec![kasparov_long],
         "a longer name must not match a shorter prefix of it"
     );
 
     // A name the file does not hold is empty, not an error and not id 0 — a
     // filter built over [0] would match every game with a blank player.
-    assert!(database.entity_source().as_classic().unwrap().find_players("Nobody").expect("find").is_empty());
-    assert!(database.entity_source().as_classic().unwrap().find_players("").expect("find").is_empty());
+    assert!(
+        database
+            .entity_source()
+            .as_classic()
+            .unwrap()
+            .lookup(Entity::Player, "Nobody", false)
+            .expect("find")
+            .is_empty()
+    );
+    assert!(database.entity_source().as_classic().unwrap().lookup(Entity::Player, "", false).expect("find").is_empty());
 }
 
 /// Every entity namebase gets the same treatment, because the same bug would
@@ -961,13 +1001,13 @@ fn every_namebase_resolves_all_of_its_matches() {
 
     // ChessBase reuses a tournament title across years and sites, so "all of
     // them" is the only honest answer for a title search.
-    assert_eq!(entities.find_tournaments("Wijk aan Zee").expect("find"), vec![t_a, t_b]);
-    assert_eq!(entities.find_annotators("Kasparov, Garry").expect("find"), vec![ann_a, ann_b]);
-    assert_eq!(entities.find_tournaments("Hoogovens").expect("find").len(), 1);
+    assert_eq!(entities.lookup(Entity::Tournament, "Wijk aan Zee", false).expect("find"), vec![t_a, t_b]);
+    assert_eq!(entities.lookup(Entity::Annotator, "Kasparov, Garry", false).expect("find"), vec![ann_a, ann_b]);
+    assert_eq!(entities.lookup(Entity::Tournament, "Hoogovens", false).expect("find").len(), 1);
 
     // No `.cbe` in this fixture, so teams resolve to empty rather than failing.
-    assert!(entities.find_teams("Anything").expect("find").is_empty());
-    assert!(entities.find_sources("Anything").expect("find").is_empty());
+    assert!(entities.lookup(Entity::Team, "Anything", false).expect("find").is_empty());
+    assert!(entities.lookup(Entity::Source, "Anything", false).expect("find").is_empty());
 }
 
 /// Several criteria at once must narrow each other — the requirement is White
@@ -1020,7 +1060,7 @@ fn criteria_compose_and_each_one_narrows_the_result() {
     let database = Database::open(db.base()).expect("open");
     let entities = database.entity_source().as_classic().unwrap();
 
-    let ids = entities.find_players("Kasparov").expect("find");
+    let ids = entities.lookup(Entity::Player, "Kasparov", false).expect("find");
     assert_eq!(ids, vec![kasparov], "one Kasparov in this fixture");
 
     // The acceptance case: a player AND a rating range.
@@ -1045,7 +1085,7 @@ fn criteria_compose_and_each_one_narrows_the_result() {
     assert_eq!(scan(&database, &AllOf::new().filter(), 4).expect("scan").len(), 4);
 
     // An absent name matches nothing, which is the opposite of an empty filter.
-    let nobody = entities.find_players("Nobody").expect("find");
+    let nobody = entities.lookup(Entity::Player, "Nobody", false).expect("find");
     assert!(nobody.is_empty());
     let missing = AllOf::new().and(Filter::players(PlayerSide::Either, nobody.iter().copied().map(i64::from))).filter();
     assert_eq!(scan(&database, &missing, 4).expect("scan").len(), 0, "a misspelt name finds nothing");
@@ -1090,10 +1130,10 @@ fn namebase_every_holder_returned_on_damaged_tree() {
     let database = Database::open(db.base()).expect("open");
     let entities = database.entity_source().as_classic().unwrap();
 
-    let found = entities.find_players("Kasparov").expect("find_players");
+    let found = entities.lookup(Entity::Player, "Kasparov", false).expect("find_players");
     assert_eq!(found, vec![k_0, k_1, k_2], "all Kasparov IDs must be returned even with severed tree links");
-    assert_eq!(entities.find_players("Fischer").expect("find_players"), vec![fischer]);
-    assert_eq!(entities.find_players("Karpov").expect("find_players"), vec![karpov]);
+    assert_eq!(entities.lookup(Entity::Player, "Fischer", false).expect("find_players"), vec![fischer]);
+    assert_eq!(entities.lookup(Entity::Player, "Karpov", false).expect("find_players"), vec![karpov]);
 }
 
 #[test]
@@ -1111,12 +1151,12 @@ fn namebase_find_all_equals_exhaustive_scan() {
     let entities = database.entity_source().as_classic().unwrap();
 
     for name in ["Kasparov", "Fischer", "Karpov", "Kasparovsky", "Nobody", ""] {
-        let find = entities.find_players(name).expect("find");
+        let find = entities.lookup(Entity::Player, name, false).expect("find");
         let scan = entities.scan_all_players(name).expect("scan");
         assert_eq!(find, scan, "find_all must equal exhaustive scan for '{name}'");
     }
 
-    let prefix_kasp = entities.find_players_prefix("Kasp").expect("find prefix");
+    let prefix_kasp = entities.lookup(Entity::Player, "Kasp", true).expect("find prefix");
     assert_eq!(prefix_kasp, vec![k0, k1, k2, k4]);
 }
 

@@ -1,0 +1,43 @@
+name: Unified entity index benchmark
+on:
+  push:
+    branches: [experiment/unified-entity-index]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [standard, scale]
+    env:
+      TIER: ${{ matrix.tier }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97.1'
+          components: clippy
+      - name: Build and test
+        run: |
+          cargo +1.97.1 test --locked -p cbvault --test entity_lookup --release
+          cargo +1.97.1 clippy --locked -p cbvault --all-targets --all-features -- -D warnings
+          cargo +1.97.1 build --locked --release -p cbvault --example entity_lookup_workload
+      - name: Fetch and verify public corpus
+        run: |
+          mkdir -p benchmark-report
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > benchmark-report/member-hashes.json
+          python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; assert json.load(open("benchmark-report/member-hashes.json"))==m["members"]'
+      - name: Compare indexed and physical name lookup
+        run: |
+          python3 scripts/bench-corpus/entity-index-bench.py "$TIER" "$RUNNER_TEMP/native" target/release/examples/entity_lookup_workload benchmark-report/results.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: entity-index-${{ matrix.tier }}
+          path: benchmark-report/

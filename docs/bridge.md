@@ -344,24 +344,23 @@ and headers are preserved completely. This matches ChessBase's official PGN expo
 
 ## Tag search
 
-A name resolves to one entity id, once, and the scan compares that id per
-record:
+A name resolves to all matching entity IDs once; the scan compares those IDs per record:
 
 ```rust
 let source = db.entity_source();
-let classic = source.as_classic().expect("classic CBH");
-let ids = classic.find_players("Kasparov")?;
-let found = scan(&db, &Filter::players(PlayerSide::Either, ids.into_iter().map(i64::from)), 10)?;
+let ids = source.find(Entity::Player, "Kasparov", NameMatch::Exact)?;
+let found = scan(&db, &Filter::Players { side: PlayerSide::Either, ids }, 10)?;
 for m in found.matches() {
     println!("{} {} - {}", m.id, m.white.last_text(), m.black.last_text());
 }
 ```
 
-- `Entities::find_player` / `find_tournament` / `find_annotator` /
-  `find_source` / `find_team` — name to id, and `*_with` says which of the two
-  paths answered (see below). A last name is not unique, so the answer is *an*
-  id that resolves to the name; `Entities::player_text` reads the name back to
-  see which.
+- `EntitySource::find` performs exact or prefix lookup for either database
+  generation and either I/O mode. It returns every matching entity ID in
+  ascending order. Keys use decoded Unicode text, case-sensitive, without
+  normalization or transliteration. For players the key is the surname,
+  for tournaments the title. `EntitySource::name` resolves each ID back
+  into its fields. Native team names are not yet supported.
 - `Filter` is the resolved predicate. Player selectors use
   `Filter::players(PlayerSide, ids)`; tournament, annotator and source
   predicates take `EntityIdSet`. All entity identifiers are full-width
@@ -384,14 +383,12 @@ raw bytes:
 | `.cbe` teams | 67,563 of 67,563 | 0 |
 | `.cbt` tournaments | **9,663 of 105,349** | 95,686 |
 
-The tournament tree is not a valid BST: its in-order walk has 223 inversions,
-and 223 nodes that break the ordering sit high enough to orphan their whole
-subtree. A plain descent would therefore miss 91 % of tournament names, so a
-descent that misses falls back to a **verified scan** of the file — 10 MB of
-`.cbt`, a few milliseconds — and the id is then always one that resolves back
-to the name asked for. `Found::via` says which path answered, so a caller that
-cares about the cost can tell. A name lookup happens once per query, not once
-per record, so the fallback is not on the scan's path.
+The tournament tree is not a valid BST. A plain descent misses 91% of its
+names. Both generations now build a sorted key table lazily by enumerating
+physical records, rather than trusting tree links. The classic reader
+decodes legacy code pages before indexing. Native player and event records
+are read in bounded windows. Each entity-kind index builds once per
+database handle; warm lookups require no build lock.
 
 ## Position search
 
@@ -467,8 +464,7 @@ against a 15 M/s budget (5.1–5.8s for full 11.1M-game position scan).
   no tree traversal and no borrowed annotator or source accessor, so
   `bridge::namebase` re-reads the layout `SPEC.md` § 2.4 records. It is the one
   place in cbvault that knows the namebase bytes, and it is written to be moved
-  down into `cbvault-format` as `Entities::find_player` and friends when that
-  crate can be edited.
+  down into `cbvault-format` in a future parser-consolidation change.
 
 
 ### Classic metadata searches without mmap

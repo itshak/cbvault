@@ -48,3 +48,26 @@ Parallel export and replay SHALL report the earliest failures in record order up
 #### Scenario: Failures exceed the diagnostic limit
 - **WHEN** failures exceed the requested limit
 - **THEN** changing worker count SHALL NOT change the reported earliest failures or successful exported records.
+
+
+## MODIFIED Requirements
+
+### Requirement: Namebase exact and prefix lookup via key table
+
+The library SHALL lazily build a sorted decoded Unicode key index in either
+mapped or positioned mode. The unified EntitySource::find API SHALL return
+every matching ID in ascending order, with case-sensitive exact and prefix
+matching, for classic players, tournaments, annotators, sources and teams,
+and supported 2CBH player, tournament, annotator and source entities.
+Native team decoding remains unsupported. Concurrent first lookups SHALL
+coalesce index construction.
+
+#### Scenario: Damaged namebase tree
+
+- **WHEN** a classic namebase's root link or child pointers are severed or corrupt
+- **THEN** EntitySource::find SHALL return every matching physical record.
+
+#### Scenario: Legacy code-page name and native UTF-8 name
+
+- **WHEN** equivalent surnames are stored in classic Windows-1252 and native UTF-8
+- **THEN** the same decoded exact or prefix query SHALL find the matching IDs in either mode.

@@ -192,6 +192,39 @@ impl Entities {
         })
     }
 
+    /// Enumerate valid player or tournament name fields in ascending ID
+    /// order. Positioned reads use bounded windows; mapped reads borrow them.
+    /// The callback borrows the current fields only, including any lossy UTF-8
+    /// replacement. Empty or malformed slots do not yield a name.
+    pub fn visit_names(&self, typ: usize, mut visit: impl FnMut(i64, &str, &str) -> Result<()>) -> Result<()> {
+        if typ != PLAYER && typ != TOURNAMENT {
+            return Err(Error::corrupt(self.file.path(), 0, "name enumeration requires player or tournament type"));
+        }
+        let end = self.stored_count(typ).max(0);
+        let mut scratch = vec![0; 256 * 1024];
+        let mut id = 0;
+        while id < end {
+            let n = self.read_within(typ, id..end, &mut scratch, usize::MAX, &mut |raw| {
+                if let Some(raw) = raw {
+                    let mut c = Cursor(raw, 0);
+                    if let Some((a, b)) = c.text().zip(c.text()) {
+                        if typ == PLAYER {
+                            visit(id, &a, &b)?;
+                        } else if c.i32().is_some() {
+                            visit(id, &b, &a)?;
+                        }
+                    }
+                }
+                id += 1;
+                Ok::<(), Error>(())
+            })?;
+            if n == 0 {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     /// Reads consecutive records in batches.
     pub fn read_within<E: From<Error>>(
         &self,
@@ -225,8 +258,14 @@ impl Entities {
         let stored = u64::try_from(count - first).unwrap_or(u64::MAX);
         let n = (fit as u64).min(wanted).min(stored);
         let end = (start + (n - 1) * self.block_size as u64 + size as u64).min(self.len);
-        let span = &mut buf[..(end - start) as usize];
-        self.file.read_into(start, span)?;
+        let len = (end - start) as usize;
+        let span = if let Some(mapped) = self.file.slice_at(start, len) {
+            mapped
+        } else {
+            let span = &mut buf[..len];
+            self.file.read_into(start, span)?;
+            span
+        };
         for i in 0..n as usize {
             let at = i * self.block_size;
             let want = size.min(span.len().saturating_sub(at)).min(limit.saturating_add(4));

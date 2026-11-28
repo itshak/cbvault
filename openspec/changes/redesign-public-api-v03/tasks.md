@@ -10,3 +10,6 @@
 - [x] Separate full-width entity IDs from game record IDs and unify player-side filters.
 - [x] Implement deterministic bounded diagnostics for parallel export and replay.
 - [x] Test high entity IDs and failure ordering across worker counts and limits.
+
+- [x] Replace classic-only name lookup with shared decoded entity index.
+- [ ] Complete public-corpus index performance and independent parity measurements.

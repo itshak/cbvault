@@ -52,7 +52,7 @@ mod real;
 mod tests;
 
 pub use convert::{ConvertStats, DEFAULT_BATCH, convert_parallel, for_each_game, for_each_range};
-pub use namebase::{Entities, Found, Name, Via};
+pub use namebase::{Entities, Name};
 pub use search::{
     AllOf, EntityIdSet, EntityName, Filter, Hit, IdPage, IdPagePlan, IdScan, IdSet, Match, PlayerSide, PositionQuery,
     PositionSearch, Range, Scan, SearchContext, SearchStats, for_each_position_key, scan, scan_id_page, scan_ids,
@@ -65,9 +65,10 @@ pub use cbvault_format::error::{Error, Result};
 
 use std::path::{Path, PathBuf};
 
+pub use cbvault_format::cbh::Entity;
 use cbvault_format::cbh::Headers as CbhHeaders;
 use cbvault_format::cbh::moves::GameMoves;
-use cbvault_format::cbh::{Annotations, Entity, Flags, GameHeader, Wide};
+use cbvault_format::cbh::{Annotations, Flags, GameHeader, Wide};
 use cbvault_format::error::Role;
 use cbvault_format::file::DbFile;
 pub use cbvault_format::file::ReadMode;
@@ -283,40 +284,48 @@ impl<'a> HeaderSource<'a> {
     }
 }
 
-/// Generation-aware low-level entity store.
-pub enum EntitySource<'a> {
-    /// Classic .cbp/.cbt/.cbc/.cbs namebases.
-    Classic(&'a Entities),
-    /// Native .2lid table.
-    TwoCbh(&'a cbvault_format::twocbh::Entities),
+/// Match a decoded entity's first field (surname or title).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameMatch {
+    /// Full, case-sensitive Unicode text equality.
+    Exact,
+    /// Case-sensitive Unicode text prefix.
+    Prefix,
+}
+
+/// Generation-neutral entity access. Explicit format access remains available.
+#[derive(Clone, Copy, Debug)]
+pub struct EntitySource<'a> {
+    db: &'a Database,
 }
 
 impl<'a> EntitySource<'a> {
     /// Classic wire-level entity access, if applicable.
     pub fn as_classic(&self) -> Option<&'a Entities> {
-        match self {
-            Self::Classic(e) => Some(e),
-            Self::TwoCbh(_) => None,
+        match &self.db.backend {
+            Backend::Classic(c) => Some(&c.entities),
+            _ => None,
         }
     }
 
     /// 2CBH wire-level entity access, if applicable.
     pub fn as_twocbh(&self) -> Option<&'a cbvault_format::twocbh::Entities> {
-        match self {
-            Self::Classic(_) => None,
-            Self::TwoCbh(e) => Some(e),
+        match &self.db.backend {
+            Backend::TwoCbh(t) => Some(&t.entities),
+            _ => None,
         }
     }
 
     /// Resolve a display name across generations and I/O modes.
     /// Missing or unsupported entity kinds (2CBH teams) return a blank name.
     pub fn name(&self, entity: Entity, id: i64) -> Result<EntityName<'a>> {
-        match self {
-            Self::Classic(e) => match u32::try_from(id) {
-                Ok(id) => EntityName::classic_from_entity(e, entity, id),
+        match &self.db.backend {
+            Backend::Classic(c) => match u32::try_from(id) {
+                Ok(id) => EntityName::classic_from_entity(&c.entities, entity, id),
                 Err(_) => Ok(EntityName::blank()),
             },
-            Self::TwoCbh(e) => {
+            Backend::TwoCbh(t) => {
+                let e = &t.entities;
                 let (last, first) = match entity {
                     Entity::Player => e.player_name(id)?.unwrap_or_default(),
                     Entity::Tournament => e.tournament_name(id)?.unwrap_or_default(),
@@ -325,6 +334,60 @@ impl<'a> EntitySource<'a> {
                     Entity::Team => return Ok(EntityName::blank()),
                 };
                 Ok(EntityName::from_native(last, first))
+            }
+        }
+    }
+
+    /// Find every matching entity ID, sorted and deduplicated. Queries use
+    /// decoded text, not raw code-page bytes. Blank queries match nothing.
+    /// First access builds a per-kind index; subsequent lookups are logarithmic.
+    /// 2CBH team name decoding is not yet supported.
+    pub fn find(&self, entity: Entity, query: &str, mode: NameMatch) -> Result<EntityIdSet> {
+        if query.is_empty() {
+            return Ok(EntityIdSet::default());
+        }
+        let prefix = mode == NameMatch::Prefix;
+        match &self.db.backend {
+            Backend::Classic(c) => {
+                Ok(EntityIdSet::from_ids(c.entities.lookup(entity, query, prefix)?.into_iter().map(i64::from)))
+            }
+            Backend::TwoCbh(t) => {
+                use cbvault_format::twocbh::entities::{GAME_TAG, PLAYER, SOURCE, TOURNAMENT};
+                let (slot, typ) = match entity {
+                    Entity::Player => (0, PLAYER),
+                    Entity::Tournament => (1, TOURNAMENT),
+                    Entity::Annotator => (2, GAME_TAG),
+                    Entity::Source => (3, SOURCE),
+                    Entity::Team => return Ok(EntityIdSet::default()),
+                };
+                let cache = &t.name_indices[slot];
+                if cache.index.get().is_none() {
+                    let _guard = cache.build.lock().unwrap_or_else(|e| e.into_inner());
+                    if cache.index.get().is_none() {
+                        let mut index = namebase::KeyTable::new();
+                        let path = &self.db.members.players;
+                        if matches!(entity, Entity::Player | Entity::Tournament) {
+                            t.entities.visit_names(typ, |id, first, _| index.add(id, first, path))?;
+                        } else {
+                            // Match individual title/source fallback semantics, including
+                            // alternate container types. Bound by actual file extent.
+                            let alt = if entity == Entity::Annotator { 5 } else { 2 };
+                            let end = t.entities.stored_count(typ).max(t.entities.stored_count(alt));
+                            for id in 0..end {
+                                let name = self.name(entity, id)?;
+                                index.add(id, &name.last_text(), path)?;
+                            }
+                        }
+                        index.sort();
+                        let _ = cache.index.set(index);
+                    }
+                }
+                let index = cache.index.get().expect("index initialized");
+                Ok(EntityIdSet::from_ids(if prefix {
+                    index.find_prefix(query.as_bytes())
+                } else {
+                    index.find_all(query.as_bytes())
+                }))
             }
         }
     }
@@ -375,8 +438,15 @@ struct ClassicBackend {
     format_entities: std::sync::OnceLock<cbvault_format::cbh::Entities>,
 }
 
+#[derive(Debug, Default)]
+struct NativeNameCache {
+    index: std::sync::OnceLock<namebase::KeyTable<i64>>,
+    build: std::sync::Mutex<()>,
+}
+
 #[derive(Debug)]
 struct TwoCbhBackend {
+    name_indices: [NativeNameCache; 4],
     headers: cbvault_format::twocbh::Headers,
     entities: cbvault_format::twocbh::Entities,
     moves: std::sync::OnceLock<cbvault_format::twocbh::Segment>,
@@ -501,6 +571,7 @@ impl Database {
             generation: Generation::TwoCbh,
             members,
             backend: Backend::TwoCbh(TwoCbhBackend {
+                name_indices: std::array::from_fn(|_| NativeNameCache::default()),
                 headers,
                 entities,
                 moves: std::sync::OnceLock::new(),
@@ -548,10 +619,7 @@ impl Database {
 
     /// Entity store of the actual generation, with unified name resolution.
     pub fn entity_source(&self) -> EntitySource<'_> {
-        match &self.backend {
-            Backend::Classic(c) => EntitySource::Classic(&c.entities),
-            Backend::TwoCbh(t) => EntitySource::TwoCbh(&t.entities),
-        }
+        EntitySource { db: self }
     }
 
     // Internal classic-only conversion path: mismatch is an error, not a panic.

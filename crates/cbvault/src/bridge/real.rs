@@ -99,40 +99,21 @@ fn listing_eleven_million_games_stays_inside_the_budget() {
 fn a_name_resolves_on_the_reference_set() {
     let base = set_or_skip!();
     let db = Database::open(base).expect("the reference set opens");
-    let entities = db.entity_source().as_classic().unwrap();
-
-    // A player: the tree finds it, and the name reads back.
-    let found = entities.find_player_with("Kasparov").expect("the lookup").expect("Kasparov is in the set");
-    let mut text = String::new();
-    assert!(entities.player_text(found.id, &mut text).expect("read the name back"));
-    assert!(text.starts_with("Kasparov"), "id {} reads back as {text:?}", found.id);
-    eprintln!("find_player(Kasparov) -> {} via {:?}", found.id, found.via);
-
-    // A source and an annotator, which the trees reach as well.
-    for (name, found) in [
-        ("CBM 126", entities.find_source_with("CBM 126").expect("a lookup")),
-        ("Larsen", entities.find_annotator_with("Larsen").expect("a lookup")),
+    let source = db.entity_source();
+    for (kind, name) in [
+        (Entity::Player, "Kasparov"),
+        (Entity::Source, "CBM 126"),
+        (Entity::Annotator, "Larsen"),
+        (Entity::Tournament, "Hoogovens 1998"),
     ] {
-        if let Some(found) = found {
-            let mut text = String::new();
-            entities.entity_text(Entity::Source, found.id, &mut text).expect("the name");
-            eprintln!("{name} -> {} via {:?}", found.id, found.via);
+        let found = source.find(kind, name, NameMatch::Exact).expect("lookup");
+        if kind == Entity::Player {
+            assert!(!found.is_empty());
+        }
+        for &id in found.ids() {
+            assert_eq!(source.name(kind, id).unwrap().last_text(), name);
         }
     }
-
-    // A tournament: the reference set's tree is not a valid search tree, so the
-    // descent misses most names and the verified scan answers. The point of the
-    // test is that the id is right whichever path answered.
-    let tournament = "Hoogovens 1998";
-    let found = entities.find_tournament_with(tournament).expect("the lookup");
-    let Some(found) = found else {
-        eprintln!("{tournament} is not in this set; skipped that half");
-        return;
-    };
-    let mut text = String::new();
-    entities.entity_text(Entity::Tournament, found.id, &mut text).expect("the name");
-    assert_eq!(text, tournament, "the id the lookup answered for holds that name");
-    eprintln!("find_tournament({tournament}) -> {} via {:?}", found.id, found.via);
 }
 
 #[test]
@@ -281,11 +262,11 @@ fn namebase_key_table_timing_and_accuracy() {
     let entities = db.entity_source().as_classic().unwrap();
 
     let t0 = Instant::now();
-    let found = entities.find_players("Mueller").expect("find_players");
+    let found = entities.lookup(Entity::Player, "Mueller", false).expect("find_players");
     let build_and_lookup = t0.elapsed();
 
     let t1 = Instant::now();
-    let found2 = entities.find_players("Mueller").expect("find_players warm");
+    let found2 = entities.lookup(Entity::Player, "Mueller", false).expect("find_players warm");
     let warm_lookup = t1.elapsed();
 
     eprintln!(

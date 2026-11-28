@@ -4,17 +4,17 @@
 //!
 //! A **tag search** is a linear scan of a 513 MB file of 46-byte records —
 //! 28 ms over the reference database on one thread, 8 ms warm on ten. The way
-//! to make it cheap is to push the work down: a name resolves to one entity id
-//! once, by binary search of the namebase's sorted tree ([`Entities::find_player`]
-//! and friends), and the scan then compares that id per record instead of
+//! to make it cheap is to push the work down: a name resolves to matching entity IDs
+//! once, by binary search of a sorted key index ([`super::EntitySource::find`]
+//! ), and the scan then compares those IDs per record instead of
 //! resolving four names per record. [`Filter`] is that resolved form, and
-//! [`Database::scan`] runs it in parallel, in ascending game order, without
+//! [`scan`] runs it in parallel, in ascending game order, without
 //! ever opening the moves file.
 //!
 //! A **position search** is not a scan: 883 million positions. It is answered
 //! either by the consumer's own index, fed by the keys a keyed conversion
 //! emits, or by replaying the source and testing positions as they go — which
-//! is [`Database::for_each_position_key`], with progress and a cancel that
+//! is [`for_each_position_key`], with progress and a cancel that
 //! takes effect within one chunk.
 
 use cbvault_format::cbh::Entity;
@@ -269,7 +269,7 @@ impl SearchHeader for GameHeaderRef<'_> {
 /// Every variant is a comparison of a field the record already holds, so the
 /// scan costs one pass over `.cbh` and nothing else. The constructors take the
 /// *ids* a name resolved to, which is the whole point: [`Filter::player`] is
-/// called once per query with the id [`crate::bridge::Entities::find_player`] answered, and
+/// called once per query with the id [`crate::bridge::EntitySource::find`] answered, and
 /// then the scan compares one integer per record instead of resolving four
 /// names per record.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

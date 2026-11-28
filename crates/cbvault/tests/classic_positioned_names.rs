@@ -1,5 +1,5 @@
 //! Named classic CBH searches agree in mapped and positioned modes.
-use cbvault::bridge::{Database, Filter, ReadMode, scan};
+use cbvault::bridge::{Database, Filter, NameMatch, ReadMode, scan};
 use cbvault_fixtures::classic::Builder;
 use cbvault_format::cbh::Entity;
 
@@ -32,10 +32,19 @@ fn positioned_name_resolution_and_named_scans_match_mapped() {
     let low = Database::open_with_mode(fixture.base(), ReadMode::Positioned).unwrap();
     for db in [&mapped, &low] {
         let entities = db.entity_source().as_classic().unwrap();
-        assert_eq!(entities.find_players("Shared").unwrap(), vec![a, c, z]);
-        assert_eq!(entities.find_players_prefix("Share").unwrap(), vec![a, c, z]);
-        assert!(entities.find_players("Missing").unwrap().is_empty());
-        assert_eq!(entities.find_tournaments("Café").unwrap(), vec![event]);
+        assert_eq!(
+            db.entity_source().find(Entity::Player, "Shared", NameMatch::Exact).unwrap().ids(),
+            &[i64::from(a), i64::from(c), i64::from(z)]
+        );
+        assert_eq!(
+            db.entity_source().find(Entity::Player, "Share", NameMatch::Prefix).unwrap().ids(),
+            &[i64::from(a), i64::from(c), i64::from(z)]
+        );
+        assert!(db.entity_source().find(Entity::Player, "Missing", NameMatch::Exact).unwrap().is_empty());
+        assert_eq!(
+            db.entity_source().find(Entity::Tournament, "Café", NameMatch::Exact).unwrap().ids(),
+            &[i64::from(event)]
+        );
         let mut out = String::new();
         assert!(entities.player_text(a, &mut out).unwrap());
         assert_eq!(out, "Shared, Élice");

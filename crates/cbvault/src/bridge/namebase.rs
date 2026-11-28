@@ -6,34 +6,10 @@
 //! lookup also work with bounded positioned reads. Higher-level entity
 //! names retain owned bytes only where their lifetime requires it.
 //!
-//! The tree is a property of the *file*, and the reader in `cbvault-format`
-//! addresses records by id only: a record's first nine bytes are its place in
-//! the tree — a left child, a right child and one byte this crate skips — and
-//! are not exposed. Searching by name needs those bytes, so this module opens
-//! the namebases itself over [`cbvault_format::file::DbFile`] and re-reads the
-//! layout `SPEC.md` § 2.4 records. It is deliberately the only place in
-//! `cbvault` that knows it; the rest of the library goes through [`Entities`].
-//!
-//! **What the trees of the reference database are worth.** On the local Mega
-//! Database 2025 the in-order walk of each tree is sorted by the name field's
-//! raw bytes, so a plain descent finds
-//!
-//! | namebase | names a descent finds | names it misses |
-//! |----------|-----------------------|-----------------|
-//! | `.cbp` players | 463,259 of 463,261 | 2 |
-//! | `.cbc` annotators | 2,478 of 2,479 | 1 |
-//! | `.cbs` sources | 479 of 479 | 0 |
-//! | `.cbe` teams | 67,563 of 67,563 | 0 |
-//! | `.cbt` tournaments | 9,663 of 105,349 | 95,686 |
-//!
-//! The tournament tree is not a valid binary search tree: its in-order walk has
-//! 223 inversions, and 223 nodes that break the ordering sit high enough to
-//! orphan their whole subtree, which is why a descent there finds under a
-//! tenth of the names. A name lookup happens once per query and not once per
-//! record, so a descent that misses falls back to a verified scan of the file
-//! — 10 MB of the reference set's `.cbt`, a few milliseconds — and the answer
-//! is then always an id that resolves back to the name asked for.
-//! [`Found::via`] says which of the two paths answered.
+//! Classic tree links are not a reliable search index: real tournament
+//! namebases contain ordering violations that hide valid records. Reverse
+//! lookup scans physical records once, skips deleted/blank records and builds
+//! a compact sorted UTF-8 key index. Native lookup uses the same index type.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -54,36 +30,54 @@ const DELETED: i32 = -999;
 /// A record's own head: two child indexes and one byte this crate skips.
 const NODE_HEAD: usize = 9;
 
-/// An entry in the namebase sorted key table.
+/// Compact sorted UTF-8 index shared by classic and native entity readers.
 #[derive(Clone, Copy, Debug)]
-struct KeyEntry {
-    /// Offset into the `keys` byte buffer where this key starts.
+struct KeyEntry<I> {
     offset: u32,
-    /// The record id.
-    id: u32,
+    id: I,
 }
 
-/// A flat in-memory table of all valid non-deleted record keys, sorted
-/// lexicographically by key bytes, with ties broken by ascending record id.
-///
-/// Built on first lookup in under 300 ms for ~1 M records (~8 MB memory index + keys).
-/// Allows O(log N) binary search for exact and prefix matches, regardless of whether
-/// the file's binary search tree links are intact or damaged.
-struct KeyTable {
+#[derive(Debug)]
+pub(super) struct KeyTable<I> {
     keys: Vec<u8>,
-    index: Vec<KeyEntry>,
+    index: Vec<KeyEntry<I>>,
 }
 
 #[inline]
 fn get_key(keys: &[u8], offset: u32) -> &[u8] {
     let o = offset as usize;
-    let len = keys[o] as usize;
-    &keys[o + 1..o + 1 + len]
+    let len = u32::from_le_bytes(keys[o..o + 4].try_into().unwrap()) as usize;
+    &keys[o + 4..o + 4 + len]
 }
 
-impl KeyTable {
-    /// Every id whose key is exactly `want`, strictly in ascending id order.
-    fn find_all(&self, want: &[u8]) -> Vec<u32> {
+impl<I: Copy + Ord + Send + Sync> KeyTable<I> {
+    pub(super) fn new() -> Self {
+        Self { keys: Vec::new(), index: Vec::new() }
+    }
+
+    pub(super) fn add(&mut self, id: I, key: &str, path: &Path) -> Result<()> {
+        if key.is_empty() {
+            return Ok(());
+        }
+        let offset = u32::try_from(self.keys.len())
+            .map_err(|_| Error::corrupt(path, 0, "entity key arena exceeds u32 offsets"))?;
+        let len = u32::try_from(key.len()).map_err(|_| Error::corrupt(path, 0, "entity key exceeds u32 length"))?;
+        self.keys.try_reserve(4 + key.len()).map_err(|_| Error::corrupt(path, 0, "entity key allocation failed"))?;
+        self.index.try_reserve(1).map_err(|_| Error::corrupt(path, 0, "entity index allocation failed"))?;
+        self.keys.extend_from_slice(&len.to_le_bytes());
+        self.keys.extend_from_slice(key.as_bytes());
+        self.index.push(KeyEntry { offset, id });
+        Ok(())
+    }
+
+    pub(super) fn sort(&mut self) {
+        use rayon::prelude::*;
+        self.index.par_sort_unstable_by(|a, b| {
+            get_key(&self.keys, a.offset).cmp(get_key(&self.keys, b.offset)).then_with(|| a.id.cmp(&b.id))
+        });
+    }
+
+    pub(super) fn find_all(&self, want: &[u8]) -> Vec<I> {
         if want.is_empty() {
             return Vec::new();
         }
@@ -92,8 +86,7 @@ impl KeyTable {
         self.index[start..end].iter().map(|e| e.id).collect()
     }
 
-    /// Every id whose key begins with `prefix`, ordered by key then by id.
-    fn find_prefix(&self, prefix: &[u8]) -> Vec<u32> {
+    pub(super) fn find_prefix(&self, prefix: &[u8]) -> Vec<I> {
         if prefix.is_empty() {
             return Vec::new();
         }
@@ -105,12 +98,6 @@ impl KeyTable {
 
 /// One record of a namebase as the search path reads it.
 struct Node<'a> {
-    /// The left child: -1 for none, -999 for a deleted record.
-    #[allow(dead_code)]
-    left: i32,
-    /// The right child, -1 for none.
-    #[allow(dead_code)]
-    right: i32,
     /// The record's data, after its nine-byte tree head.
     data: &'a [u8],
 }
@@ -186,13 +173,11 @@ struct Namebase {
     record: u64,
     /// Records in the file, deleted ones included.
     count: u32,
-    /// The tree's root record, -1 in a file with no records.
-    #[allow(dead_code)]
-    root: i32,
     /// Which file this is, and so which fields its records hold.
     kind: Kind,
     /// Sorted (key, id) table built lazily on first lookup.
-    table: OnceLock<KeyTable>,
+    table: OnceLock<KeyTable<u32>>,
+    table_build: std::sync::Mutex<()>,
 }
 
 impl Namebase {
@@ -223,9 +208,9 @@ impl Namebase {
             header,
             record,
             count: u32::try_from(len.saturating_sub(header) / record).unwrap_or(u32::MAX),
-            root: int(0x04),
             kind,
             table: OnceLock::new(),
+            table_build: std::sync::Mutex::new(()),
         })
     }
 
@@ -277,57 +262,12 @@ impl Namebase {
         field(node.data, self.kind.name_width(), width)
     }
 
-    /// The id whose sorted name field is `name`, by descending the tree.
-    ///
-    /// Bounded by the record count, so a damaged file that makes the tree
-    /// circular stops instead of looping. `None` means both "no such name" and
-    /// "the tree does not lead to it", and on a real database the second is
-    /// common enough — see the module docs — which is why
-    /// [`Namebase::find_with`] follows up with a scan.
-    #[allow(dead_code)]
-    fn descend(&self, name: &str) -> Result<Option<u32>> {
-        let want = name.as_bytes();
-        let mut at = self.root;
-        for _ in 0..=self.count {
-            let Some(node) = self.node(at)? else { return Ok(None) };
-            match self.key(&node).cmp(want) {
-                std::cmp::Ordering::Equal => return Ok(Some(at as u32)),
-                std::cmp::Ordering::Less => at = node.right,
-                std::cmp::Ordering::Greater => at = node.left,
-            }
-        }
-        Ok(None)
-    }
-
-    /// The first id whose sorted name field is `name`, scanning the file.
-    #[allow(dead_code)]
-    fn scan(&self, name: &str) -> Result<Option<u32>> {
-        let want = name.as_bytes();
-        for id in 0..self.count {
-            let Some(node) = self.node(id as i32)? else { continue };
-            if self.key(&node) == want {
-                return Ok(Some(id));
-            }
-        }
-        Ok(None)
-    }
-
-    /// Every id whose sorted name field is `name`, in ascending id order.
-    ///
-    /// [`Namebase::descend`] answers "an id", and that is not the same question
-    /// as "which ids". A namebase is keyed by **last name** for a player and by
-    /// **title** for a tournament, so one key has many records: the reference
-    /// database's `.cbp` holds 463,261 players and a search for a common surname
-    /// matches several of them. Returning one id would silently drop the others'
-    /// games, which reads to a user as "that player has fewer games than I
-    /// thought" rather than as a bug.
-    ///
-    /// The records sharing a key are not guaranteed to hang off one subtree, so
-    /// this walks the tree once and collects every match rather than assuming a
-    /// range. It is bounded by the record count exactly as `descend` is, so a
-    /// damaged file stops instead of looping.
     /// Returns the sorted key table, building it on first lookup.
-    fn table(&self) -> Result<&KeyTable> {
+    fn table(&self) -> Result<&KeyTable<u32>> {
+        if let Some(t) = self.table.get() {
+            return Ok(t);
+        }
+        let _guard = self.table_build.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(t) = self.table.get() {
             return Ok(t);
         }
@@ -364,40 +304,21 @@ impl Namebase {
     }
 
     /// Builds the sorted key table in bounded record windows in either I/O mode.
-    fn build_table(&self) -> Result<KeyTable> {
-        let mut keys = Vec::new();
-        let mut index = Vec::new();
-        keys.try_reserve((self.count as usize).saturating_mul(12))
-            .map_err(|_| Error::corrupt(self.file.path(), 0, "name key table allocation failed"))?;
-        index
-            .try_reserve(self.count as usize)
-            .map_err(|_| Error::corrupt(self.file.path(), 0, "name index allocation failed"))?;
-        let name_w = self.kind.name_width();
-        let mut add = |id, slice: &[u8]| -> Result<()> {
-            let Some(node) = node_of(slice) else {
-                return Ok(());
-            };
-            let key = field(node.data, 0, name_w);
-            if key.is_empty() {
-                return Ok(());
+    fn build_table(&self) -> Result<KeyTable<u32>> {
+        let mut table = KeyTable::new();
+        let mut decoded = NameBuf::new();
+        self.visit_records(|id, slice| {
+            let Some(node) = node_of(slice) else { return Ok(()) };
+            let raw = self.key(&node);
+            if let Ok(key) = std::str::from_utf8(raw) {
+                table.add(id, key, self.file.path())
+            } else {
+                decoded.set(raw);
+                table.add(id, decoded.as_str(), self.file.path())
             }
-            let offset = u32::try_from(keys.len())
-                .map_err(|_| Error::corrupt(self.file.path(), 0, "name key table exceeds u32 offsets"))?;
-            keys.push(key.len() as u8);
-            keys.extend_from_slice(key);
-            index.push(KeyEntry { offset, id });
-            Ok(())
-        };
-        self.visit_records(&mut add)?;
-
-        use rayon::prelude::*;
-        index.par_sort_unstable_by(|a, b| {
-            let k_a = get_key(&keys, a.offset);
-            let k_b = get_key(&keys, b.offset);
-            k_a.cmp(k_b).then_with(|| a.id.cmp(&b.id))
-        });
-
-        Ok(KeyTable { keys, index })
+        })?;
+        table.sort();
+        Ok(table)
     }
 
     /// Every id whose sorted name field is `name`, in ascending id order.
@@ -418,18 +339,6 @@ impl Namebase {
         }
         let table = self.table()?;
         Ok(table.find_prefix(prefix.as_bytes()))
-    }
-
-    /// The first id the entity `name` names, and which path resolved it.
-    fn find_with(&self, name: &str) -> Result<Option<Found>> {
-        if name.is_empty() {
-            return Ok(None);
-        }
-        let ids = self.find_all(name)?;
-        if let Some(&id) = ids.first() {
-            return Ok(Some(Found { id, via: Via::Tree }));
-        }
-        Ok(None)
     }
 
     #[cfg(test)]
@@ -456,7 +365,7 @@ fn node_of(bytes: &[u8]) -> Option<Node<'_>> {
     if left == DELETED {
         return None;
     }
-    Some(Node { left, right: int(4), data: &bytes[NODE_HEAD..] })
+    Some(Node { data: &bytes[NODE_HEAD..] })
 }
 
 /// The name field at `at`, cut at its width and at its first zero byte.
@@ -468,26 +377,6 @@ fn field(data: &[u8], at: usize, width: usize) -> &[u8] {
     let field = &data[at..end];
     let stop = field.iter().position(|&b| b == 0).unwrap_or(field.len());
     &field[..stop]
-}
-
-/// How a name resolved to an id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Via {
-    /// The tree descent found it: at most a record count deep, and the answer
-    /// on the reference database for every player, source, annotator and team
-    /// name.
-    Tree,
-    /// The verified scan found it, because the descent did not lead there.
-    Scan,
-}
-
-/// An entity id a name resolved to, and the path that resolved it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Found {
-    /// The entity's id, which is its record's 0-based position.
-    pub id: u32,
-    /// Which of the two paths answered.
-    pub via: Via,
 }
 
 /// One entity's name, borrowed from the mapped namebase as one or two slices.
@@ -725,129 +614,15 @@ impl Entities {
         })
     }
 
-    /// The id of the player `name` names and the path that resolved it. `name`
-    /// is the last name as stored; the forename is not part of the key, since
-    /// the tree is sorted by the last name alone.
-    pub fn find_player_with(&self, name: &str) -> Result<Option<Found>> {
-        self.players.find_with(name)
-    }
-
-    /// The id of the player `name` names, or `None`. A last name is not unique,
-    /// so the answer is *an* id that resolves to `name`; read the name back
-    /// with [`Entities::player_text`] to see which one.
-    pub fn find_player(&self, name: &str) -> Result<Option<u32>> {
-        Ok(self.find_player_with(name)?.map(|found| found.id))
-    }
-
-    /// **Every** id the player last name `name` names, ascending.
-    ///
-    /// [`Entities::find_player`] answers "an id" and that is the wrong question
-    /// for a search: the `.cbp` is keyed by **last name**, so a surname shared by
-    /// several players — and a common one is shared by thousands — has one key and
-    /// many records. A filter built from one of them silently omits the others'
-    /// games, which a user reads as "this player has fewer games than I thought".
-    ///
-    /// This is the whole set, so a caller builds one filter and gets every game
-    /// that name appears in. Empty for a name the file does not hold.
-    ///
-    /// `name` is the last name as stored. Matching is exact and case-sensitive,
-    /// as the tree's own comparison is — see `Namebase::find_all`.
-    pub fn find_players(&self, name: &str) -> Result<Vec<u32>> {
-        self.players.find_all(name)
-    }
-
-    /// Every id whose player last name begins with `prefix`.
-    pub fn find_players_prefix(&self, prefix: &str) -> Result<Vec<u32>> {
-        self.players.find_prefix(prefix)
-    }
-
-    /// Every id whose tournament title is `name`, ascending.
-    ///
-    /// The same reason as [`Entities::find_players`]: `.cbt` is keyed by title and
-    /// ChessBase reuses a title across sites and years, so one title is many
-    /// records. A tournament search that returned one of them would under-report
-    /// every event sharing a name.
-    pub fn find_tournaments(&self, name: &str) -> Result<Vec<u32>> {
-        self.tournaments.find_all(name)
-    }
-
-    /// Every id whose tournament title begins with `prefix`.
-    pub fn find_tournaments_prefix(&self, prefix: &str) -> Result<Vec<u32>> {
-        self.tournaments.find_prefix(prefix)
-    }
-
-    /// Every id whose annotator name is `name`, ascending.
-    pub fn find_annotators(&self, name: &str) -> Result<Vec<u32>> {
-        self.annotators.find_all(name)
-    }
-
-    /// Every id whose annotator name begins with `prefix`.
-    pub fn find_annotators_prefix(&self, prefix: &str) -> Result<Vec<u32>> {
-        self.annotators.find_prefix(prefix)
-    }
-
-    /// Every id whose source title is `name`, ascending.
-    pub fn find_sources(&self, name: &str) -> Result<Vec<u32>> {
-        self.sources.find_all(name)
-    }
-
-    /// Every id whose source title begins with `prefix`.
-    pub fn find_sources_prefix(&self, prefix: &str) -> Result<Vec<u32>> {
-        self.sources.find_prefix(prefix)
-    }
-
-    /// Every id whose team name is `name`, ascending; always empty in a set
-    /// without `.cbe`.
-    pub fn find_teams(&self, name: &str) -> Result<Vec<u32>> {
-        Ok(self.teams.as_ref().map(|t| t.find_all(name)).transpose()?.unwrap_or_default())
-    }
-
-    /// Every id whose team name begins with `prefix`; always empty in a set
-    /// without `.cbe`.
-    pub fn find_teams_prefix(&self, prefix: &str) -> Result<Vec<u32>> {
-        Ok(self.teams.as_ref().map(|t| t.find_prefix(prefix)).transpose()?.unwrap_or_default())
+    /// Find all decoded first-field matches (surname/title), exact or prefix.
+    pub(super) fn lookup(&self, entity: Entity, query: &str, prefix: bool) -> Result<Vec<u32>> {
+        let Some(file) = self.of(entity) else { return Ok(Vec::new()) };
+        if prefix { file.find_prefix(query) } else { file.find_all(query) }
     }
 
     #[cfg(test)]
     pub(crate) fn scan_all_players(&self, name: &str) -> Result<Vec<u32>> {
         self.players.scan_all(name)
-    }
-
-    /// [`Entities::find_player`] for a tournament's title, with the path.
-    pub fn find_tournament_with(&self, name: &str) -> Result<Option<Found>> {
-        self.tournaments.find_with(name)
-    }
-
-    /// The id of the tournament `name` names, or `None`.
-    pub fn find_tournament(&self, name: &str) -> Result<Option<u32>> {
-        Ok(self.find_tournament_with(name)?.map(|found| found.id))
-    }
-
-    /// [`Entities::find_player`] for an annotator's name, with the path.
-    pub fn find_annotator_with(&self, name: &str) -> Result<Option<Found>> {
-        self.annotators.find_with(name)
-    }
-
-    /// The id of the annotator `name` names, or `None`.
-    pub fn find_annotator(&self, name: &str) -> Result<Option<u32>> {
-        Ok(self.find_annotator_with(name)?.map(|found| found.id))
-    }
-
-    /// [`Entities::find_player`] for a source's title, with the path.
-    pub fn find_source_with(&self, name: &str) -> Result<Option<Found>> {
-        self.sources.find_with(name)
-    }
-
-    /// The id of the source `name` names, or `None`.
-    pub fn find_source(&self, name: &str) -> Result<Option<u32>> {
-        Ok(self.find_source_with(name)?.map(|found| found.id))
-    }
-
-    /// [`Entities::find_player`] for a team's name; always `None` in a set
-    /// without `.cbe`.
-    pub fn find_team(&self, name: &str) -> Result<Option<u32>> {
-        let Some(teams) = &self.teams else { return Ok(None) };
-        Ok(teams.find_with(name)?.map(|found| found.id))
     }
 
     /// The name of the player `id` written into `buf` as `Last, First`, so a

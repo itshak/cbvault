@@ -58,5 +58,19 @@ Filter::player(id) is a single-entity convenience. Tournament, Annotator
 and Source predicates take EntityIdSet, supporting multiple matching
 entities. Negative IDs denote missing entities and do not match.
 
-Classic raw name lookup still returns u32 IDs; convert those with i64::from.
-Generation-neutral reverse name search remains a separate improvement.
+## Reverse name lookup
+
+```rust
+use cbvault::bridge::{Entity, NameMatch, Filter, PlayerSide};
+let ids = db.entity_source().find(Entity::Player, "Kasparov", NameMatch::Exact)?;
+let filter = Filter::Players { side: PlayerSide::Either, ids };
+```
+
+The former classic-only find_player/find_players/find_tournament families
+and Found/Via diagnostic types are removed. EntitySource::find returns
+all matching IDs, not an arbitrary first match. Exact and prefix queries
+operate on decoded UTF-8 names in both formats; no case folding or Unicode
+normalization is implied. The native team entity layout remains unsupported.
+Each lazy per-kind index is built once from physical records and shared
+across concurrent searches. Low-level classic raw-name enumeration and
+native container access remain available for diagnostic uses.
