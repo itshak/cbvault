@@ -529,61 +529,28 @@ fn write_tags_v2(
     anns: Option<&cbvault_format::twocbh::Annotations<'_>>,
     options: PgnOptions,
 ) -> Result<()> {
-    let (event, place) = if header.kind() == RecordKind::Analysis {
-        // ChessBase writes an analysis record's Event as `?`: the stored
-        // analysis title is a variation path (`8.Qxc4/ 10.Bf4 Nd5/ …`), not an
-        // event, and the export never copies it into the tags.
-        ("?", "?")
-    } else if header.tournament() >= 0 {
-        if let Some((title, place)) =
-            entities.tournament_name_into(header.tournament(), &mut names.native_entity_scratch)?
-        {
-            names.title.set(title.as_bytes());
-            names.place.set(place.as_bytes());
-            (
-                if names.title.as_str().is_empty() { "?" } else { names.title.as_str() },
-                if names.place.as_str().is_empty() { "?" } else { names.place.as_str() },
-            )
-        } else {
-            ("?", "?")
-        }
+    // Native names are variable-length Unicode. Write borrowed/owned
+    // entity text directly, never through the classic fixed-width NameBuf.
+    let tournament = if header.kind() != RecordKind::Analysis && header.tournament() >= 0 {
+        entities.tournament_name_into(header.tournament(), &mut names.native_entity_scratch)?
     } else {
-        ("?", "?")
+        None
     };
+    let (event, place) = tournament.as_ref().map_or(("?", "?"), |(title, place)| {
+        (if title.is_empty() { "?" } else { title.as_ref() }, if place.is_empty() { "?" } else { place.as_ref() })
+    });
     push_escaped_tag(out, "[Event \"", event);
     push_escaped_tag(out, "[Site \"", place);
     push_tag(out, "[Date \"", str_from_bytes(&header.played_date().text()));
     push_round(out, (i32::from(header.round()), i32::from(header.subround())), names);
-
-    let (white, black) = if header.kind() == RecordKind::Analysis {
-        (None, None)
-    } else {
-        let white = if header.white() >= 0 {
-            if let Some((last, first)) = entities.player_name_into(header.white(), &mut names.native_entity_scratch)? {
-                names.white_last.set(last.as_bytes());
-                names.white_first.set(first.as_bytes());
-                Some((names.white_last.as_str(), names.white_first.as_str()))
-            } else {
-                None
-            }
+    for (head, id) in [("[White \"", header.white()), ("[Black \"", header.black())] {
+        let player = if header.kind() != RecordKind::Analysis && id >= 0 {
+            entities.player_name_into(id, &mut names.native_entity_scratch)?
         } else {
             None
         };
-        let black = if header.black() >= 0 {
-            if let Some((last, first)) = entities.player_name_into(header.black(), &mut names.native_entity_scratch)? {
-                names.black_last.set(last.as_bytes());
-                names.black_first.set(first.as_bytes());
-                Some((names.black_last.as_str(), names.black_first.as_str()))
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        (white, black)
-    };
-    push_escaped_player(out, "[White \"", white);
-    push_escaped_player(out, "[Black \"", black);
+        push_escaped_player(out, head, player.as_ref().map(|(last, first)| (last.as_ref(), first.as_ref())));
+    }
 
     push_tag(out, "[Result \"", result_tag(header.result()));
     if let Some(eco) = header.eco().code_text() {
