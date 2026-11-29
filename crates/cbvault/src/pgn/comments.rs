@@ -798,7 +798,12 @@ fn write_training_before(out: &mut String, anns: AnnotationsRef<'_>, items: &[(i
     let mut wrote = false;
     for &(_, offset) in items {
         let Annotation::Other { code: 0x09, data } = anns.annotation_at(offset)? else { continue };
-        let Some(t) = Training::parse(data, classic) else { continue };
+        let t = Training::parse(data, classic).ok_or_else(|| {
+            Error::corrupt("<training>", u64::from(offset), "unrecognized or truncated training annotation")
+        })?;
+        if matches!(t.kind, TrainingKind::Other(_)) {
+            return Err(Error::corrupt("<training>", u64::from(offset), "unsupported training question kind"));
+        }
         out.push('{');
         write_tqu_tag(out, &t);
         out.push_str("} ");

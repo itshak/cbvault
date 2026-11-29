@@ -694,6 +694,9 @@ fn is_fen_equivalent(gold: &str, ours: &str) -> bool {
 }
 
 fn audit_comment(gold: &str, ours: &str, exc: &mut CommentExceptions) -> Option<String> {
+    if gold.contains("[%tqu ") || ours.contains("[%tqu ") {
+        return (gold == ours).then(|| ours.to_string());
+    }
     if gold == ours {
         return Some(gold.to_string());
     }
@@ -993,21 +996,6 @@ fn audit_comment(gold: &str, ours: &str, exc: &mut CommentExceptions) -> Option<
         return Some(s);
     }
 
-    // 5. Training question prefix [%tqu ...] (only if cbvault omitted it)
-    if s == o || s == ours {
-        return Some(ours.to_string());
-    }
-    if s.starts_with("[%tqu ")
-        && !o.starts_with("[%tqu ")
-        && let Some(end) = s.find(']')
-    {
-        let rem = s[end + 1..].trim_start();
-        let before = s.clone();
-        s = rem.to_string();
-        if s != before {
-            exc.training += 1;
-        }
-    }
     if s == o || s == ours {
         return Some(ours.to_string());
     }
@@ -1224,19 +1212,9 @@ fn compare_game(gold: &Game, ours: &Game) -> Result<Compared, String> {
     }
 
     let mut comment_exc = CommentExceptions::default();
-    let ours_has_tqu = ours.tokens.iter().any(|t| matches!(t, Token::Comment(c) if c.starts_with("[%tqu ")));
-    let mut normalized_gold = Vec::with_capacity(gold.tokens.len());
-    for tok in &gold.tokens {
-        if !ours_has_tqu
-            && let Token::Comment(c) = tok
-            && c.starts_with("[%tqu ")
-            && c.trim_end().ends_with(']')
-        {
-            comment_exc.training += 1;
-            continue;
-        }
-        normalized_gold.push(tok.clone());
-    }
+    // Training questions are now supported content, not an omission
+    // exception. Preserve every token, including standalone training tags.
+    let mut normalized_gold = gold.tokens.clone();
 
     let fallback_tags = if tags_match { normalized_gold_tags.as_slice() } else { gold.tags.as_slice() };
     if !tags_match || normalized_gold.len() != ours.tokens.len() {
@@ -1708,12 +1686,32 @@ mod tests {
     }
 
     #[test]
-    fn audited_training_questions_match_and_count() {
+    fn missing_training_questions_are_strict_failures() {
         let gold = parse_game("[Event \"E\"]\n\n1. e4 {[%tqu \"En\",\"Question\",\"\", \"\", \"e7e5\", \"Good\", 10]} e5 {[%tqu \"En\",\"Q2\",\"\",\"\",\"g1f3\",\"\",10] Normal comment} 2. Nf3 *\n".into()).unwrap();
         let ours = parse_game("[Event \"E\"]\n\n1. e4 e5 {Normal comment} 2. Nf3 *\n".into()).unwrap();
         let compared = compare_game(&gold, &ours).unwrap();
-        assert!(compared.equal);
-        assert_eq!(compared.training, 2);
+        assert!(!compared.equal);
+        assert_eq!(compared.training, 0);
+    }
+
+    #[test]
+    fn exact_training_questions_pass_but_changed_or_missing_questions_fail() {
+        let gold = parse_game(
+            r#"[Event "E"]
+
+1. e4 {[%tqu "En","Prompt","","","e7e5","Yes",10]} e5 *
+"#
+            .into(),
+        )
+        .unwrap();
+        assert!(compare_game(&gold, &gold).unwrap().equal);
+        for replacement in
+            [r#"{[%tqu "En","Prompt","","","e7e5","Yes",9]}"#, r#"{[%tqu "En","Different","","","e7e5","Yes",10]}"#, ""]
+        {
+            let pg = format!("[Event \"E\"]\n\n1. e4 {replacement} e5 *\n");
+            let ours = parse_game(pg).unwrap();
+            assert!(!compare_game(&gold, &ours).unwrap().equal);
+        }
     }
 
     #[test]

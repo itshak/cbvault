@@ -67,3 +67,14 @@ Measured paired on Apple M1 Max with warm OS page cache, custom `System` countin
 - **Metadata & Companion Coverage**:
   - `.cbj` reader (`cbh::cbj::Cbj`) exposes classic team IDs, 64-bit offsets, and 64-bit `GameId`.
   - Extended `Player` (`fide_id`), `Tournament` (`is_team`, `country`, `event_category`, `rounds`, `latitude`, `longitude`), `Source`, `Team` (Roman suffixes `II..XXX`, `has_year`), `GameTagEntry`, `GuidingText` (`v1`/`v3`/`v5`), `Database::metadata`, `Database::guiding_text`, `PgnOptions { gui_tags }`, and `cbvault meta` / `cbvault text` / `cbvault pgn --gui-tags` CLI subcommands.
+
+
+### Outstanding acceptance gates
+
+The earlier zero-unexplained native result allowed omission of training questions
+via a counted normalization exception. The current comparator requires exact
+training-comment tokens (including prompts, solutions, points and feedback).
+The reported 72 differences were measured before this stricter gate; a fresh
+private run is needed. The nine classic annotation differences and five reported
+corrupt classic source records likewise require case-by-case evidence. This
+branch is not a complete-fidelity release acceptance.
