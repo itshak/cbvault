@@ -1,7 +1,7 @@
 name: Single-pass metadata page benchmark
 on:
   push:
-    branches: [experiment/single-pass-metadata-pages]
+    branches: [experiment/single-pass-metadata-pages, experiment/single-pass-page-only]
   workflow_dispatch:
 permissions:
   contents: read
