@@ -132,6 +132,12 @@ pub struct Training {
     pub hints2: Vec<LocalizedText>,
     /// Candidate solutions / choices and their feedback.
     pub solutions: Vec<TrainingSolution>,
+    /// Complete payload for lossless inspection, including unknown extensions.
+    pub raw_payload: Vec<u8>,
+    /// Bytes following the decoded solutions, whose semantics are not established.
+    pub trailing: Vec<u8>,
+    /// Classic embedded size field, retained for diagnostics.
+    pub declared_size: Option<u16>,
 }
 
 struct Reader<'a> {
@@ -202,20 +208,20 @@ impl Training {
 
     fn parse_inner(data: &[u8], classic: bool) -> Option<Self> {
         let mut r = Reader { data, offset: 0, classic };
-        let kind_raw = if classic {
+        let (kind_raw, declared_size) = if classic {
             let ver = r.take(2)?;
             if ver != [1, 0] {
                 return None;
             }
             let k = i32::from(r.u8()?);
-            let _sublen = r.u16_le()?;
-            k
+            let sublen = r.u16_le()?;
+            (k, Some(sublen))
         } else {
             let marker = r.take(2)?;
             if marker != [1, 1] {
                 return None;
             }
-            r.i32_le()?
+            (r.i32_le()?, None)
         };
         let kind = TrainingKind::from_raw(kind_raw);
         let time_limit = r.i32_le()?;
@@ -248,7 +254,19 @@ impl Training {
                 TrainingKind::Other(_) => return None,
             }
         }
-        Some(Self { kind, time_limit, points, questions, extras, hints1, hints2, solutions })
+        Some(Self {
+            kind,
+            time_limit,
+            points,
+            questions,
+            extras,
+            hints1,
+            hints2,
+            solutions,
+            raw_payload: data.to_vec(),
+            trailing: data[r.offset..].to_vec(),
+            declared_size,
+        })
     }
 }
 
@@ -291,6 +309,11 @@ mod tests {
         assert_eq!(parsed.solutions[0].move_bytes.unwrap().chessbase_uci(), "f7f8N");
         assert_eq!(parsed.solutions[1].move_bytes.unwrap().chessbase_uci(), "e4f6");
         assert_eq!(parsed.solutions[1].points, 254);
+        assert_eq!(parsed.raw_payload, classic);
+        assert_eq!(parsed.declared_size, Some(len));
+        assert!(parsed.trailing.is_empty());
+        classic.extend([0x12, 0x34]);
+        assert_eq!(Training::parse_classic(&classic).unwrap().trailing, [0x12, 0x34]);
 
         assert_eq!((TrainingMove { from: 0x29, to: 0x28, promo: 2 }).chessbase_uci(), "f2f1Q");
         assert_eq!((TrainingMove { from: 0x29, to: 0x28, promo: 4 }).chessbase_uci(), "f2f1B");
@@ -319,6 +342,9 @@ mod tests {
         assert_eq!(parsed.kind, TrainingKind::MultipleChoice);
         assert_eq!(parsed.solutions[0].choices[0].text, "Roughly balanced");
         assert_eq!(parsed.solutions[0].feedback[0].text, "Correct");
-        assert!(Training::parse_v2(&v2[..v2.len() - 3]).is_none());
+        assert_eq!(parsed.raw_payload, v2);
+        for n in 0..v2.len() {
+            assert!(Training::parse_v2(&v2[..n]).is_none(), "truncation {n}");
+        }
     }
 }

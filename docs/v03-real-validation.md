@@ -78,3 +78,14 @@ The reported 72 differences were measured before this stricter gate; a fresh
 private run is needed. The nine classic annotation differences and five reported
 corrupt classic source records likewise require case-by-case evidence. This
 branch is not a complete-fidelity release acceptance.
+
+### Structured payload preservation
+
+Guiding text and training readers expose the complete original payload,
+the embedded declared size (when present), and bytes after the decoded
+section/solution list. These are lossless inspection fields, not proof that
+the semantics of every legacy font run, trailer, or extension are known.
+The embedded length conventions must be verified against the private source
+corpus before enforcing a new restriction on otherwise valid files.
+Native training markers are validated by the physical annotation iterator
+as well as by the typed decoder.

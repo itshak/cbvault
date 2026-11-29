@@ -37,6 +37,13 @@ pub struct GuidingText {
     pub titles: Vec<GuidingTitle>,
     /// Localized body documents.
     pub sections: Vec<GuidingSection>,
+    /// Complete original body, including legacy formatting runs and
+    /// currently uninterpreted fields. Not a claim of decoded semantics.
+    pub raw_body: Vec<u8>,
+    /// Bytes after the decoded section list (legacy font runs or trailers).
+    pub trailing: Vec<u8>,
+    /// Native embedded size field, retained without assuming its convention.
+    pub declared_size: Option<u32>,
 }
 
 fn u16_le(b: &[u8], o: usize) -> Option<u16> {
@@ -111,7 +118,14 @@ impl GuidingText {
             }
             _ => return None,
         }
-        Some(Self { version, titles, sections })
+        Some(Self {
+            version,
+            titles,
+            sections,
+            raw_body: stream.to_vec(),
+            trailing: stream[o..].to_vec(),
+            declared_size: None,
+        })
     }
 
     /// Parses a native `.2cbg` guiding-text frame payload (`Record::content()`).
@@ -120,7 +134,7 @@ impl GuidingText {
         if version != 5 {
             return None;
         }
-        let _sublen = u32_le(content, 2)?;
+        let sublen = u32_le(content, 2)?;
         let count = usize::try_from(u32_le(content, 6)?).ok()?;
         let mut o = 10usize;
         let mut sections = Vec::with_capacity(count.min(32));
@@ -142,7 +156,14 @@ impl GuidingText {
             });
             o += len;
         }
-        Some(Self { version, titles: Vec::new(), sections })
+        Some(Self {
+            version,
+            titles: Vec::new(),
+            sections,
+            raw_body: content.to_vec(),
+            trailing: content[o..].to_vec(),
+            declared_size: Some(sublen),
+        })
     }
 }
 
@@ -171,6 +192,9 @@ mod tests {
         assert_eq!(g1.sections.len(), 1);
         assert!(!g1.sections[0].is_html);
         assert_eq!(g1.sections[0].text, "London");
+        assert_eq!(g1.raw_body, v1);
+        assert_eq!(g1.trailing, [0; 8]);
+        assert_eq!(g1.declared_size, None);
 
         let mut v3 = Vec::new();
         v3.extend_from_slice(&3u16.to_le_bytes());
@@ -213,5 +237,14 @@ mod tests {
         assert_eq!(g5.sections[0].language, language::ENGLISH);
         assert_eq!(g5.sections[0].raw_language, 42);
         assert_eq!(g5.sections[1].language, language::GERMAN);
+        assert_eq!(g5.raw_body, v5);
+        assert_eq!(g5.declared_size, Some(sublen));
+        for n in 0..v5.len() {
+            assert!(GuidingText::parse_v2(&v5[..n]).is_none(), "truncation {n}");
+        }
+        v5.extend([0xde, 0xad]);
+        let extended = GuidingText::parse_v2(&v5).unwrap();
+        assert_eq!(extended.trailing, [0xde, 0xad]);
+        assert_eq!(extended.raw_body, v5);
     }
 }

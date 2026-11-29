@@ -98,3 +98,39 @@ fn referenced_out_of_range_annotation_frame_must_fail() {
     assert_eq!(stats.failures, 1);
     assert_eq!(sink.seen, 0);
 }
+
+#[test]
+fn training_questions_render_and_bad_markers_fail_closed() {
+    use cbvault::bridge::ReadMode;
+    let temp = TempDb::create("training-marker-parity");
+    let mut b = Builder::new();
+    let at = b.moves(1, &words(&mut Board::startpos(), "e2e4 e7e5"));
+    let mut t = vec![9, 0, 1, 1];
+    t.extend(1i32.to_le_bytes());
+    t.extend(300i32.to_le_bytes());
+    t.extend(10u16.to_le_bytes());
+    t.extend(1u16.to_le_bytes());
+    t.extend(0u16.to_le_bytes());
+    let prompt = b"Find the opening move";
+    t.extend((prompt.len() as i32).to_le_bytes());
+    t.extend(prompt);
+    t.extend([0; 6]);
+    t.push(1);
+    t.extend([33, 35, 0, 10]); // e2-e4, 10 points
+    t.extend(0u16.to_le_bytes());
+    let ann = b.annotations(&annotations(&[(0, vec![t.clone()])]));
+    b.annotated_game(at, ann);
+    t[2] = 0;
+    let ann = b.annotations(&annotations(&[(0, vec![t])]));
+    b.annotated_game(at, ann);
+    b.write_to(&temp);
+    for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+        let db = Database::open_with_mode(temp.base(), mode).unwrap();
+        let mut buf = GameBuf::new();
+        let pgn = db.game_pgn_with(1, &mut buf, true).unwrap();
+        assert!(pgn.contains(r#"[%tqu "En","Find the opening move","","","e2e4","",10]"#), "{pgn}");
+        assert!(db.game_with(2, &mut buf, true).is_err());
+        assert!(db.game_pgn_with(2, &mut buf, true).is_err());
+        assert!(db.game_with(1, &mut buf, true).is_ok());
+    }
+}

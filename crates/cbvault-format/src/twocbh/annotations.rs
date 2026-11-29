@@ -450,7 +450,9 @@ fn parse_annotation<'a>(content: &'a [u8], offset: &mut usize, t: u16) -> Result
         }
         0x09 => {
             let start = r.offset;
-            r.take(2)?; // marker [1, 1]
+            if r.take(2)? != [1, 1] {
+                return Err(r.bad("invalid 2CBA training question marker"));
+            }
             let question_kind = r.i32_val()?; // 1 = move question, 2 = multiple-choice text
             r.i32_val()?; // time_limit
             r.u16_val()?; // points
