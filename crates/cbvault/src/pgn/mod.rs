@@ -1110,7 +1110,7 @@ impl PgnWriter {
                 // Never turn an unreadable annotation record into a successful
                 // bare PGN: unknown valid types and corrupt positions are
                 // failures that the caller and strict gold gate must see.
-                self.prepare_v2(a).map_err(as_io)?;
+                self.prepare_v2(a, stats.total_plies).map_err(as_io)?;
                 let mut notes = Commentary {
                     anns: comments::AnnotationsRef::TwoCbh(a),
                     index: &self.index,
@@ -1132,7 +1132,7 @@ impl PgnWriter {
     }
 
     /// Fills the writer's index and `[%evp …]` from a 2CBH game's annotations.
-    fn prepare_v2(&mut self, a: &cbvault_format::twocbh::Annotations<'_>) -> Result<()> {
+    fn prepare_v2(&mut self, a: &cbvault_format::twocbh::Annotations<'_>, moves: u32) -> Result<()> {
         self.index.clear();
         self.evp.clear();
         let mut ascending = true;
@@ -1144,6 +1144,13 @@ impl PgnWriter {
             // past the final move were counted there but never rejected.
             if item.position < GAME_POSITION {
                 return Err(Error::corrupt("<.2cba>", item.offset as u64, "negative position below -1"));
+            }
+            if moves == 0 && item.position >= 0 {
+                return Err(Error::corrupt(
+                    "<.2cba>",
+                    u64::from(item.offset),
+                    "move annotation in a game without moves",
+                ));
             }
             ascending &= item.position >= prev;
             prev = item.position;
