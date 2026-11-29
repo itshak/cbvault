@@ -38,6 +38,10 @@ cbvault-fixtures.workspace = true
 name = "strict_gold_2cbh"
 test = true
 
+[[example]]
+name = "gold_pgn"
+test = true
+
 [[bench]]
 name = "phase3"
 harness = false

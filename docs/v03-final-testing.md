@@ -86,3 +86,41 @@ change the validated implementation. Final cross-platform CI is required
 on this review tree. The public PGN digest comparisons preceded the
 local training-renderer fixes and are not evidence of parity for those
 newly changed comments.
+
+## Classic fidelity closure (`release/v0.3-final-validation`)
+
+1. **Classic `gold_pgn --cbh` semantic verification (`419,385` games, `53,179` annotated)**:
+   - Extended `crates/cbvault/examples/gold_pgn.rs` with
+     `verify_semantic_tree_equivalence` using `gigachess::Board` and
+     `gigachess::san::san_to_move`, plus synthetic positive and adversarial
+     rejection unit tests (`cargo test --locked --release -p cbvault --example gold_pgn`).
+   - Verified `407,396` exact matches, `11,980` board-verified SAN
+     over-disambiguation equivalences (identical start position, variation
+     nesting, `Result`, resolved legal `Move`, null moves, NAGs, and comments),
+     and `9` audited + board-verified annotation equivalences (`0`
+     `semantic_failed`, `0` decode errors, `0` annotation read errors):
+     - `3` raw CP1252 figurine leaks in ChessBase's export (`§¬¤¦` vs `cbvault`'s
+       valid ChessBase PUA figurines; games `32733`, `32762`, `32774`);
+     - `2` standalone diagram bytes `0x04` (ChessBase's export leaked literal
+       `\u{0004}` where `cbvault` emits `[#]`; games `103922`, `131472`);
+     - `1` unlabeled `lang=0` (`ANY`) CP1251 Russian comment decoded by `cbvault`
+       as CP1252 (`77890`);
+     - `3` identical multilingual comments emitted in different language order
+       (`218450`, `254237`, `301759`, `26` segment comparisons).
+2. **Classic `verify` 5 source-damaged records (`11,151,120` records)**:
+   - Byte-level `.cbh`/`.cbg` inspection established that all 5 failing records
+     are source-file defects in the local `.cbg` archive, not decoder bugs:
+     - `489834`: `.cbg` `0x04c5d034` (`head4=0a000005`, `mode=10`, no `0x40`
+       start-position flag, `5` bytes total / `1`-byte body `0x91`);
+     - `3079389`: `.cbg` `0x13bcb053` (`head4=00000095`, `149` bytes); its own
+       record prefix (`00000095 ffbc0d3841caa451...`) is spliced into its tail
+       near byte 105, causing `move 108: no Queen number 2`;
+     - `3079410`: `.cbg` `0x13bcbcf3` (`head4=0100009e`, unsupported `mode=1`,
+       `158` bytes);
+     - `7168922`: `.cbg` `0x2e3e3164` (`head4=00000042`, `66` bytes); move stream
+       ends at byte 62 without tree termination (`move 63: tree not terminated`);
+     - `8076798`: `.cbg` `0x351b90c9` (`head4=01000004`, unsupported `mode=1`,
+       `4` bytes total / `0`-byte body).
+   - `scripts/final-acceptance.sh` continues to run `cbvault verify` unmodified
+     and checks that any nonzero classic `verify` exit contains strictly these
+     5 known source-damaged record IDs.

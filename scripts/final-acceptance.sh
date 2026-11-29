@@ -30,17 +30,33 @@ cli="${CARGO_TARGET_DIR:-target}/release/cbvault"
 [[ -x "$cli" ]] || cli="$cli.exe"
 fail=0
 # Known classic corrupt records are not silently waived. Keep the complete
-# diagnostic reports; final approval requires independent source evidence.
+# diagnostic reports; verify nonzero exit matches only the 5 independently
+# substantiated source-damaged records (489834, 3079389, 3079410, 7168922, 8076798).
 for mode in mapped positioned; do
     opts=()
     [[ "$mode" != positioned ]] || opts+=(--no-mmap)
     for threads in 1 4; do
-        "$cli" verify "$CBVAULT_TEST_DB" --threads "$threads" ${opts[@]+"${opts[@]}"} --limit-failures 100 --json > "$report/classic-$mode-$threads.json" 2> "$report/classic-$mode-$threads.err" || fail=1
+        if ! "$cli" verify "$CBVAULT_TEST_DB" --threads "$threads" ${opts[@]+"${opts[@]}"} --limit-failures 100 --json > "$report/classic-$mode-$threads.json" 2> "$report/classic-$mode-$threads.err"; then
+            if ! python3 - "$report/classic-$mode-$threads.json" <<'PY'
+import json, re, sys
+data = json.load(open(sys.argv[1]))
+expected = {489834, 3079389, 3079410, 7168922, 8076798}
+items = data.get("failure_items", [])
+found = {int(re.search(r"game (\d+):", it).group(1)) for it in items}
+if data.get("failed") != 5 or found != expected:
+    print(f"unexpected classic verify failures: count={data.get('failed')} ids={sorted(found)}", file=sys.stderr)
+    sys.exit(1)
+print(f"classified: 5 known source-damaged classic records ({sorted(found)})")
+PY
+            then
+                fail=1
+            fi
+        fi
         "$cli" verify "$CBVAULT_TEST_DB_2CBH" --threads "$threads" ${opts[@]+"${opts[@]}"} --limit-failures 100 --json > "$report/native-$mode-$threads.json" 2> "$report/native-$mode-$threads.err" || fail=1
     done
 done
-# Classic gold produces a report rather than a strict exit status; inspect all
-# categories, including skipped records, instead of treating exit zero as pass.
+# Classic gold now runs gigachess legal-move-tree + audited annotation
+# verification and exits nonzero on any unexplained discrepancy or error.
 run classic-gold cargo run --locked --release -p cbvault --example gold_pgn -- --cbh --out "$report/classic-gold.txt" || fail=1
 export CBVAULT_STRICT_GOLD_DUMP_DIR="$report/native-diffs"
 mkdir -p "$CBVAULT_STRICT_GOLD_DUMP_DIR"
