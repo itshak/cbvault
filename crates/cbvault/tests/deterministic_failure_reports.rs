@@ -50,7 +50,7 @@ fn earliest_errors_and_successful_pgn_are_independent_of_workers_and_limit() {
         assert_eq!(verify_errors.len(), 21);
         assert!(reference.peak_writer > 0);
         for threads in [0, 1, 2, 4, 8] {
-            for batch in [1, 8, 8192, 8193] {
+            for batch in [0, 1, 8, 8192, 8193] {
                 for limit in [0, 1, 4, 100] {
                     let mut actual = Vec::new();
                     let (stats, got) = export_span_report(&path, &mut actual, threads, batch, limit, 1, 0).unwrap();

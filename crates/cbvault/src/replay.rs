@@ -104,10 +104,28 @@ impl MoveSink for MoveCounter {
     fn resume(&mut self) {}
 }
 
+// Keep the sequential/default large-corpus path unchanged. On smaller
+// databases provide enough tasks for work stealing without forcing a large
+// number of tiny reads. Explicit caller batch sizes always take precedence.
+fn verification_batch(total: u32, threads: usize, requested: u32) -> u32 {
+    if requested != 0 {
+        return requested;
+    }
+    if threads <= 1 {
+        return 8192;
+    }
+    let target = (threads as u64).saturating_mul(8);
+    let per_task = u64::from(total).div_ceil(target).clamp(512, 8192) as u32;
+    per_task.next_power_of_two()
+}
+
 /// Replays a database in parallel using Rayon work-stealing across `threads` workers.
 ///
 /// If `threads` is 0 or 1, runs on a single thread. Otherwise runs across the Rayon
 /// thread pool configured with `threads`.
+/// A zero batch size chooses bounded adaptive task granularity; nonzero
+/// values retain the exact caller-selected batch size. On damaged classic
+/// databases, batch-open diagnostics reflect the selected chunk boundaries.
 pub fn verify_parallel(
     base: &Path,
     threads: usize,
@@ -141,7 +159,7 @@ pub fn verify_parallel(
     let wide = Wide::open_auto(base);
     let total = headers.records();
 
-    let batch_size = if batch_size == 0 { 8192 } else { batch_size };
+    let batch_size = verification_batch(total, threads, batch_size);
     let mut chunks = Vec::new();
     let mut id = 1u32;
     while id <= total {
@@ -279,7 +297,7 @@ fn verify_parallel_v2(
     let cbg = cbvault_format::twocbh::Segment::open(cbg_path)?;
     let total = headers.games();
 
-    let batch_size = if batch_size == 0 { 8192 } else { batch_size };
+    let batch_size = verification_batch(total, threads, batch_size);
     let mut chunks = Vec::new();
     let mut id = 1u32;
     while id <= total {
@@ -432,4 +450,23 @@ fn verify_parallel_v2(
 
     let failures = failures.finish();
     Ok((total_stats, failures))
+}
+
+#[cfg(test)]
+mod batch_policy_tests {
+    use super::verification_batch;
+
+    #[test]
+    fn adaptive_batches_keep_small_workloads_parallel_and_large_ones_bounded() {
+        assert_eq!(verification_batch(10_000, 4, 0), 512);
+        assert_eq!(verification_batch(100_000, 4, 0), 4096);
+        assert_eq!(verification_batch(1_000_000, 4, 0), 8192);
+        assert_eq!(verification_batch(10_000, 1, 0), 8192);
+        assert_eq!(verification_batch(10_000, 0, 0), 8192);
+        assert_eq!(verification_batch(0, 4, 0), 512);
+        assert_eq!(verification_batch(u32::MAX, usize::MAX, 0), 512);
+        for requested in [1, 512, 8192, 32768, u32::MAX] {
+            assert_eq!(verification_batch(10_000, 4, requested), requested);
+        }
+    }
 }
