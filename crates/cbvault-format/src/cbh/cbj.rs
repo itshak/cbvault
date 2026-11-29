@@ -108,6 +108,22 @@ impl Cbj {
         self.file.path()
     }
 
+    /// Read an entry and verify offsets against the corresponding classic
+    /// header. Older short records need not contain either wide field.
+    pub fn checked_entry(&self, id: u32, short: (u32, u32)) -> Result<Option<CbjEntry>> {
+        let Some(entry) = self.entry(id)? else { return Ok(None) };
+        if (self.record >= 0x26 && entry.moves_offset as u32 != short.0)
+            || (self.record >= 0x14 && entry.annotations_offset as u32 != short.1)
+        {
+            return Err(Error::corrupt(
+                self.path(),
+                HEADER + self.record * u64::from(id - 1),
+                format!("game {id}: the offsets of .cbj and .cbh disagree"),
+            ));
+        }
+        Ok(Some(entry))
+    }
+
     /// Reads extended metadata for 1-based record `id`, returning `None` for
     /// `id == 0` or `id > self.records()`.
     pub fn entry(&self, id: u32) -> Result<Option<CbjEntry>> {
@@ -131,7 +147,11 @@ impl Cbj {
         let wt = i32_be(0x00);
         let bt = i32_be(0x04);
         let annotations_offset = if want >= 0x14 { i64_be(0x0c).max(0) as u64 } else { 0 };
-        let moves_offset = if want >= 0x26 { i64_be(0x1e).max(0) as u64 } else { 0 };
+        let moves_offset = if want >= 0x26 {
+            u64::try_from(i64_be(0x1e)).map_err(|_| Error::corrupt(self.path(), at + 0x1e, "negative move offset"))?
+        } else {
+            0
+        };
         let game_id = if want >= 0x58 { u64_be(0x50) } else { 0 };
 
         Ok(Some(CbjEntry {

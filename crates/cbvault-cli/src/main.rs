@@ -678,6 +678,7 @@ fn run_meta(args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::err
     };
 
     if json {
+        let author = meta.author.as_ref().map(player_name);
         let white = meta.white.as_ref().map(player_name);
         let black = meta.black.as_ref().map(player_name);
         let white_fide = meta.white.as_ref().and_then(|p| (p.fide_id > 0).then_some(p.fide_id));
@@ -697,7 +698,7 @@ fn run_meta(args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::err
             .collect::<Vec<_>>()
             .join(",");
         println!(
-            "{{\"id\":{},\"kind\":{},\"deleted\":{},\"date\":{},\"result\":{},\"eco\":{},\"round\":{},\"subround\":{},\"white\":{},\"black\":{},\"white_elo\":{},\"black_elo\":{},\"white_fide_id\":{},\"black_fide_id\":{},\"white_team\":{},\"black_team\":{},\"event\":{},\"site\":{},\"event_type\":{},\"event_country\":{},\"source_title\":{},\"source\":{},\"annotator\":{},\"game_id\":{},\"beauty\":{},\"created_timestamp\":{},\"top_game\":{},\"moves_offset\":{},\"annotations_offset\":{},\"game_tags\":[{tags_json}]}}",
+            "{{\"id\":{},\"kind\":{},\"deleted\":{},\"date\":{},\"result\":{},\"eco\":{},\"round\":{},\"subround\":{},\"white\":{},\"black\":{},\"white_elo\":{},\"black_elo\":{},\"white_fide_id\":{},\"black_fide_id\":{},\"white_team\":{},\"black_team\":{},\"event\":{},\"site\":{},\"event_type\":{},\"event_country\":{},\"source_title\":{},\"source\":{},\"annotator\":{},\"author\":{},\"game_id\":{},\"beauty\":{},\"created_timestamp\":{},\"top_game\":{},\"moves_offset\":{},\"annotations_offset\":{},\"game_tags\":[{tags_json}]}}",
             meta.id,
             json_str(&format!("{:?}", meta.kind)),
             meta.is_deleted,
@@ -721,6 +722,7 @@ fn run_meta(args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::err
             opt_json_str(src_title),
             opt_json_str(src_pub),
             opt_json_str(meta.annotator.as_deref()),
+            opt_json_str(author.as_deref()),
             meta.game_id.map_or_else(|| "null".into(), |v| v.to_string()),
             meta.beauty.map_or_else(|| "null".into(), |v| v.to_string()),
             meta.created_timestamp.map_or_else(|| "null".into(), |v| v.to_string()),
@@ -756,6 +758,9 @@ fn run_meta(args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::err
         }
         if let Some(a) = &meta.annotator {
             println!("annotator      {a}");
+        }
+        if let Some(a) = &meta.author {
+            println!("author         {}", player_name(a));
         }
         if let Some(gid) = meta.game_id {
             println!("game_id        {gid}");

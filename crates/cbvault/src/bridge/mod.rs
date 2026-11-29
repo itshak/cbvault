@@ -415,7 +415,7 @@ struct ClassicBackend {
     entities: Entities,
     wide: Option<Wide>,
     flags: Option<Flags>,
-    cbj: std::sync::OnceLock<Option<cbvault_format::cbh::cbj::Cbj>>,
+    cbj: std::sync::OnceLock<cbvault_format::cbh::cbj::Cbj>,
     moves: std::sync::OnceLock<DbFile>,
     annotations: std::sync::OnceLock<Annotations>,
 }
@@ -629,15 +629,21 @@ impl Database {
     }
 
     /// Full `.cbj` companion reader when classic `.cbj` is present.
-    pub fn cbj(&self) -> Option<&cbvault_format::cbh::cbj::Cbj> {
+    /// A present but malformed companion is an error, not an absent file.
+    pub fn cbj(&self) -> Result<Option<&cbvault_format::cbh::cbj::Cbj>> {
         match &self.backend {
             Backend::Classic(c) => {
-                self.members.wide.as_ref()?;
-                c.cbj
-                    .get_or_init(|| cbvault_format::cbh::cbj::Cbj::open_with_mode(&self.base, self.read_mode).ok())
-                    .as_ref()
+                if self.members.wide.is_none() {
+                    return Ok(None);
+                }
+                if let Some(cbj) = c.cbj.get() {
+                    return Ok(Some(cbj));
+                }
+                let cbj = cbvault_format::cbh::cbj::Cbj::open_with_mode(&self.base, self.read_mode)?;
+                let _ = c.cbj.set(cbj);
+                Ok(c.cbj.get())
             }
-            Backend::TwoCbh(_) => None,
+            Backend::TwoCbh(_) => Ok(None),
         }
     }
 
@@ -745,6 +751,8 @@ pub struct GameMetadata {
     pub source: Option<cbvault_format::game::Source>,
     /// Resolved annotator name.
     pub annotator: Option<String>,
+    /// Author of a native analysis or guiding text record.
+    pub author: Option<cbvault_format::game::Player>,
     /// Resolved white team record.
     pub white_team: Option<cbvault_format::game::Team>,
     /// Resolved black team record.
@@ -788,6 +796,7 @@ impl Default for GameMetadata {
             tournament: None,
             source: None,
             annotator: None,
+            author: None,
             white_team: None,
             black_team: None,
             game_tags: Vec::new(),
@@ -1296,8 +1305,16 @@ impl Database {
                 } else {
                     None
                 };
-                let cbj_entry =
-                    if options.gui_tags { self.cbj().and_then(|c| c.entry(id).ok().flatten()) } else { None };
+                let cbj_entry = if options.gui_tags {
+                    match self.cbj()? {
+                        Some(c) => {
+                            c.checked_entry(id, (header.moves_offset() as u32, header.annotations_offset() as u32))?
+                        }
+                        None => None,
+                    }
+                } else {
+                    None
+                };
                 let entities = self.require_classic_entities()?.wire();
                 let writer = buf.pgn_writer.get_or_insert_with(|| Box::new(crate::pgn::PgnWriter::new()));
                 let mut out = Vec::new();
@@ -1415,7 +1432,7 @@ impl Database {
             round: header.round(),
             white_elo: header.elo().0,
             black_elo: header.elo().1,
-            moves_offset: self.move_offset(&header).unwrap_or(header.moves_offset()),
+            moves_offset: self.move_offset(&header)?,
             annotations_offset: header.annotations_offset(),
             ..Default::default()
         };
@@ -1438,10 +1455,11 @@ impl Database {
                     meta.annotator = entities.annotator(header.annotator() as u32)?;
                 }
                 if let Some(flags) = self.flags() {
-                    meta.top_game = flags.value(id).ok();
+                    meta.top_game = Some(flags.value(id)?);
                 }
-                if let Some(cbj) = self.cbj()
-                    && let Ok(Some(entry)) = cbj.entry(id)
+                if let Some(cbj) = self.cbj()?
+                    && let Some(entry) =
+                        cbj.checked_entry(id, (header.moves_offset() as u32, header.annotations_offset() as u32))?
                 {
                     if let Some(wt) = entry.white_team {
                         meta.white_team = entities.team_info(wt)?;
@@ -1479,6 +1497,17 @@ impl Database {
                         meta.black_team = t.entities.team_info(h.black_team())?;
                     }
                 }
+                if kind == RecordKind::Text && h.text_tournament() >= 0 {
+                    meta.tournament = t.entities.tournament(h.text_tournament())?;
+                }
+                let author_id = match kind {
+                    RecordKind::Text => h.text_author(),
+                    RecordKind::Analysis => h.analysis_author(),
+                    _ => -1,
+                };
+                if author_id >= 0 {
+                    meta.author = t.entities.player(author_id)?;
+                }
                 let src_id = match kind {
                     RecordKind::Text => h.text_source(),
                     RecordKind::Analysis => h.analysis_source(),
@@ -1493,11 +1522,7 @@ impl Database {
                     meta.annotator =
                         Some(if first.is_empty() { last.into_owned() } else { format!("{last}, {first}") });
                 }
-                let tag_id = match kind {
-                    RecordKind::Text => h.text_title(),
-                    RecordKind::Analysis => h.analysis_title(),
-                    _ => -1,
-                };
+                let tag_id = h.game_tag();
                 if tag_id >= 0 {
                     meta.game_tags = t.entities.game_tags(tag_id)?;
                 }

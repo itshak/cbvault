@@ -184,7 +184,15 @@ pub fn export_span_report_with_options(
     let annotations = Annotations::open(base)?;
     // See `Database::open`: skip the `.cbj` below 4 GiB; `CBVAULT_WIDE=on` forces it.
     let wide = Wide::open_auto(base);
-    let cbj = if options.gui_tags { cbvault_format::cbh::cbj::Cbj::open(base).ok() } else { None };
+    let cbj = if options.gui_tags {
+        match cbvault_format::cbh::cbj::Cbj::open(base) {
+            Ok(c) => Some(c),
+            Err(cbvault_format::error::Error::MissingFile { .. }) => None,
+            Err(e) => return Err(e),
+        }
+    } else {
+        None
+    };
     let cbg_path = base.with_extension("cbg");
     let cbg = DbFile::open(cbg_path)?;
     let total = headers.records();
@@ -353,7 +361,17 @@ fn render_chunk(
         // stream (seven such games on the reference set, all also rejected by
         // the ancestor). An unreadable annotation block alone keeps the game —
         // the failure above already named it — since the moves are intact.
-        let cbj_entry = if options.gui_tags { cbj.and_then(|c| c.entry(id).ok().flatten()) } else { None };
+        let cbj_entry = match cbj {
+            Some(c) => match c.checked_entry(id, (header.moves_offset(), header.annotations_offset())) {
+                Ok(entry) => entry,
+                Err(e) => {
+                    failures.record(id, 2, || format!("game {id}: {e}"));
+                    stats.failures += 1;
+                    continue;
+                }
+            },
+            None => None,
+        };
         match writer.write_game_with_options(
             bytes,
             &header,
