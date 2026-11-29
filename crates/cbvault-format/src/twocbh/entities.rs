@@ -153,22 +153,7 @@ impl Entities {
     /// Reads the entity payload, borrowing the validated mapped bytes when
     /// possible and owning the positioned-read fallback otherwise.
     fn raw_cow_within(&self, typ: usize, id: i64, limit: usize) -> Result<Option<Cow<'_, [u8]>>> {
-        let Some(&(size, count, _)) = self.types.get(typ) else { return Ok(None) };
-        if id < 0 || id >= count {
-            return Ok(None);
-        }
-        let Some(o) = u64::try_from(id)
-            .ok()
-            .and_then(|id| id.checked_mul(self.block_size as u64))
-            .and_then(|o| o.checked_add(self.header_size as u64))
-            .and_then(|o| o.checked_add(self.container_offset[typ] as u64))
-        else {
-            return Ok(None);
-        };
-        let want = (size as u64).min(self.len.saturating_sub(o)).min(limit.saturating_add(4) as u64) as usize;
-        if want < 4 {
-            return Ok(None);
-        }
+        let Some((o, want)) = self.payload_location(typ, id, limit) else { return Ok(None) };
         if let Some(buf) = self.file.slice_at(o, want) {
             return Ok(payload_slice(buf, limit).map(Cow::Borrowed));
         }
@@ -179,14 +164,59 @@ impl Entities {
         Ok(Some(Cow::Owned(buf)))
     }
 
+    fn payload_location(&self, typ: usize, id: i64, limit: usize) -> Option<(u64, usize)> {
+        let &(size, count, _) = self.types.get(typ)?;
+        if id < 0 || id >= count {
+            return None;
+        }
+        let o = u64::try_from(id)
+            .ok()
+            .and_then(|id| id.checked_mul(self.block_size as u64))
+            .and_then(|o| o.checked_add(self.header_size as u64))
+            .and_then(|o| o.checked_add(self.container_offset[typ] as u64))?;
+        let want = (size as u64).min(self.len.saturating_sub(o)).min(limit.saturating_add(4) as u64) as usize;
+        if want < 4 {
+            return None;
+        }
+        Some((o, want))
+    }
+
+    fn raw_into<'a>(&'a self, typ: usize, id: i64, scratch: &'a mut Vec<u8>) -> Result<Option<&'a [u8]>> {
+        let Some((offset, len)) = self.payload_location(typ, id, usize::MAX) else { return Ok(None) };
+        if let Some(bytes) = self.file.slice_at(offset, len) {
+            return Ok(payload_slice(bytes, usize::MAX));
+        }
+        if len > scratch.len() {
+            scratch
+                .try_reserve(len - scratch.len())
+                .map_err(|_| Error::corrupt(self.file.path(), offset, "entity scratch allocation failed"))?;
+        }
+        scratch.resize(len, 0);
+        self.file.read_into(offset, scratch)?;
+        Ok(payload_slice(scratch, usize::MAX))
+    }
+
+    /// Player display fields borrowing the mapping or caller's reusable
+    /// positioned storage. Invalid UTF-8 retains lossy decoding semantics.
+    pub fn player_name_into<'a>(&'a self, id: i64, scratch: &'a mut Vec<u8>) -> Result<Option<EntityName<'a>>> {
+        Ok(self.raw_into(PLAYER, id, scratch)?.and_then(player_fields))
+    }
+
+    /// Tournament title and place using reusable positioned storage.
+    pub fn tournament_name_into<'a>(&'a self, id: i64, scratch: &'a mut Vec<u8>) -> Result<Option<EntityName<'a>>> {
+        Ok(self.raw_into(TOURNAMENT, id, scratch)?.and_then(tournament_fields))
+    }
+
+    /// Source title using reusable positioned storage.
+    pub fn source_name_into<'a>(&'a self, id: i64, scratch: &'a mut Vec<u8>) -> Result<Option<Cow<'a, str>>> {
+        Ok(self.raw_into(SOURCE, id, scratch)?.and_then(|raw| Cursor(raw, 0).text()))
+    }
+
     /// Player display fields, borrowed from the mapping for valid UTF-8.
     /// Unmapped data and invalid UTF-8 retain the old owned/lossy semantics.
     pub fn player_name(&self, id: i64) -> Result<Option<EntityName<'_>>> {
         Ok(match self.raw_cow_within(PLAYER, id, usize::MAX)? {
-            Some(Cow::Borrowed(raw)) => {
-                let mut c = Cursor(raw, 0);
-                c.text().zip(c.text())
-            }
+            Some(Cow::Borrowed(raw)) => player_fields(raw),
             Some(Cow::Owned(raw)) => player_of(&raw).map(|p| (Cow::Owned(p.last), Cow::Owned(p.first))),
             None => None,
         })
@@ -195,11 +225,7 @@ impl Entities {
     /// Tournament title and place, borrowed where the record permits.
     pub fn tournament_name(&self, id: i64) -> Result<Option<EntityName<'_>>> {
         Ok(match self.raw_cow_within(TOURNAMENT, id, usize::MAX)? {
-            Some(Cow::Borrowed(raw)) => {
-                let mut c = Cursor(raw, 0);
-                let fields = c.text().zip(c.text()).map(|(place, title)| (title, place));
-                if c.i32().is_some() { fields } else { None }
-            }
+            Some(Cow::Borrowed(raw)) => tournament_fields(raw),
             Some(Cow::Owned(raw)) => tournament_of(&raw).map(|t| (Cow::Owned(t.title), Cow::Owned(t.place))),
             None => None,
         })
@@ -447,6 +473,17 @@ fn payload_slice(block: &[u8], limit: usize) -> Option<&[u8]> {
     Some(payload)
 }
 
+fn player_fields(raw: &[u8]) -> Option<EntityName<'_>> {
+    let mut c = Cursor(raw, 0);
+    c.text().zip(c.text())
+}
+fn tournament_fields(raw: &[u8]) -> Option<EntityName<'_>> {
+    let mut c = Cursor(raw, 0);
+    let fields = c.text().zip(c.text()).map(|(place, title)| (title, place));
+    c.i32()?;
+    fields
+}
+
 fn player_of(r: &[u8]) -> Option<Player> {
     let mut c = Cursor(r, 0);
     Some(Player { last: c.string()?, first: c.string()? })
@@ -536,6 +573,22 @@ mod tests {
             assert!(e.tournament_name(1).unwrap().is_none());
             let old = e.player(0).unwrap().unwrap();
             assert_eq!((old.last.as_str(), old.first.as_str()), ("Юрьев", "Éric"));
+        }
+        // Compare the reusable scratch APIs against the original owned
+        // APIs, repeatedly crossing malformed slots and valid Unicode.
+        for e in [&mapped, &unmapped] {
+            let mut scratch = Vec::new();
+            for _ in 0..4 {
+                for id in [0, 1, 2, -1, i64::MAX, 0] {
+                    assert_eq!(e.player_name_into(id, &mut scratch).unwrap(), e.player_name(id).unwrap());
+                    assert_eq!(e.tournament_name_into(id, &mut scratch).unwrap(), e.tournament_name(id).unwrap());
+                    assert_eq!(e.source_name_into(id, &mut scratch).unwrap(), e.source_name(id).unwrap());
+                }
+            }
+            if !e.is_mapped() {
+                let (a, b) = e.player_name_into(0, &mut scratch).unwrap().unwrap();
+                assert!(matches!(a, Cow::Borrowed(_)) && matches!(b, Cow::Borrowed(_)));
+            }
         }
         assert!(matches!(unmapped.player_name(0).unwrap().unwrap().0, Cow::Owned(_)));
         if mapped.file.as_slice().is_some() {
@@ -633,6 +686,12 @@ mod tests {
             assert_eq!(e.source_name(1).unwrap(), None);
             assert_eq!(e.team_name(1).unwrap(), None);
             assert_eq!(e.title(1).unwrap(), None);
+
+            let mut scratch = Vec::new();
+            for id in [0, 1, 2, 0, -1, i64::MAX] {
+                assert_eq!(e.source_name_into(id, &mut scratch).unwrap(), e.source_name(id).unwrap());
+                assert_eq!(e.player_name_into(id, &mut scratch).unwrap(), e.player_name(id).unwrap());
+            }
 
             let mut teams = Vec::new();
             e.visit_names(TEAM, |id, name, extra| {
