@@ -1,17 +1,14 @@
 //! Running a [`GameDataQuery`]: the parallel header scan, then the ending
 //! stage on the survivors.
 
+use super::header::Compiled;
+use super::{GameDataQuery, QueryError, QueryResult, ending};
+use crate::bridge::{
+    Database, SearchContext,
+    search::{ranges_of, visit_query_ids},
+};
+use cbvault_chess::start::StartCache;
 use cbvault_format::error::Error;
-use rayon::prelude::*;
-
-use super::header::{Compiled, Record};
-use super::{GameDataQuery, QueryResult, ending};
-use crate::bridge::{Database, GameBuf, Generation};
-
-/// Records per chunk of the header scan: the bridge's own scan batch.
-const CHUNK: u32 = 8_192;
-/// Games per chunk of the ending stage, which replays every game it is given.
-const ENDING_CHUNK: usize = 512;
 
 /// How to run a search.
 #[derive(Clone, Copy, Default)]
@@ -53,114 +50,219 @@ pub fn search_with(db: &Database, query: &GameDataQuery, options: SearchOptions<
     if cancelled() {
         return Ok(Found::default());
     }
-    let compiled = Compiled::new(db, query)?;
+    let context =
+        SearchContext::new(options.threads).map_err(|e| Error::corrupt(db.base(), 0, format!("thread pool: {e}")))?;
+    search_with_context(db, query, &context, options)
+}
+
+/// Run a query using an existing worker pool; context threads take precedence.
+pub fn search_with_context(
+    db: &Database,
+    query: &GameDataQuery,
+    context: &SearchContext,
+    options: SearchOptions<'_>,
+) -> QueryResult<Found> {
+    let cancelled = || options.cancelled.is_some_and(|f| f());
     if cancelled() {
         return Ok(Found::default());
     }
-    let total = db.records();
-    let last = if options.last == 0 { total } else { options.last.min(total) };
-    let mut chunks = Vec::new();
-    let mut at = options.first.max(1);
-    while at <= last {
-        let end = at.saturating_add(CHUNK - 1).min(last);
-        chunks.push((at, end));
-        if end == last {
-            break;
-        }
-        at = end + 1;
+    let plan = QueryPlan::new(db, query)?;
+    plan.execute(context, options)
+}
+
+/// Compiled, reusable criteria bound to an immutable database.
+pub struct QueryPlan<'db> {
+    db: &'db Database,
+    compiled: Compiled,
+}
+
+impl<'db> QueryPlan<'db> {
+    /// Resolve names once; subsequent runs reuse resolved criteria.
+    pub fn new(db: &'db Database, query: &GameDataQuery) -> QueryResult<Self> {
+        Ok(Self { db, compiled: Compiled::new(db, query)? })
     }
 
-    let scan_chunk = |&(first, last): &(u32, u32)| -> Result<Option<Vec<u32>>, Error> {
+    /// Run with ordered, verified matches and bounded speculative chunks.
+    pub fn execute(&self, context: &SearchContext, options: SearchOptions<'_>) -> QueryResult<Found> {
+        let mut out = Found { complete: true, ..Found::default() };
+        let complete = self.visit(context, options, |id| {
+            out.ids.push(id);
+        })?;
+        out.records = complete.records;
+        out.replayed = complete.replayed;
+        out.failed = complete.failed;
+        out.complete = complete.complete;
+        Ok(out)
+    }
+
+    /// Stream confirmed IDs in order without materializing all results.
+    /// Counters are returned in Found, whose IDs are empty for this method.
+    pub fn visit(
+        &self,
+        context: &SearchContext,
+        options: SearchOptions<'_>,
+        mut deliver: impl FnMut(u32),
+    ) -> QueryResult<Found> {
+        let cancelled = || options.cancelled.is_some_and(|f| f());
+        let ranges = ranges_of(self.db, options.first, options.last);
+        let mut total = Found { complete: true, ..Found::default() };
         if cancelled() {
-            return Ok(None);
+            total.complete = false;
+            return Ok(total);
         }
-        let mut out = Vec::new();
-        match db.generation() {
-            Generation::Classic => {
-                for header in db.record_batch(first, last)? {
-                    if keep(&compiled, &header)
-                        && compiled.extra.as_ref().is_none_or(|f| f.matches(header.id(), &header))
-                    {
-                        out.push(header.id());
-                    }
-                }
-            }
-            _ => {
-                for id in first..=last {
-                    let header = db.header_ref(id)?;
-                    if keep(&compiled, &header) && compiled.extra.as_ref().is_none_or(|f| f.matches(id, &header)) {
-                        out.push(id);
-                    }
-                }
-            }
-        }
-        Ok(Some(out))
-    };
-    let parts = run(db, options.threads, &chunks, scan_chunk)?;
-    let mut complete = parts.iter().all(Option::is_some);
-    let records = chunks
-        .iter()
-        .zip(&parts)
-        .filter(|(_, part)| part.is_some())
-        .map(|((first, last), _)| u64::from(last - first + 1))
-        .sum();
-    let mut ids: Vec<u32> = parts.into_iter().flatten().flatten().collect();
-
-    let (mut replayed, mut failed) = (0, 0);
-    if compiled.endings.is_set() && !complete {
-        ids.clear();
-    }
-    if compiled.endings.is_set() && complete {
-        let batches: Vec<&[u32]> = ids.chunks(ENDING_CHUNK).collect();
-        let replay_chunk = |batch: &&[u32]| -> Result<Option<(Vec<u32>, u64)>, Error> {
+        for wave in ranges.chunks(context.threads()) {
             if cancelled() {
-                return Ok(None);
+                total.complete = false;
+                break;
             }
-            let mut buf = GameBuf::new();
-            let (mut kept, mut bad) = (Vec::new(), 0u64);
-            for &id in batch.iter() {
-                // A game that cannot be read or replayed is not a match; it is
-                // counted, so a caller can tell "no mate" from "unreadable".
-                match db.game_with(id, &mut buf, false).ok().and_then(|game| ending::ending(&game)) {
-                    Some(end) if compiled.endings.accepts(end) => kept.push(id),
-                    Some(_) => {}
-                    None => bad += 1,
+            let parts = context.collect_ranges(self.db, wave, |&(first, last)| {
+                let mut out = Found::default();
+                let stats = self.chunk(first, last, &cancelled, |id| out.ids.push(id))?;
+                out.records = stats.records;
+                out.replayed = stats.replayed;
+                out.failed = stats.failed;
+                out.complete = stats.complete;
+                Ok(out)
+            })?;
+            for part in &parts {
+                total.records += part.records;
+                total.replayed += part.replayed;
+                total.failed += part.failed;
+            }
+            for part in parts {
+                for id in part.ids {
+                    if cancelled() {
+                        total.complete = false;
+                        return Ok(total);
+                    }
+                    deliver(id);
+                }
+                if !part.complete || cancelled() {
+                    total.complete = false;
+                    return Ok(total);
                 }
             }
-            Ok(Some((kept, bad)))
-        };
-        let parts = run(db, options.threads, &batches, replay_chunk)?;
-        complete = parts.iter().all(Option::is_some);
-        replayed = batches.iter().zip(&parts).filter(|(_, p)| p.is_some()).map(|(b, _)| b.len() as u64).sum();
-        let mut kept = Vec::new();
-        for (part, bad) in parts.into_iter().flatten() {
-            kept.extend(part);
-            failed += bad;
         }
-        ids = kept;
+        Ok(total)
     }
-    Ok(Found { ids, records, replayed, failed, complete })
+
+    fn chunk(
+        &self,
+        first: u32,
+        last: u32,
+        cancelled: &impl Fn() -> bool,
+        mut visit: impl FnMut(u32),
+    ) -> Result<Found, Error> {
+        let mut out = Found::default();
+        let mut scratch = Vec::new();
+        let mut cache = StartCache::new();
+        let endings = self.compiled.endings;
+        let (records, complete) = visit_query_ids(self.db, first, last, &self.compiled, cancelled, |id| {
+            if endings.is_set() {
+                if cancelled() {
+                    return false;
+                }
+                out.replayed += 1;
+                match ending::ending(self.db, id, &mut scratch, &mut cache) {
+                    Some(end) if endings.accepts(end) => visit(id),
+                    Some(_) => {}
+                    None => out.failed += 1,
+                }
+            } else {
+                visit(id);
+            }
+            true
+        })?;
+        out.records = records;
+        out.complete = complete;
+        Ok(out)
+    }
+
+    /// Count all matching records and retain only cumulative per-chunk counts.
+    /// Reuse this plan for bounded pages, with only selected chunks revisited.
+    pub fn prepare_pages(self, context: &SearchContext, options: SearchOptions<'_>) -> QueryResult<QueryPagePlan<'db>> {
+        let cancelled = || options.cancelled.is_some_and(|f| f());
+        let ranges = ranges_of(self.db, options.first, options.last);
+        let mut ends = Vec::with_capacity(ranges.len());
+        let mut stats = Found { complete: true, ..Found::default() };
+        let mut count = 0;
+        for wave in ranges.chunks(context.threads()) {
+            if cancelled() {
+                return Err(QueryError::Cancelled);
+            }
+            let parts = context.collect_ranges(self.db, wave, |&(first, last)| {
+                let mut n = 0u64;
+                let stats = self.chunk(first, last, &cancelled, |_| n += 1)?;
+                Ok((n, stats))
+            })?;
+            for (n, part) in parts {
+                if !part.complete || cancelled() {
+                    return Err(QueryError::Cancelled);
+                }
+                count += n;
+                ends.push(count);
+                stats.records += part.records;
+                stats.replayed += part.replayed;
+                stats.failed += part.failed;
+            }
+        }
+        if cancelled() {
+            return Err(QueryError::Cancelled);
+        }
+        Ok(QueryPagePlan { plan: self, ranges, ends, stats, count })
+    }
 }
 
-/// Whether a header record is searched and passes the compiled query.
-#[inline]
-fn keep<H: Record>(compiled: &Compiled, header: &H) -> bool {
-    !header.is_deleted() && compiled.wants(header.kind()) && compiled.matches(header)
+/// Bounded page plan: no all-match ID vector is retained. Source must remain
+/// immutable. Final-position pages replay only the chunks intersecting the page.
+pub struct QueryPagePlan<'db> {
+    plan: QueryPlan<'db>,
+    ranges: Vec<(u32, u32)>,
+    ends: Vec<u64>,
+    stats: Found,
+    count: u64,
 }
 
-/// `work` over `items`, in order, on `threads` threads.
-fn run<T: Sync, R: Send>(
-    db: &Database,
-    threads: usize,
-    items: &[T],
-    work: impl Fn(&T) -> Result<R, Error> + Sync + Send,
-) -> Result<Vec<R>, Error> {
-    if threads <= 1 || items.len() <= 1 {
-        return items.iter().map(work).collect();
+impl QueryPagePlan<'_> {
+    /// Exact number of matches.
+    pub fn count(&self) -> u64 {
+        self.count
     }
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(threads)
-        .build()
-        .map_err(|e| Error::corrupt(db.base(), 0, format!("thread pool creation failed: {e}")))?;
-    pool.install(|| items.par_iter().map(&work).collect())
+    /// Work counters from the preparation scan (IDs are empty).
+    pub fn stats(&self) -> &Found {
+        &self.stats
+    }
+    /// Read a bounded, zero-based page of confirmed IDs.
+    pub fn page(&self, offset: u64, limit: usize) -> QueryResult<Vec<u32>> {
+        let end = offset.saturating_add(limit as u64).min(self.count);
+        let expected = end.saturating_sub(offset);
+        let mut ids = Vec::with_capacity(expected as usize);
+        if expected == 0 {
+            return Ok(ids);
+        }
+        let first = self.ends.partition_point(|&n| n <= offset);
+        let mut prefix = if first == 0 { 0 } else { self.ends[first - 1] };
+        for (&(a, b), &chunk_end) in self.ranges[first..].iter().zip(&self.ends[first..]) {
+            if prefix >= end {
+                break;
+            }
+            if chunk_end > prefix {
+                let mut rank = prefix;
+                self.plan.chunk(a, b, &|| false, |id| {
+                    if rank >= offset && rank < end {
+                        ids.push(id);
+                    }
+                    rank += 1;
+                })?;
+                if rank != chunk_end {
+                    return Err(Error::corrupt(self.plan.db.base(), 0, "query source changed").into());
+                }
+            }
+            prefix = chunk_end;
+        }
+        if ids.len() as u64 != expected {
+            return Err(Error::corrupt(self.plan.db.base(), 0, "incomplete query page").into());
+        }
+        Ok(ids)
+    }
 }

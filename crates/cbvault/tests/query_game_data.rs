@@ -287,3 +287,42 @@ fn a_header_only_search_never_opens_the_moves_file() {
     std::fs::rename(&hidden, temp.path(".cbg")).expect("put .cbg back");
     assert_eq!(found.expect("a search with .cbg absent").ids, [1, 2, 5]);
 }
+
+#[test]
+fn invalid_query_criteria_are_not_silently_ignored() {
+    let temp = classic_db("query-invalid");
+    let db = Database::open(temp.base()).unwrap();
+    for query in [
+        GameDataQuery { text_records: true, ..white("Morphy") },
+        GameDataQuery { date: "2026-2020".parse().unwrap(), ..GameDataQuery::default() },
+        GameDataQuery { elo_difference: Some(EloDifference::AtMost(-1)), ..GameDataQuery::default() },
+        GameDataQuery { any_text: Some(AnyText { text: " ".into(), negate: true }), ..GameDataQuery::default() },
+    ] {
+        assert!(matches!(search(&db, &query, 1), Err(QueryError::Invalid(_))));
+    }
+    assert!("2026.02.29".parse::<cbvault::query::PartialDate>().is_err());
+    assert!("2024.02.29".parse::<cbvault::query::PartialDate>().is_ok());
+}
+
+#[test]
+fn cancelled_ending_query_never_returns_header_candidates() {
+    use cbvault::query::{SearchOptions, search_with};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let temp = classic_db("query-cancel");
+    let db = Database::open(temp.base()).unwrap();
+    let mut query = GameDataQuery::default();
+    query.endings.mate = true;
+    let expected = search(&db, &query, 1).unwrap().ids;
+    assert_eq!(expected, [5]);
+    for limit in 0..12 {
+        let calls = AtomicUsize::new(0);
+        let cancel = || calls.fetch_add(1, Ordering::Relaxed) >= limit;
+        let got =
+            search_with(&db, &query, SearchOptions { threads: 1, cancelled: Some(&cancel), ..Default::default() })
+                .unwrap();
+        assert!(got.ids.iter().all(|id| expected.contains(id)), "limit {limit}: {got:?}");
+        if got.complete {
+            assert_eq!(got.ids, expected);
+        }
+    }
+}

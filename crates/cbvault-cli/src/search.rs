@@ -6,7 +6,7 @@
 use std::io::Write;
 use std::time::Instant;
 
-use cbvault::bridge::{Database, GameBuf};
+use cbvault::bridge::{Database, Entity, GameBuf, ReadMode};
 use cbvault::query::{
     AnyText, EloDifference, EloMode, EloQuery, GameDataQuery, PlayerName, SearchOptions, TextMatch, TextsMatch,
     TimeControl, parse_range,
@@ -15,7 +15,7 @@ use cbvault::query::{
 use crate::json_str;
 
 pub(crate) const USAGE: &str = "usage:
-  cbvault search <db> [criteria] [--from ID] [--to ID] [--threads N] [--limit N] [--pgn OUT] [--json]
+  cbvault search <db> [criteria] [--from ID] [--to ID] [--threads N] [--limit N] [--pgn OUT] [--json] [--no-mmap]
 
 criteria (the \"Game data\" page of ChessBase's search dialog; all must hold):
   --white \"Last, First\"   --black \"Last, First\"   --ignore-colours   --wins-only
@@ -42,6 +42,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
     let mut limit = 50usize;
     let mut pgn: Option<String> = None;
     let mut json = false;
+    let mut read_mode = ReadMode::from_environment();
     let mut elo_mode = EloMode::One;
 
     while let Some(arg) = args.next() {
@@ -94,6 +95,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             "--limit" => limit = value("--limit")?.parse()?,
             "--pgn" => pgn = Some(value("--pgn")?),
             "--json" => json = true,
+            "--no-mmap" => read_mode = ReadMode::Positioned,
             other if other.starts_with('-') => return Err(format!("unknown option {other:?}\n\n{USAGE}").into()),
             other if db_path.is_none() => db_path = Some(other.to_owned()),
             _ => return Err(USAGE.into()),
@@ -106,13 +108,15 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
         return Err("--not needs --any-text".into());
     }
 
-    let db = Database::open(db_path.ok_or(USAGE)?)?;
+    let db = Database::open_with_mode(db_path.ok_or(USAGE)?, read_mode)?;
     let t0 = Instant::now();
     let found = cbvault::query::search_with(&db, &query, options)?;
     let seconds = t0.elapsed().as_secs_f64();
 
+    let mut export_ok = true;
     if let Some(path) = &pgn {
-        let mut out = std::io::BufWriter::new(std::fs::File::create(path)?);
+        // Never truncate an existing file, including a database member or symlink.
+        let mut out = std::io::BufWriter::new(std::fs::OpenOptions::new().write(true).create_new(true).open(path)?);
         let mut buf = GameBuf::new();
         for &id in &found.ids {
             match db.game_pgn_with(id, &mut buf, true) {
@@ -120,15 +124,17 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
                     out.write_all(text.as_bytes())?;
                     out.write_all(b"\n")?;
                 }
-                Err(e) => eprintln!("game {id}: {e}"),
+                Err(e) => {
+                    export_ok = false;
+                    eprintln!("game {id}: {e}");
+                }
             }
         }
         out.flush()?;
     }
 
     let shown = if limit == 0 { found.ids.len() } else { limit.min(found.ids.len()) };
-    let mut buf = GameBuf::new();
-    let rows: Vec<Row> = found.ids[..shown].iter().map(|&id| row(&db, id, &mut buf)).collect();
+    let rows: Vec<Row> = found.ids[..shown].iter().map(|&id| row(&db, id)).collect::<Result<_, _>>()?;
     if json {
         let items: Vec<String> = rows.iter().map(Row::json).collect();
         println!(
@@ -156,7 +162,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             eprintln!("(listed the first {shown}; --limit 0 lists all)");
         }
     }
-    Ok(found.complete)
+    Ok(found.complete && export_ok)
 }
 
 /// The boxes of `--result`, comma-separated.
@@ -193,41 +199,49 @@ struct Row {
     result: &'static str,
     date: String,
     event: String,
+    kind: &'static str,
 }
 
 impl Row {
     fn json(&self) -> String {
         format!(
-            "{{\"id\":{},\"white\":{},\"black\":{},\"result\":{},\"date\":{},\"event\":{}}}",
+            "{{\"id\":{},\"white\":{},\"black\":{},\"result\":{},\"date\":{},\"event\":{},\"kind\":{}}}",
             self.id,
             json_str(&self.white),
             json_str(&self.black),
             json_str(self.result),
             json_str(&self.date),
-            json_str(&self.event)
+            json_str(&self.event),
+            json_str(self.kind)
         )
     }
 }
 
-/// The listed fields of game `id`; a record that is not a game (a guiding
-/// text) or cannot be read is listed by its number alone.
-fn row(db: &Database, id: u32, buf: &mut GameBuf) -> Row {
-    match db.game_with(id, buf, false) {
-        Ok(game) => Row {
-            id,
-            white: game.white.to_owned(),
-            black: game.black.to_owned(),
-            result: game.header.result().pgn(),
-            date: game.header.played_date().pgn(),
-            event: game.event.to_owned(),
+/// Resolve only header and entity fields: listing does not open move files.
+fn row(db: &Database, id: u32) -> cbvault::bridge::Result<Row> {
+    let header = db.header_ref(id)?;
+    let source = db.entity_source();
+    let name = |entity, id| -> cbvault::bridge::Result<String> {
+        if id < 0 {
+            return Ok(String::new());
+        }
+        let value = source.name(entity, id)?;
+        let mut out = String::new();
+        value.push_text(&mut out);
+        Ok(out)
+    };
+    let kind = if header.kind() == cbvault_format::game::RecordKind::Text { "text" } else { "game" };
+    Ok(Row {
+        id,
+        white: if kind == "game" { name(Entity::Player, header.white())? } else { String::new() },
+        black: if kind == "game" { name(Entity::Player, header.black())? } else { String::new() },
+        result: if kind == "game" { header.result().pgn() } else { "*" },
+        date: header.played_date().pgn(),
+        event: if kind == "game" {
+            source.name(Entity::Tournament, header.tournament())?.last_text().into_owned()
+        } else {
+            String::new()
         },
-        Err(_) => Row {
-            id,
-            white: String::new(),
-            black: String::new(),
-            result: "*",
-            date: String::new(),
-            event: String::new(),
-        },
-    }
+        kind,
+    })
 }

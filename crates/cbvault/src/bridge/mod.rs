@@ -40,7 +40,7 @@
 
 mod convert;
 mod namebase;
-mod search;
+pub(crate) mod search;
 mod sink;
 mod walk;
 

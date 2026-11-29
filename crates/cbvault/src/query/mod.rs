@@ -36,7 +36,7 @@ use crate::bridge::{Database, Filter, Range};
 
 pub use ending::Ending;
 pub use parse::{ParseError, parse_range};
-pub use scan::{Found, SearchOptions, search, search_with};
+pub use scan::{Found, QueryPagePlan, QueryPlan, SearchOptions, search, search_with, search_with_context};
 pub use text::TextMatch;
 
 /// The "Game data" page of ChessBase's search dialog.
@@ -301,6 +301,8 @@ impl TimeControl {
 /// Why a query could not be answered.
 #[derive(Debug)]
 pub enum QueryError {
+    /// Query was cancelled before a complete plan could be built.
+    Cancelled,
     /// Reading the database failed.
     Database(Error),
     /// The query asks for something this database's format does not tell.
@@ -312,6 +314,7 @@ pub enum QueryError {
 impl std::fmt::Display for QueryError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            QueryError::Cancelled => f.write_str("query cancelled"),
             QueryError::Database(e) => write!(f, "{e}"),
             QueryError::Unsupported(what) => write!(f, "not supported: {what}"),
             QueryError::Invalid(what) => write!(f, "invalid query: {what}"),

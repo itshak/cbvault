@@ -79,3 +79,24 @@ fn a_bad_option_is_an_error_not_a_search() {
     assert!(!search(&temp, &["--wins-only"]).0, "wins only needs a White player");
     assert!(!search(&temp, &["--time-control", "blitz"]).0, "a classic database cannot tell the time control");
 }
+
+#[test]
+fn metadata_listing_does_not_decode_moves() {
+    let temp = db("cli_search_no_moves");
+    let moves = temp.base().with_extension("cbg");
+    // Keep the member present for database opening, but make move frames unreadable.
+    std::fs::write(&moves, []).expect("truncate fixture moves");
+    let (ok, json) = search(&temp, &["--white", "Morphy", "--json", "--no-mmap"]);
+    assert!(ok && json.contains("Morphy"), "{json}");
+    let out = temp.dir().join("incomplete.pgn");
+    assert!(!search(&temp, &["--pgn", out.to_str().unwrap()]).0);
+}
+
+#[test]
+fn search_cannot_overwrite_database_members() {
+    let temp = db("cli_search_safe_export");
+    let member = temp.base().with_extension("cbh");
+    let bytes = std::fs::read(&member).unwrap();
+    assert!(!search(&temp, &["--pgn", member.to_str().unwrap()]).0);
+    assert_eq!(std::fs::read(&member).unwrap(), bytes);
+}

@@ -765,6 +765,15 @@ impl SearchContext {
         self.threads
     }
 
+    pub(crate) fn collect_ranges<T: Send>(
+        &self,
+        db: &Database,
+        ranges: &[(u32, u32)],
+        f: impl Fn(&(u32, u32)) -> Result<T> + Sync + Send,
+    ) -> Result<Vec<T>> {
+        collect_chunks(db, ranges, self.threads, self.pool.as_ref(), f)
+    }
+
     /// Scan game IDs over the inclusive range, without creating a new pool.
     pub fn scan_ids_range(&self, db: &Database, first: u32, last: u32, filter: &Filter) -> Result<IdScan> {
         scan_ids_range_impl(db, first, last, filter, self.threads, self.pool.as_ref())
@@ -900,28 +909,77 @@ fn scan_ids_range_impl(
     Ok(IdScan { ids, stats })
 }
 
-// Shared visitor: counting does not allocate a vector of matching IDs.
+/// Resolved header predicates share the same generation-aware reader.
+pub(crate) trait HeaderPredicate: Sync {
+    fn accepts<H: SearchHeader>(&self, id: u32, header: &H) -> bool;
+}
+
+impl HeaderPredicate for Filter {
+    #[inline]
+    fn accepts<H: SearchHeader>(&self, id: u32, header: &H) -> bool {
+        header.kind() == RecordKind::Game && !header.is_deleted() && self.matches(id, header)
+    }
+}
+
+// Counting does not allocate a vector of matching IDs.
 fn visit_matching_ids(db: &Database, first: u32, last: u32, filter: &Filter, mut visit: impl FnMut(u32)) -> Result<()> {
+    visit_query_ids(
+        db,
+        first,
+        last,
+        filter,
+        || false,
+        |id| {
+            visit(id);
+            true
+        },
+    )?;
+    Ok(())
+}
+
+/// Scan one header chunk, counting actual records visited. A false visitor
+/// response or cancellation stops at a confirmed prefix.
+pub(crate) fn visit_query_ids(
+    db: &Database,
+    first: u32,
+    last: u32,
+    predicate: &impl HeaderPredicate,
+    cancelled: impl Fn() -> bool,
+    mut visit: impl FnMut(u32) -> bool,
+) -> Result<(u64, bool)> {
+    let mut records = 0u64;
     match db.header_source() {
         super::HeaderSource::Classic(_) => {
             for header in db.record_batch(first, last)? {
-                if header.kind() == RecordKind::Game && !header.is_deleted() && filter.matches(header.id(), &header) {
-                    visit(header.id());
+                // Keep the classic concrete predicate fast (no header wrapping).
+                if records.is_multiple_of(256) && cancelled() {
+                    return Ok((records, false));
+                }
+                records += 1;
+                if predicate.accepts(header.id(), &header) && !visit(header.id()) {
+                    return Ok((records, false));
                 }
             }
         }
         super::HeaderSource::TwoCbh(_) => {
+            let mut one = |id: u32, header: &GameHeaderRef<'_>| {
+                if records.is_multiple_of(256) && cancelled() {
+                    return false;
+                }
+                records += 1;
+                !predicate.accepts(id, header) || visit(id)
+            };
             let mut scratch = Vec::new();
             let window = db.v2_header_window(first, last, &mut scratch)?;
             for id in first..=last {
                 let header = GameHeaderRef::from(window.get(id).ok_or(Error::NoSuchGame { id })?);
-                if header.kind() == RecordKind::Game && !header.is_deleted() && filter.matches(id, &header) {
-                    visit(id);
+                if !one(id, &header) {
+                    return Ok((records, false));
                 }
             }
         }
     }
-    Ok(())
+    Ok((records, !cancelled()))
 }
 
 /// A bounded page of matching IDs and the exact total count. No names or
@@ -1121,7 +1179,7 @@ pub(super) fn count_games(db: &Database) -> Result<u64> {
 }
 
 /// The chunk boundaries of `first..=last`, or of the whole database.
-fn ranges_of(db: &Database, first: u32, last: u32) -> Vec<(u32, u32)> {
+pub(crate) fn ranges_of(db: &Database, first: u32, last: u32) -> Vec<(u32, u32)> {
     let last = if last == 0 { db.records() } else { last.min(db.records()) };
     let mut out = Vec::new();
     let mut at = first.max(1);
@@ -1628,6 +1686,38 @@ fn replay_ranges(
     };
 
     deliver_replay_waves(db, ranges, threads, pool, is_cancelled, replay_chunk, on_hit)
+}
+
+/// Walk a selected record using the same native start and move readers as
+/// position search. The caller can classify the final mainline without
+/// materializing a game, resolving its names, or reconstructing from FEN.
+pub(crate) fn walk_selected(
+    db: &Database,
+    id: u32,
+    scratch: &mut Vec<u8>,
+    cache: &mut StartCache,
+    sink: &mut impl MoveSink,
+) -> Result<Board> {
+    let header = db.header_ref(id)?;
+    let at = db.move_offset(&header)?;
+    let what = Walked::at(id, at);
+    if db.generation() == super::Generation::TwoCbh {
+        let moves = db.moves_segment()?;
+        let frame = moves.record_view_into(at, scratch)?;
+        let game = cbvault_format::twocbh::moves::GameMoves::from_record(moves.path(), frame)?;
+        let start = cbvault_chess::v2::decode_v2_start(&game)?;
+        let initial = start_board_cached(&start, cache)?;
+        cbvault_chess::v2::walk_v2_from(what, &game, &start, sink)?;
+        Ok(initial)
+    } else {
+        let moves = db.moves()?;
+        let bytes = super::convert::move_record(moves, at, scratch)?;
+        let game = cbvault_format::cbh::moves::GameMoves::parse(&db.members().moves, bytes)?;
+        let start = start_as_played(what, &game)?;
+        let initial = start_board_cached(&start, cache)?;
+        walk_from(what, &game, &start, sink)?;
+        Ok(initial)
+    }
 }
 
 /// The v2 version of the unindexed position replay. It must never parse a
