@@ -115,48 +115,63 @@ impl Quotation {
             eco: Eco::from_field(eco),
         })
     }
+}
 
-    /// A 2CBH quotation's data, the bytes after the type code.
-    pub fn parse_v2(data: &[u8]) -> Option<Quotation> {
-        // Real 2CBH quotations start `[1, 1]` or `[1, 2]`; ordinary metadata
-        // shares the `[1, 1]` prefix but carries no player names (games
-        // 773687, 831403), so the names decide.
-        if data.len() < 16 || !(data.starts_with(&[1, 1]) || data.starts_with(&[1, 2])) {
-            return None;
-        }
-        let mut i = 10; // skip 10-byte prefix
-        let mut get_str = |b: &[u8]| -> Option<String> {
-            let l = *b.get(i)? as usize;
-            i += 1;
-            let s = b.get(i..i + l)?;
-            i += l;
-            let trimmed = s.strip_suffix(b"\0").unwrap_or(s);
-            Some(decode(trimmed))
-        };
-        let white_last = get_str(data)?;
-        let white_first = get_str(data)?;
-        let black_last = get_str(data)?;
-        let black_first = get_str(data)?;
-        if white_last.is_empty() && black_last.is_empty() {
-            return None;
-        }
-        let site = get_str(data)?;
-        let event = get_str(data)?;
-        let date_bytes: [u8; 4] = data.get(i..i + 4)?.try_into().ok()?;
-        let date = i32::from_le_bytes(date_bytes);
-        let kind = *data.get(i + 4).unwrap_or(&0);
-        let white_elo = data.get(i + 28..i + 30).and_then(|b| b.try_into().ok()).map(u16::from_le_bytes).unwrap_or(0);
-        let black_elo = data.get(i + 30..i + 32).and_then(|b| b.try_into().ok()).map(u16::from_le_bytes).unwrap_or(0);
-        let result_byte = *data.get(i + 34).unwrap_or(&3);
-        let round = *data.get(i + 43).unwrap_or(&0);
-        let subround = *data.get(i + 44).unwrap_or(&0) as i8;
-        let result = match result_byte {
-            0 => 0, // 0-1
-            1 => 1, // draw (1/2-1/2)
-            2 => 2, // 1-0
-            _ => 3, // unknown / line
-        };
-        Some(Quotation {
+/// A decoded game quotation with optional embedded setup position and quoted moves (`0x13`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct QuotedGame {
+    /// Decoded header metadata of the quoted game.
+    pub header: Quotation,
+    /// Optional 64-byte column-major ChessBase setup board (`flag == 0x00`).
+    pub setup_board: Option<[u8; 64]>,
+    /// Optional 13-byte trailing position state accompanying `setup_board`.
+    pub setup_state: Option<[u8; 13]>,
+    /// Embedded 5-byte quoted move records (native `.2cba` layout).
+    pub moves: Vec<[u8; 5]>,
+}
+
+/// A 2CBH quotation's header and cursor position immediately after `event`.
+fn parse_v2_header_and_cursor(data: &[u8]) -> Option<(Quotation, usize)> {
+    // Real 2CBH quotations start `[1, 1]` or `[1, 2]`; ordinary metadata
+    // shares the `[1, 1]` prefix but carries no player names (games
+    // 773687, 831403), so the names decide.
+    if data.len() < 16 || !(data.starts_with(&[1, 1]) || data.starts_with(&[1, 2])) {
+        return None;
+    }
+    let mut i = 10; // skip 10-byte prefix
+    let mut get_str = |b: &[u8]| -> Option<String> {
+        let l = *b.get(i)? as usize;
+        i += 1;
+        let s = b.get(i..i + l)?;
+        i += l;
+        let trimmed = s.strip_suffix(b"\0").unwrap_or(s);
+        Some(decode(trimmed))
+    };
+    let white_last = get_str(data)?;
+    let white_first = get_str(data)?;
+    let black_last = get_str(data)?;
+    let black_first = get_str(data)?;
+    if white_last.is_empty() && black_last.is_empty() {
+        return None;
+    }
+    let site = get_str(data)?;
+    let event = get_str(data)?;
+    let date_bytes: [u8; 4] = data.get(i..i + 4)?.try_into().ok()?;
+    let date = i32::from_le_bytes(date_bytes);
+    let kind = *data.get(i + 4).unwrap_or(&0);
+    let white_elo = data.get(i + 28..i + 30).and_then(|b| b.try_into().ok()).map(u16::from_le_bytes).unwrap_or(0);
+    let black_elo = data.get(i + 30..i + 32).and_then(|b| b.try_into().ok()).map(u16::from_le_bytes).unwrap_or(0);
+    let result_byte = *data.get(i + 34).unwrap_or(&3);
+    let round = *data.get(i + 43).unwrap_or(&0);
+    let subround = *data.get(i + 44).unwrap_or(&0) as i8;
+    let result = match result_byte {
+        0 => 0, // 0-1
+        1 => 1, // draw (1/2-1/2)
+        2 => 2, // 1-0
+        _ => 3, // unknown / line
+    };
+    Some((
+        Quotation {
             white: QuotedPlayer { last: white_last, first: white_first, elo: white_elo },
             black: QuotedPlayer { last: black_last, first: black_first, elo: black_elo },
             event,
@@ -167,7 +182,53 @@ impl Quotation {
             subround,
             result,
             eco: Eco::None,
-        })
+        },
+        i,
+    ))
+}
+
+impl Quotation {
+    /// A 2CBH quotation's data, the bytes after the type code.
+    pub fn parse_v2(data: &[u8]) -> Option<Quotation> {
+        parse_v2_header_and_cursor(data).map(|(q, _)| q)
+    }
+
+    /// Parses a native 2CBH `0x13` quotation together with its optional 64-byte
+    /// setup board and 5-byte quoted move records.
+    pub fn parse_v2_with_moves(data: &[u8]) -> Option<QuotedGame> {
+        let (header, after_event) = parse_v2_header_and_cursor(data)?;
+        let mut p = after_event.checked_add(53 + 8 + 18 + 5)?;
+        let len_i32 = |pos: usize| -> Option<usize> {
+            let b: [u8; 4] = data.get(pos..pos.checked_add(4)?)?.try_into().ok()?;
+            usize::try_from(i32::from_le_bytes(b)).ok()
+        };
+        let l1 = len_i32(p)?;
+        p = p.checked_add(4)?.checked_add(l1)?.checked_add(5)?;
+        let l2 = len_i32(p)?;
+        p = p.checked_add(4)?.checked_add(l2)?.checked_add(18)?;
+        let sl = len_i32(p)?;
+        p = p.checked_add(4)?.checked_add(sl)?;
+        let flag = *data.get(p)?;
+        p += 1;
+        let (setup_board, setup_state) = match flag {
+            0x01 => {
+                p = p.checked_add(2)?;
+                (None, None)
+            }
+            0x00 => {
+                let board: [u8; 64] = data.get(p..p + 64)?.try_into().ok()?;
+                let state: [u8; 13] = data.get(p + 64..p + 77)?.try_into().ok()?;
+                p += 77;
+                (Some(board), Some(state))
+            }
+            _ => return None,
+        };
+        let move_count = len_i32(p)?;
+        p += 4;
+        let mv_bytes = move_count.checked_mul(5)?;
+        let mv_slice = data.get(p..p.checked_add(mv_bytes)?)?;
+        let moves = mv_slice.as_chunks::<5>().0.to_vec();
+        Some(QuotedGame { header, setup_board, setup_state, moves })
     }
 
     /// Parses either a classic or 2CBH quotation.
@@ -396,5 +457,39 @@ mod tests {
     fn a_truncated_quotation_is_not_decoded() {
         assert!(Quotation::parse_classic(&[0x60, 0, 0, 0]).is_none());
         assert!(Quotation::parse_classic(&[]).is_none());
+    }
+
+    #[test]
+    fn v2_quotation_with_setup_board_and_moves_decodes() {
+        let mut d = vec![1, 2, 0, 0, 0, 0, 0, 0, 0, 0];
+        for s in ["Kasparov", "Garry", "Sveshnikov", "Evgeny", "Podolsk", "Match"] {
+            d.push(s.len() as u8);
+            d.extend_from_slice(s.as_bytes());
+        }
+        d.extend_from_slice(&(1996i32 << 9).to_le_bytes());
+        d.extend_from_slice(&[0u8; 49]); // rest of 53-byte fixed block
+        d.extend_from_slice(&[0u8; 8 + 18 + 5]);
+        d.extend_from_slice(&4i32.to_le_bytes());
+        d.extend_from_slice(b"FIDE");
+        d.extend_from_slice(&[0u8; 5]);
+        d.extend_from_slice(&4i32.to_le_bytes());
+        d.extend_from_slice(b"FIDE");
+        d.extend_from_slice(&[0u8; 18]);
+        d.extend_from_slice(&0i32.to_le_bytes()); // sl
+        d.push(0x00); // setup board flag
+        let mut board = [0u8; 64];
+        board[0] = 0x05;
+        board[63] = 0x0d;
+        d.extend_from_slice(&board);
+        d.extend_from_slice(&[0x0f; 13]);
+        d.extend_from_slice(&2i32.to_le_bytes());
+        d.extend_from_slice(&[0x21, 0x23, 0, 0, 0, 0x16, 0x14, 0, 0, 0]);
+
+        let qg = Quotation::parse_v2_with_moves(&d).expect("quoted game with setup");
+        assert_eq!(qg.header.white.last, "Kasparov");
+        assert_eq!(qg.setup_board.unwrap()[0], 0x05);
+        assert_eq!(qg.setup_state.unwrap(), [0x0f; 13]);
+        assert_eq!(qg.moves.len(), 2);
+        assert_eq!(qg.moves[0], [0x21, 0x23, 0, 0, 0]);
     }
 }

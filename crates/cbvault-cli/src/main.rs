@@ -32,7 +32,9 @@ fn apply_mem_flags(no_mmap: bool, no_wide: bool) {
 const USAGE: &str = "usage:
   cbvault info   <db> [--games N] [--json]
   cbvault verify <db> [--threads N] [--batch-size N] [--limit-failures N] [--json] [--no-mmap] [--no-wide]
-  cbvault pgn    <db> [out] [--from ID] [--to ID] [--threads N] [--batch-size N] [--json] [--no-mmap] [--no-wide]
+  cbvault pgn    <db> [out] [--from ID] [--to ID] [--gui-tags] [--threads N] [--batch-size N] [--json] [--no-mmap] [--no-wide]
+  cbvault meta   <db> <id> [--json] [--no-mmap] [--no-wide]
+  cbvault text   <db> <id> [--json] [--no-mmap] [--no-wide]
   cbvault archive list <archive> [--json] [--password P]
   cbvault archive extract <archive> <dir> [--only NAME] [--threads N] [--json] [--password P]
   cbvault book info   <book> [--json]
@@ -65,6 +67,8 @@ fn main() -> ExitCode {
         "info" => run_info(args),
         "verify" => run_verify(args),
         "pgn" => run_pgn(args),
+        "meta" => run_meta(args),
+        "text" => run_text(args),
         "archive" => run_archive(args),
         "book" => book::run(args),
         _ => {
@@ -136,10 +140,16 @@ fn run_info(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std:
 
     let entities = Entities::open(&base).ok();
     let counts = entities.as_ref().map(|e| e.counts());
+    let teams = entities.as_ref().map_or(0, |e| e.team_count());
+    let has_ext = |ext: &str| cbvault_format::twocbh::sibling(&base, ext).exists();
+    let (has_cbj, has_flags, has_cbl, has_cbtt) =
+        (has_ext(".cbj"), has_ext(".flags"), has_ext(".cbl"), has_ext(".cbtt"));
 
     if json {
         let [p, t, a, s] = counts.unwrap_or([0, 0, 0, 0]);
-        println!("{{\"records\":{total},\"players\":{p},\"tournaments\":{t},\"annotators\":{a},\"sources\":{s}}}");
+        println!(
+            "{{\"records\":{total},\"players\":{p},\"tournaments\":{t},\"annotators\":{a},\"sources\":{s},\"teams\":{teams},\"has_cbj\":{has_cbj},\"has_flags\":{has_flags},\"has_cbl\":{has_cbl},\"has_cbtt\":{has_cbtt}}}"
+        );
     } else {
         println!("format version 0");
         println!("records        {total}");
@@ -148,7 +158,9 @@ fn run_info(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std:
             println!("tournaments    {t}");
             println!("annotators     {a}");
             println!("sources        {s}");
+            println!("teams          {teams}");
         }
+        println!("companions     cbj={has_cbj} flags={has_flags} cbl={has_cbl} cbtt={has_cbtt}");
     }
 
     Ok(true)
@@ -497,6 +509,7 @@ fn run_pgn(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::
     // rather than something only the library can reach.
     let mut first: u32 = 1;
     let mut last: u32 = 0; // 0 means the whole database
+    let mut gui_tags = false;
     let mut json = false;
     let mut no_mmap = false;
     let mut no_wide = false;
@@ -523,6 +536,7 @@ fn run_pgn(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::
                 let v = args.next().ok_or("--to requires a record id")?;
                 last = v.parse()?;
             }
+            "--gui-tags" => gui_tags = true,
             "--json" => json = true,
             "--no-mmap" => no_mmap = true,
             "--no-wide" => no_wide = true,
@@ -548,11 +562,12 @@ fn run_pgn(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::
     }
 
     let t0 = Instant::now();
+    let options = cbvault::pgn::PgnOptions { gui_tags };
     let (stats, failures) = match &out_path {
         Some(path) => {
             let file = std::fs::File::create(path)?;
             let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
-            let s = cbvault::pgn::parallel::export_span_report(
+            let s = cbvault::pgn::parallel::export_span_report_with_options(
                 base,
                 &mut w,
                 threads,
@@ -560,6 +575,7 @@ fn run_pgn(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::
                 failure_limit,
                 first,
                 last,
+                options,
             )?;
             w.flush()?;
             s
@@ -567,7 +583,7 @@ fn run_pgn(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::
         None => {
             let stdout = std::io::stdout();
             let mut w = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
-            let s = cbvault::pgn::parallel::export_span_report(
+            let s = cbvault::pgn::parallel::export_span_report_with_options(
                 base,
                 &mut w,
                 threads,
@@ -575,6 +591,7 @@ fn run_pgn(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::
                 failure_limit,
                 first,
                 last,
+                options,
             )?;
             w.flush()?;
             s
@@ -614,4 +631,190 @@ fn run_pgn(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::
     }
 
     Ok(stats.failures == 0)
+}
+
+fn parse_record_args(args: impl Iterator<Item = String>) -> Result<(String, u32, bool), Box<dyn std::error::Error>> {
+    let mut db_path: Option<String> = None;
+    let mut id: Option<u32> = None;
+    let mut json = false;
+    let mut no_mmap = false;
+    let mut no_wide = false;
+
+    for arg in args {
+        match arg.as_str() {
+            "--json" => json = true,
+            "--no-mmap" => no_mmap = true,
+            "--no-wide" => no_wide = true,
+            other if other.starts_with('-') => return Err(USAGE.into()),
+            other => {
+                if db_path.is_none() {
+                    db_path = Some(other.to_string());
+                } else if id.is_none() {
+                    id = Some(other.parse()?);
+                } else {
+                    return Err(USAGE.into());
+                }
+            }
+        }
+    }
+    apply_mem_flags(no_mmap, no_wide);
+    Ok((db_path.ok_or(USAGE)?, id.ok_or(USAGE)?, json))
+}
+
+fn opt_json_str(s: Option<&str>) -> String {
+    match s {
+        Some(v) => json_str(v),
+        None => "null".to_owned(),
+    }
+}
+
+fn run_meta(args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::error::Error>> {
+    let (db_path, id, json) = parse_record_args(args)?;
+    let db = cbvault::bridge::Database::open(&db_path)?;
+    let meta = db.metadata(id)?;
+
+    let player_name = |p: &cbvault_format::game::Player| {
+        if p.first.is_empty() { p.last.clone() } else { format!("{}, {}", p.last, p.first) }
+    };
+
+    if json {
+        let white = meta.white.as_ref().map(player_name);
+        let black = meta.black.as_ref().map(player_name);
+        let white_fide = meta.white.as_ref().and_then(|p| (p.fide_id > 0).then_some(p.fide_id));
+        let black_fide = meta.black.as_ref().and_then(|p| (p.fide_id > 0).then_some(p.fide_id));
+        let event = meta.tournament.as_ref().map(|t| t.title.as_str());
+        let site = meta.tournament.as_ref().map(|t| t.place.as_str());
+        let event_type = meta.tournament.as_ref().and_then(|t| t.event_type_pgn());
+        let event_country = meta.tournament.as_ref().and_then(|t| t.country_code());
+        let src_title = meta.source.as_ref().map(|s| s.title.as_str());
+        let src_pub = meta.source.as_ref().map(|s| s.publisher.as_str());
+        let wt = meta.white_team.as_ref().map(|t| t.name.as_str());
+        let bt = meta.black_team.as_ref().map(|t| t.name.as_str());
+        let tags_json = meta
+            .game_tags
+            .iter()
+            .map(|t| format!("{{\"language\":{},\"title\":{}}}", t.language, json_str(&t.text)))
+            .collect::<Vec<_>>()
+            .join(",");
+        println!(
+            "{{\"id\":{},\"kind\":{},\"deleted\":{},\"date\":{},\"result\":{},\"eco\":{},\"round\":{},\"subround\":{},\"white\":{},\"black\":{},\"white_elo\":{},\"black_elo\":{},\"white_fide_id\":{},\"black_fide_id\":{},\"white_team\":{},\"black_team\":{},\"event\":{},\"site\":{},\"event_type\":{},\"event_country\":{},\"source_title\":{},\"source\":{},\"annotator\":{},\"game_id\":{},\"beauty\":{},\"created_timestamp\":{},\"top_game\":{},\"moves_offset\":{},\"annotations_offset\":{},\"game_tags\":[{tags_json}]}}",
+            meta.id,
+            json_str(&format!("{:?}", meta.kind)),
+            meta.is_deleted,
+            json_str(&meta.played_date.pgn()),
+            json_str(meta.result.pgn()),
+            opt_json_str(meta.eco.pgn().as_deref()),
+            meta.round.0,
+            meta.round.1,
+            opt_json_str(white.as_deref()),
+            opt_json_str(black.as_deref()),
+            meta.white_elo,
+            meta.black_elo,
+            white_fide.map_or_else(|| "null".into(), |v| v.to_string()),
+            black_fide.map_or_else(|| "null".into(), |v| v.to_string()),
+            opt_json_str(wt),
+            opt_json_str(bt),
+            opt_json_str(event),
+            opt_json_str(site),
+            opt_json_str(event_type.as_deref()),
+            opt_json_str(event_country),
+            opt_json_str(src_title),
+            opt_json_str(src_pub),
+            opt_json_str(meta.annotator.as_deref()),
+            meta.game_id.map_or_else(|| "null".into(), |v| v.to_string()),
+            meta.beauty.map_or_else(|| "null".into(), |v| v.to_string()),
+            meta.created_timestamp.map_or_else(|| "null".into(), |v| v.to_string()),
+            meta.top_game.map_or_else(|| "null".into(), |v| v.to_string()),
+            meta.moves_offset,
+            meta.annotations_offset,
+        );
+    } else {
+        println!("id             {}", meta.id);
+        println!("kind           {:?}{}", meta.kind, if meta.is_deleted { " (deleted)" } else { "" });
+        println!("date           {}", meta.played_date.pgn());
+        println!("result         {}", meta.result.pgn());
+        if let Some(eco) = meta.eco.pgn() {
+            println!("eco            {eco}");
+        }
+        if let Some(p) = &meta.white {
+            println!("white          {} (elo {}, fide {})", player_name(p), meta.white_elo, p.fide_id);
+        }
+        if let Some(p) = &meta.black {
+            println!("black          {} (elo {}, fide {})", player_name(p), meta.black_elo, p.fide_id);
+        }
+        if let Some(t) = &meta.white_team {
+            println!("white team     {} ({})", t.name, t.country_code().unwrap_or("-"));
+        }
+        if let Some(t) = &meta.black_team {
+            println!("black team     {} ({})", t.name, t.country_code().unwrap_or("-"));
+        }
+        if let Some(t) = &meta.tournament {
+            println!("event          {} ({})", t.title, t.place);
+        }
+        if let Some(s) = &meta.source {
+            println!("source         {} / {}", s.title, s.publisher);
+        }
+        if let Some(a) = &meta.annotator {
+            println!("annotator      {a}");
+        }
+        if let Some(gid) = meta.game_id {
+            println!("game_id        {gid}");
+        }
+        if let Some(b) = meta.beauty {
+            println!("beauty         {b}");
+        }
+        if let Some(tg) = meta.top_game {
+            println!("top_game       {tg}");
+        }
+        for tag in &meta.game_tags {
+            println!("tag[{}]        {}", tag.language, tag.text);
+        }
+    }
+
+    Ok(true)
+}
+
+fn run_text(args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::error::Error>> {
+    let (db_path, id, json) = parse_record_args(args)?;
+    let db = cbvault::bridge::Database::open(&db_path)?;
+    let gt = db.guiding_text(id)?;
+
+    if json {
+        let titles_json = gt
+            .titles
+            .iter()
+            .map(|t| format!("{{\"language\":{},\"text\":{}}}", t.language, json_str(&t.text)))
+            .collect::<Vec<_>>()
+            .join(",");
+        let sections_json = gt
+            .sections
+            .iter()
+            .map(|s| {
+                format!(
+                    "{{\"language\":{},\"raw_language\":{},\"is_html\":{},\"text\":{}}}",
+                    s.language,
+                    s.raw_language,
+                    s.is_html,
+                    json_str(&s.text)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        println!(
+            "{{\"id\":{id},\"version\":{},\"titles\":[{titles_json}],\"sections\":[{sections_json}]}}",
+            gt.version
+        );
+    } else {
+        println!("id             {id}");
+        println!("version        {}", gt.version);
+        for t in &gt.titles {
+            println!("title[{}]      {}", t.language, t.text);
+        }
+        for s in &gt.sections {
+            println!("--- section lang={} raw={} html={} ---", s.language, s.raw_language, s.is_html);
+            println!("{}", s.text);
+        }
+    }
+
+    Ok(true)
 }

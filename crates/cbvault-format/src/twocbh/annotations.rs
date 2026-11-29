@@ -392,7 +392,18 @@ fn parse_annotation<'a>(content: &'a [u8], offset: &mut usize, t: u16) -> Result
                 r.take(18)?;
                 let sl = r.len_val()?;
                 r.take(sl)?;
-                r.take(3)?;
+                match r.take(1)?[0] {
+                    0x01 => {
+                        r.take(2)?;
+                    }
+                    0x00 => {
+                        r.take(64 + 13)?;
+                    }
+                    other => {
+                        let _ = other;
+                        return Err(r.bad("unsupported 2CBA quoted-game position flag"));
+                    }
+                }
                 let move_count = r.len_val()?;
                 let bytes = move_count.checked_mul(5).ok_or_else(|| r.bad("quoted-game move count overflow"))?;
                 r.take(bytes)?;
@@ -440,7 +451,7 @@ fn parse_annotation<'a>(content: &'a [u8], offset: &mut usize, t: u16) -> Result
         0x09 => {
             let start = r.offset;
             r.take(2)?; // marker [1, 1]
-            r.i32_val()?; // field1
+            let question_kind = r.i32_val()?; // 1 = move question, 2 = multiple-choice text
             r.i32_val()?; // time_limit
             r.u16_val()?; // points
             let q_cnt = r.u16_val()? as usize;
@@ -464,14 +475,39 @@ fn parse_annotation<'a>(content: &'a [u8], offset: &mut usize, t: u16) -> Result
                 }
             }
             let sol_cnt = r.take(1)?[0] as usize;
-            for _ in 0..sol_cnt {
-                r.take(3)?; // move
-                r.take(1)?; // points
-                let fb_cnt = r.u16_val()? as usize;
-                for _ in 0..fb_cnt {
-                    r.u16_val()?; // tag
-                    let fb_len = r.len_val()?;
-                    r.take(fb_len)?;
+            match question_kind {
+                1 => {
+                    for _ in 0..sol_cnt {
+                        r.take(3)?; // move
+                        r.take(1)?; // points
+                        let fb_cnt = r.u16_val()? as usize;
+                        for _ in 0..fb_cnt {
+                            r.u16_val()?; // tag
+                            let fb_len = r.len_val()?;
+                            r.take(fb_len)?;
+                        }
+                    }
+                }
+                2 => {
+                    for _ in 0..sol_cnt {
+                        r.take(1)?; // points
+                        let choice_cnt = r.u16_val()? as usize;
+                        for _ in 0..choice_cnt {
+                            r.u16_val()?; // lang
+                            let ch_len = r.len_val()?;
+                            r.take(ch_len)?;
+                        }
+                        let fb_cnt = r.u16_val()? as usize;
+                        for _ in 0..fb_cnt {
+                            r.u16_val()?; // lang
+                            let fb_len = r.len_val()?;
+                            r.take(fb_len)?;
+                        }
+                    }
+                }
+                other => {
+                    let _ = other;
+                    return Err(r.bad("unsupported 2CBA training question kind"));
                 }
             }
             let total = r.offset - start;

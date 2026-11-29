@@ -67,7 +67,7 @@ fn game_records_carry_their_offsets_names_and_key() {
         let h = headers.record(2).unwrap();
         assert_eq!(h.name1(), b"FIDE\0\0\0\0\0\0\0\0\0\0\0\0");
         assert_eq!(h.name2(), b"FIDE\0\0\0\0\0\0\0\0\0\0\0\0");
-        assert_eq!(h.key(), 0xaaaa_bbbb_cccc_dddd);
+        assert_eq!(h.game_id(), 0xaaaa_bbbb_cccc_dddd);
         assert_eq!(h.bytes().len(), 192);
 
         // The names decode through the classic no-allocation path, so both

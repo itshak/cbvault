@@ -12,10 +12,14 @@
 //! where the ancestor copied into owned `String`s and `Vec`s. See
 //! `docs/provenance.md`.
 
+pub mod details;
 mod quote;
 pub mod timing;
+pub mod training;
 
-pub use quote::{Quotation, QuotedPlayer};
+pub use details::{CriticalPosition, Medal, MultimediaCaption, PawnStructure, PiecePath, VariationColour, WebLink};
+pub use quote::{Quotation, QuotedGame, QuotedPlayer};
+pub use training::{LocalizedText, Training, TrainingKind, TrainingMove, TrainingSolution};
 
 use crate::codepage::CodePage;
 
@@ -225,6 +229,43 @@ pub mod language {
             "pt" => PORTUGUESE,
             "pl" => POLISH,
             "el" => GREEK,
+            _ => return None,
+        })
+    }
+
+    /// Maps a classic nation code byte (e.g. `42` England, `53` Germany) to
+    /// its normalized ChessBase language number.
+    #[inline]
+    pub fn from_nation(nation: u8) -> u16 {
+        match nation {
+            0 => ANY,
+            42 => ENGLISH,
+            53 => GERMAN,
+            49 => FRENCH,
+            43 => SPANISH,
+            70 => ITALIAN,
+            103 => DUTCH,
+            117 => PORTUGUESE,
+            116 => POLISH,
+            55 => GREEK,
+            n => 0x100 + u16::from(n),
+        }
+    }
+
+    /// Returns the short ChessBase `[%tqu]` PGN language tag (`"En"`, `"De"`, …)
+    /// when this language number corresponds to a known spoken language.
+    #[inline]
+    pub fn to_cb_pgn_code(lang: u16) -> Option<&'static str> {
+        Some(match lang {
+            ENGLISH => "En",
+            GERMAN => "De",
+            FRENCH => "Fr",
+            SPANISH => "Es",
+            ITALIAN => "It",
+            DUTCH => "Nl",
+            PORTUGUESE => "Pt",
+            POLISH => "Pl",
+            GREEK => "Gr",
             _ => return None,
         })
     }

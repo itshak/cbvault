@@ -43,12 +43,12 @@ use std::io::{self, Write};
 
 use cbvault_chess::decode::{GameRef, MoveSink, start_as_played, walk_from};
 use cbvault_chess::start::{Start, StartCache, start_board_cached};
-use cbvault_format::cbh::GameAnnotations;
 use cbvault_format::cbh::bytes::NameBuf;
-use cbvault_format::cbh::{Entities, GameMoves};
+use cbvault_format::cbh::cbj::CbjEntry;
+use cbvault_format::cbh::{Entities, GameAnnotations, GameMoves};
 use cbvault_format::error::{Error, Result};
 use cbvault_format::game::annotations::{Annotation, GAME_POSITION, timing};
-use cbvault_format::game::{GameResult, Head, ROUND_TEXT_BYTES, RecordKind, round_text};
+use cbvault_format::game::{GameResult, Head, ROUND_TEXT_BYTES, RecordKind, Source, Team, Tournament, round_text};
 use comments::{At, Bare, Commentary, Notes};
 use gigachess::san::{San, check_mate_suffix, move_to_san_body};
 use gigachess::{Board, Color, Move};
@@ -386,10 +386,25 @@ fn emit(tree: &Tree, notes: &mut impl Notes, out: &mut String, steps: &mut Vec<E
     Ok(())
 }
 
+/// Options controlling PGN export formatting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PgnOptions {
+    /// Emit ChessBase GUI-specific extended PGN tags (`[Annotator]`,
+    /// `[WhiteTeam]`, `[BlackTeam]`, `[WhiteTeamCountry]`,
+    /// `[BlackTeamCountry]`, `[WhiteFideId]`, `[BlackFideId]`, `[GameId]`,
+    /// `[Beauty]`, `[EventDate]`, `[EventType]`, `[EventRounds]`,
+    /// `[EventCategory]`, `[EventCountry]`, `[SourceTitle]`, `[Source]`,
+    /// `[SourceDate]`, `[SourceVersion]`, `[SourceVersionDate]`,
+    /// `[SourceQuality]`, `[TimeControl]`, `[WhiteClock]`, `[BlackClock]`,
+    /// `[PlyCount]`) when present.
+    pub gui_tags: bool,
+}
+
 /// The tag roster of a game: its tournament, players, date, result and start.
 /// Every value is written into `out` — no `format!`, no intermediate
 /// `String`, and the entity names decoded into `names`, the writer's buffers:
 /// the whole tag block of a game costs no allocation after warm-up.
+#[allow(clippy::too_many_arguments)]
 fn write_tags<H: Head>(
     out: &mut String,
     header: &H,
@@ -398,6 +413,9 @@ fn write_tags<H: Head>(
     board: &Board,
     total_plies: u32,
     names: &mut Names,
+    anns: Option<&GameAnnotations<'_>>,
+    cbj: Option<&CbjEntry>,
+    options: PgnOptions,
 ) -> Result<()> {
     let id = |v: i64| -> Option<u32> { (v >= 0).then_some(v as u32) };
     let (event, place) = match id(header.tournament())
@@ -437,8 +455,54 @@ fn write_tags<H: Head>(
     if black_elo > 0 {
         push_number_tag(out, "[BlackElo \"", black_elo as u32);
     }
-    if total_plies == 0 {
-        push_tag(out, "[PlyCount \"", "0");
+    if options.gui_tags {
+        if let Some(ann_id) = id(header.annotator())
+            && let Some(ann) = entities.annotator(ann_id)?
+            && !ann.is_empty()
+        {
+            push_escaped_tag(out, "[Annotator \"", &ann);
+        }
+        if let Some(cbj) = cbj {
+            if let Some(wt) = cbj.white_team
+                && let Some(team) = entities.team_info(wt)?
+            {
+                push_team_gui_tags(out, "[WhiteTeam \"", "[WhiteTeamCountry \"", &team);
+            }
+            if let Some(bt) = cbj.black_team
+                && let Some(team) = entities.team_info(bt)?
+            {
+                push_team_gui_tags(out, "[BlackTeam \"", "[BlackTeamCountry \"", &team);
+            }
+            if cbj.game_id > 0 {
+                push_u64_tag(out, "[GameId \"", cbj.game_id);
+            }
+        }
+        if let Some(wid) = id(header.white())
+            && let Some(p) = entities.player(wid)?
+            && p.fide_id > 0
+        {
+            push_number_tag(out, "[WhiteFideId \"", p.fide_id);
+        }
+        if let Some(bid) = id(header.black())
+            && let Some(p) = entities.player(bid)?
+            && p.fide_id > 0
+        {
+            push_number_tag(out, "[BlackFideId \"", p.fide_id);
+        }
+        if let Some(tid) = id(header.tournament())
+            && let Some(t) = entities.tournament(tid)?
+        {
+            push_tournament_gui_tags(out, &t);
+        }
+        if let Some(sid) = id(header.source())
+            && let Some(s) = entities.source_info(sid)?
+        {
+            push_source_gui_tags(out, &s);
+        }
+        push_timing_gui_tags(out, anns.map(comments::AnnotationsRef::Classic));
+    }
+    if options.gui_tags || total_plies == 0 {
+        push_number_tag(out, "[PlyCount \"", total_plies);
     }
     if *start != Start::Standard {
         if matches!(start, Start::Chess960(_)) || matches!(start, Start::Setup(s) if s.chess960) {
@@ -453,6 +517,7 @@ fn write_tags<H: Head>(
 }
 
 /// The tag roster of a 2CBH game.
+#[allow(clippy::too_many_arguments)]
 fn write_tags_v2(
     out: &mut String,
     header: &cbvault_format::twocbh::GameHeader,
@@ -461,6 +526,8 @@ fn write_tags_v2(
     board: &Board,
     total_plies: u32,
     names: &mut Names,
+    anns: Option<&cbvault_format::twocbh::Annotations<'_>>,
+    options: PgnOptions,
 ) -> Result<()> {
     let (event, place) = if header.kind() == RecordKind::Analysis {
         // ChessBase writes an analysis record's Event as `?`: the stored
@@ -527,8 +594,57 @@ fn write_tags_v2(
     if black_elo > 0 {
         push_number_tag(out, "[BlackElo \"", black_elo as u32);
     }
-    if total_plies == 0 {
-        push_tag(out, "[PlyCount \"", "0");
+    if options.gui_tags {
+        if header.annotator() >= 0
+            && let Some((last, first)) = entities.player_name(header.annotator())?
+            && (!last.is_empty() || !first.is_empty())
+        {
+            push_escaped_player(out, "[Annotator \"", Some((&last, &first)));
+        }
+        if header.kind() != RecordKind::Analysis {
+            if header.white_team() >= 0
+                && let Some(team) = entities.team_info(header.white_team())?
+            {
+                push_team_gui_tags(out, "[WhiteTeam \"", "[WhiteTeamCountry \"", &team);
+            }
+            if header.black_team() >= 0
+                && let Some(team) = entities.team_info(header.black_team())?
+            {
+                push_team_gui_tags(out, "[BlackTeam \"", "[BlackTeamCountry \"", &team);
+            }
+            if header.white() >= 0
+                && let Some(p) = entities.player(header.white())?
+                && p.fide_id > 0
+            {
+                push_number_tag(out, "[WhiteFideId \"", p.fide_id);
+            }
+            if header.black() >= 0
+                && let Some(p) = entities.player(header.black())?
+                && p.fide_id > 0
+            {
+                push_number_tag(out, "[BlackFideId \"", p.fide_id);
+            }
+            if header.tournament() >= 0
+                && let Some(t) = entities.tournament(header.tournament())?
+            {
+                push_tournament_gui_tags(out, &t);
+            }
+        }
+        if header.source() >= 0
+            && let Some(s) = entities.source_info(header.source())?
+        {
+            push_source_gui_tags(out, &s);
+        }
+        if header.game_id() > 0 {
+            push_u64_tag(out, "[GameId \"", header.game_id());
+        }
+        if header.beauty() > 0 {
+            push_u64_tag(out, "[Beauty \"", header.beauty());
+        }
+        push_timing_gui_tags(out, anns.map(comments::AnnotationsRef::TwoCbh));
+    }
+    if options.gui_tags || total_plies == 0 {
+        push_number_tag(out, "[PlyCount \"", total_plies);
     }
     if *start != Start::Standard {
         if matches!(start, Start::Chess960(_)) || matches!(start, Start::Setup(s) if s.chess960) {
@@ -540,6 +656,118 @@ fn write_tags_v2(
     }
     out.push('\n');
     Ok(())
+}
+
+fn push_u64_tag(out: &mut String, head: &str, value: u64) {
+    use std::fmt::Write as _;
+    out.push_str(head);
+    let _ = write!(out, "{value}");
+    out.push_str("\"]\n");
+}
+
+fn push_team_gui_tags(out: &mut String, team_head: &str, country_head: &str, team: &Team) {
+    if !team.name.is_empty() {
+        push_escaped_tag(out, team_head, &team.name);
+    }
+    if let Some(cc) = team.country_code() {
+        push_tag(out, country_head, cc);
+    }
+}
+
+fn push_tournament_gui_tags(out: &mut String, t: &Tournament) {
+    if t.start.0 != 0 {
+        push_tag(out, "[EventDate \"", str_from_bytes(&t.start.text()));
+    }
+    if let Some(et) = t.event_type_pgn() {
+        push_tag(out, "[EventType \"", &et);
+    }
+    if t.rounds > 0 {
+        push_number_tag(out, "[EventRounds \"", u32::from(t.rounds));
+    }
+    if t.event_category > 0 {
+        push_number_tag(out, "[EventCategory \"", u32::from(t.event_category));
+    }
+    if let Some(cc) = t.country_code() {
+        push_tag(out, "[EventCountry \"", cc);
+    }
+}
+
+fn push_source_gui_tags(out: &mut String, s: &Source) {
+    if !s.title.is_empty() {
+        push_escaped_tag(out, "[SourceTitle \"", &s.title);
+    }
+    if !s.publisher.is_empty() {
+        push_escaped_tag(out, "[Source \"", &s.publisher);
+    }
+    if s.date.0 != 0 {
+        push_tag(out, "[SourceDate \"", str_from_bytes(&s.date.text()));
+    }
+    if s.version > 0 {
+        push_number_tag(out, "[SourceVersion \"", u32::from(s.version));
+    }
+    if s.version_date.0 != 0 {
+        push_tag(out, "[SourceVersionDate \"", str_from_bytes(&s.version_date.text()));
+    }
+    if s.quality > 0 {
+        push_number_tag(out, "[SourceQuality \"", u32::from(s.quality));
+    }
+}
+
+fn push_clock_tag(out: &mut String, head: &str, cs: u32) {
+    use std::fmt::Write as _;
+    let (h, m, s) = timing::clock_hms(cs);
+    out.push_str(head);
+    let _ = write!(out, "{h}:{m:02}:{s:02}");
+    out.push_str("\"]\n");
+}
+
+fn push_timing_gui_tags(out: &mut String, anns: Option<comments::AnnotationsRef<'_>>) {
+    let Some(anns) = anns else {
+        return;
+    };
+    let classic = anns.is_classic();
+    let mut time_control: Option<String> = None;
+    let mut white_clock: Option<u32> = None;
+    let mut black_clock: Option<u32> = None;
+    let mut scan = |pos: i32, ann: Annotation<'_>| {
+        if let Annotation::Other { code, data } = ann {
+            match code {
+                0x24 if time_control.is_none() => {
+                    if let Some(stages) = timing::time_control(data, classic) {
+                        time_control = timing::format_time_control_pgn(&stages);
+                    }
+                }
+                0x16 if white_clock.is_none() && pos <= 0 => {
+                    white_clock = timing::clock_time_cs(data, classic);
+                }
+                0x17 if black_clock.is_none() && pos <= 0 => {
+                    black_clock = timing::clock_time_cs(data, classic);
+                }
+                _ => {}
+            }
+        }
+    };
+    match anns {
+        comments::AnnotationsRef::Classic(a) => {
+            for item in a.iter().flatten() {
+                scan(item.position, item.annotation);
+            }
+        }
+        comments::AnnotationsRef::TwoCbh(a) => {
+            for item in a.iter_items().flatten() {
+                scan(item.position, item.annotation);
+            }
+        }
+    }
+    if let Some(tc) = time_control {
+        push_escaped_tag(out, "[TimeControl \"", &tc);
+    }
+    if let Some(wc) = white_clock {
+        push_clock_tag(out, "[WhiteClock \"", wc);
+    }
+    if let Some(bc) = black_clock {
+        push_clock_tag(out, "[BlackClock \"", bc);
+    }
 }
 
 /// The buffers the tag path decodes entity names and the round into, reused
@@ -680,8 +908,8 @@ fn fen_tag(board: &Board, start: &Start) -> String {
 /// the call site. Writes into the caller's buffer; nothing is allocated.
 fn escape_into(out: &mut String, text: &str) {
     // 0xEE is the lead byte of the figurine codes U+E024..U+E029 in UTF-8, so
-    // one byte test per character covers all three cases.
-    if !text.bytes().any(|b| b == b'"' || b == b'\\' || b == 0xee) {
+    // one byte test per character covers figurine, quote, and bracket cases.
+    if !text.bytes().any(|b| b == b'"' || b == b'[' || b == b']' || b == 0xee) {
         out.push_str(text);
         return;
     }
@@ -690,7 +918,7 @@ fn escape_into(out: &mut String, text: &str) {
             out.push(letter);
             continue;
         }
-        if c == '"' || c == '\\' {
+        if c == '"' || c == '[' || c == ']' {
             out.push('\\');
         }
         out.push(c);
@@ -783,6 +1011,22 @@ impl PgnWriter {
         game: &GameMoves<'_>,
         anns: Option<&GameAnnotations<'_>>,
     ) -> io::Result<()> {
+        self.write_game_with_options(out, header, entities, game, anns, None, PgnOptions::default())
+    }
+
+    /// Writes game `game` of `header` as PGN with explicit [`PgnOptions`] and
+    /// optional `.cbj` metadata for GUI tags.
+    #[allow(clippy::too_many_arguments)]
+    pub fn write_game_with_options<H: Head>(
+        &mut self,
+        out: &mut impl Write,
+        header: &H,
+        entities: &Entities,
+        game: &GameMoves<'_>,
+        anns: Option<&GameAnnotations<'_>>,
+        cbj: Option<&CbjEntry>,
+        options: PgnOptions,
+    ) -> io::Result<()> {
         if header.kind() != RecordKind::Game && header.kind() != RecordKind::Analysis {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -798,8 +1042,19 @@ impl PgnWriter {
         // into the sink per game, eleven million times over.
         self.game.clear();
         let stats = walk_from(what, game, &start, &mut self.tree).map_err(as_io)?;
-        write_tags(&mut self.game, header, entities, &start, &board, stats.total_plies, &mut self.names)
-            .map_err(as_io)?;
+        write_tags(
+            &mut self.game,
+            header,
+            entities,
+            &start,
+            &board,
+            stats.total_plies,
+            &mut self.names,
+            anns,
+            cbj,
+            options,
+        )
+        .map_err(as_io)?;
         // An annotation record with no items writes nothing anywhere: no game
         // comment, no note before or after a move, no `[%evp]`. Treating it as
         // no annotations at all takes the movetext's direct path, which is the
@@ -845,6 +1100,19 @@ impl PgnWriter {
         game: &cbvault_format::twocbh::moves::GameMoves<'_>,
         anns: Option<&cbvault_format::twocbh::Annotations<'_>>,
     ) -> io::Result<()> {
+        self.write_game_v2_with_options(out, header, entities, game, anns, PgnOptions::default())
+    }
+
+    /// Writes a 2CBH game as PGN with explicit [`PgnOptions`].
+    pub fn write_game_v2_with_options(
+        &mut self,
+        out: &mut impl Write,
+        header: &cbvault_format::twocbh::GameHeader,
+        entities: &cbvault_format::twocbh::Entities,
+        game: &cbvault_format::twocbh::moves::GameMoves<'_>,
+        anns: Option<&cbvault_format::twocbh::Annotations<'_>>,
+        options: PgnOptions,
+    ) -> io::Result<()> {
         if header.kind() != RecordKind::Game && header.kind() != RecordKind::Analysis {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -857,8 +1125,18 @@ impl PgnWriter {
         self.tree.clear();
         self.game.clear();
         let stats = cbvault_chess::v2::walk_v2_from(what, game, &start, &mut self.tree).map_err(as_io)?;
-        write_tags_v2(&mut self.game, header, entities, &start, &board, stats.total_plies, &mut self.names)
-            .map_err(as_io)?;
+        write_tags_v2(
+            &mut self.game,
+            header,
+            entities,
+            &start,
+            &board,
+            stats.total_plies,
+            &mut self.names,
+            anns,
+            options,
+        )
+        .map_err(as_io)?;
         let anns = anns.filter(|a| !a.is_empty());
         match anns {
             None => emit(&self.tree, &mut Bare, &mut self.game, &mut self.steps).map_err(as_io)?,
@@ -995,7 +1273,8 @@ mod tests {
     fn tag_writers_match_the_formatting_machinery() {
         let cases = [
             ("Paris", "FRA"),
-            ("a\\\"b", "c\\\\d"),
+            ("a\"b", "c\\d"),
+            ("Staunton\\Owen", "[10 sec/move]"),
             ("Odds \u{e025}d1", ""),
             ("\u{201e}Zitat\u{201c}", "M\u{fc}nchen"),
             ("", ""),
@@ -1007,6 +1286,8 @@ mod tests {
             push_escaped_tag(&mut got, "[Event \"", value);
             assert_eq!(got, want, "Event {value:?}");
         }
+        assert_eq!(escape_old("Staunton\\Owen"), "Staunton\\Owen");
+        assert_eq!(escape_old("[10 sec/move]"), "\\[10 sec/move\\]");
         for (last, first) in [("Morphy", ""), ("Delaire", "H."), ("Ward", "JH"), ("Keres", "Paul"), ("", "")] {
             let name = player_name_old(last, first);
             let mut want = String::new();
@@ -1044,7 +1325,7 @@ mod tests {
     /// The escaping writer, against the returning `String` it replaces.
     fn escape_old(text: &str) -> String {
         let has_figurine = text.chars().any(|c| figurine(c).is_some());
-        if !text.contains(['"', '\\']) && !has_figurine {
+        if !text.contains(['"', '[', ']']) && !has_figurine {
             return text.to_owned();
         }
         let mut out = String::with_capacity(text.len() + 2);
@@ -1053,7 +1334,7 @@ mod tests {
                 out.push(letter);
                 continue;
             }
-            if c == '"' || c == '\\' {
+            if c == '"' || c == '[' || c == ']' {
                 out.push('\\');
             }
             out.push(c);

@@ -106,69 +106,97 @@ impl GameHeader {
         le_u64(&self.b, 0x08)
     }
 
-    /// The byte offset of the game's record in `.2cba`; 0 when none.
+    /// The byte offset of the game's record in `.2cba`; 0 when none or not applicable.
     pub fn annotations_offset(&self) -> u64 {
-        le_u64(&self.b, 0x10)
+        if matches!(self.kind(), RecordKind::Game | RecordKind::Analysis) { le_u64(&self.b, 0x10) } else { 0 }
     }
 
-    /// White player entity ID in `.2lid`.
+    /// White player entity ID in `.2lid`; -1 when not a game record.
     pub fn white(&self) -> i64 {
-        le_i64(&self.b, 0x18)
+        if self.kind() == RecordKind::Game { le_i64(&self.b, 0x18) } else { -1 }
     }
 
-    /// Black player entity ID in `.2lid`.
+    /// Black player entity ID in `.2lid`; -1 when not a game record.
     pub fn black(&self) -> i64 {
-        le_i64(&self.b, 0x20)
+        if self.kind() == RecordKind::Game { le_i64(&self.b, 0x20) } else { -1 }
     }
 
     /// Tournament entity ID in `.2lid`.
     pub fn tournament(&self) -> i64 {
-        le_i64(&self.b, 0x28)
+        match self.kind() {
+            RecordKind::Game => le_i64(&self.b, 0x28),
+            RecordKind::Text => le_i64(&self.b, 0x10),
+            RecordKind::Analysis | RecordKind::Unknown(_) => -1,
+        }
     }
 
-    /// Annotator entity ID in `.2lid`.
+    /// Annotator player entity ID in `.2lid`; -1 when not a game record.
     pub fn annotator(&self) -> i64 {
-        le_i64(&self.b, 0x30)
+        if self.kind() == RecordKind::Game { le_i64(&self.b, 0x30) } else { -1 }
     }
 
     /// Source entity ID in `.2lid`.
     pub fn source(&self) -> i64 {
-        le_i64(&self.b, 0x38)
+        match self.kind() {
+            RecordKind::Game | RecordKind::Analysis => le_i64(&self.b, 0x38),
+            RecordKind::Text => le_i64(&self.b, 0x18),
+            RecordKind::Unknown(_) => -1,
+        }
     }
 
-    /// White team entity ID in `.2lid`.
+    /// White team entity ID in `.2lid`; -1 when not a game record.
     pub fn white_team(&self) -> i64 {
-        le_i64(&self.b, 0x40)
+        if self.kind() == RecordKind::Game { le_i64(&self.b, 0x40) } else { -1 }
     }
 
-    /// Black team entity ID in `.2lid`.
+    /// Black team entity ID in `.2lid`; -1 when not a game record.
     pub fn black_team(&self) -> i64 {
-        le_i64(&self.b, 0x48)
+        if self.kind() == RecordKind::Game { le_i64(&self.b, 0x48) } else { -1 }
     }
 
-    /// Game tag entity ID in `.2lid`.
+    /// Game tag / title entity ID in `.2lid` (`Container[5]`).
     pub fn game_tag(&self) -> i64 {
-        le_i64(&self.b, 0x50)
+        match self.kind() {
+            RecordKind::Game => le_i64(&self.b, 0x50),
+            RecordKind::Analysis => le_i64(&self.b, 0x18),
+            RecordKind::Text => le_i64(&self.b, 0x28),
+            RecordKind::Unknown(_) => -1,
+        }
+    }
+
+    /// Guiding text tournament entity ID in `.2lid`.
+    pub fn text_tournament(&self) -> i64 {
+        if self.kind() == RecordKind::Text { le_i64(&self.b, 0x10) } else { -1 }
+    }
+
+    /// Guiding text source entity ID in `.2lid`.
+    pub fn text_source(&self) -> i64 {
+        if self.kind() == RecordKind::Text { le_i64(&self.b, 0x18) } else { -1 }
     }
 
     /// Guiding text author player entity ID in `.2lid`.
     pub fn text_author(&self) -> i64 {
-        le_i64(&self.b, 0x20)
+        if self.kind() == RecordKind::Text { le_i64(&self.b, 0x20) } else { -1 }
     }
 
-    /// Guiding text title game tag entity ID in `.2lid`.
+    /// Guiding text title game tag entity ID in `.2lid` (`Container[5]`).
     pub fn text_title(&self) -> i64 {
-        le_i64(&self.b, 0x18)
+        if self.kind() == RecordKind::Text { le_i64(&self.b, 0x28) } else { -1 }
     }
 
-    /// Analysis title game tag entity ID in `.2lid`.
+    /// Analysis title game tag entity ID in `.2lid` (`Container[5]`).
     pub fn analysis_title(&self) -> i64 {
-        le_i64(&self.b, 0x18)
+        if self.kind() == RecordKind::Analysis { le_i64(&self.b, 0x18) } else { -1 }
     }
 
     /// Analysis author player entity ID in `.2lid`.
     pub fn analysis_author(&self) -> i64 {
-        le_i64(&self.b, 0x28)
+        if self.kind() == RecordKind::Analysis { le_i64(&self.b, 0x28) } else { -1 }
+    }
+
+    /// Analysis source entity ID in `.2lid`.
+    pub fn analysis_source(&self) -> i64 {
+        if self.kind() == RecordKind::Analysis { le_i64(&self.b, 0x38) } else { -1 }
     }
 
     /// Result of the game (0=0-1, 1=1/2, 2=1-0, 3=*). Analysis records are always *.
@@ -256,9 +284,23 @@ impl GameHeader {
         buf.as_str()
     }
 
-    /// Value at `0x98`.
-    pub fn key(&self) -> u64 {
-        le_u64(&self.b, 0x98)
+    /// Persistent ChessBase `GameId` (`0x98` on games, `0x30` on guiding text and analysis records).
+    pub fn game_id(&self) -> u64 {
+        match self.kind() {
+            RecordKind::Game => le_u64(&self.b, 0x98),
+            RecordKind::Analysis | RecordKind::Text => le_u64(&self.b, 0x30),
+            RecordKind::Unknown(_) => 0,
+        }
+    }
+
+    /// Game creation timestamp (`FILETIME` at `0xa0`) on game records; `0` otherwise.
+    pub fn created_timestamp(&self) -> u64 {
+        if self.kind() == RecordKind::Game { le_u64(&self.b, 0xa0) } else { 0 }
+    }
+
+    /// Game beauty score (`0xb0`) on game records; `0` when absent or not a game record.
+    pub fn beauty(&self) -> u64 {
+        if self.kind() == RecordKind::Game { le_u64(&self.b, 0xb0) } else { 0 }
     }
 }
 
@@ -283,6 +325,9 @@ impl Head for GameHeader {
     }
     fn annotator(&self) -> i64 {
         GameHeader::annotator(self)
+    }
+    fn source(&self) -> i64 {
+        GameHeader::source(self)
     }
     fn other(&self) -> Option<(i64, i64)> {
         match GameHeader::kind(self) {

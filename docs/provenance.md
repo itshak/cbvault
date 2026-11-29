@@ -177,5 +177,7 @@ State: `planned` until the porting task lands; then `ported`/`ported (chess swap
 - `cbvault/src/book.rs` (`NativeBook`, `NativeProbe`, `AdaptiveBook`, `LookupMode`, bounded `build_index`, duplicate-key checks): Original clean-room `cbvault` code, verified via differential comparison against scan-based `Book` and physical enumeration.
 
 - `cbvault/src/failures.rs`: original bounded deterministic diagnostic heap; no third-party code.
+- `cbvault-format::cbh::cbj` (`.cbj` team IDs, 64-bit offsets, `GameId`): original clean-room implementation verified against local Mega Database files and exports.
+- `cbvault-format::game::annotations::training` (`0x09` training decoder), `cbvault-format::game::annotations::details` (`0x08`/`0x14`/`0x15`/`0x18`/`0x1c`/`0x20`/`0x22`/`0x23`), and `cbvault-format::game::guiding` (`GuidingText` `v1`/`v3`/`v5`): original clean-room implementations derived from empirical inspection of local ChessBase databases and exports.
 
 The classic namebase consolidation reuses the existing attributed MIT-derived format parser and original bridge implementation; no additional upstream code was imported.

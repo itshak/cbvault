@@ -126,3 +126,40 @@ fn cli_verify_exits_nonzero_on_duplicate_keys_and_corrupt_native_cto() {
     let stdout = String::from_utf8_lossy(&probe_out.stdout);
     assert!(stdout.contains("\"found\":true"), "unexpected probe output: {stdout}");
 }
+
+#[test]
+fn cli_info_pgn_meta_and_text_subcommands_work() {
+    use cbvault_fixtures::classic::{self, Builder, Tok};
+
+    let board = gigachess::Board::startpos();
+    let toks = [Tok::Mv("e2e4"), Tok::Mv("e7e5"), Tok::End];
+    let stream = classic::encode(&board, &toks, 0, false);
+    let mut b = Builder::new();
+    b.game(&classic::move_record(0, None, None, &stream));
+    let db = b.write("cli_meta_pgn_info");
+
+    let info_out = Command::new(env!("CARGO_BIN_EXE_cbvault"))
+        .args(["info", db.base().to_str().unwrap(), "--json"])
+        .output()
+        .expect("run cbvault info");
+    assert!(info_out.status.success());
+    let info_json = String::from_utf8_lossy(&info_out.stdout);
+    assert!(info_json.contains("\"teams\":"), "expected teams in info json: {info_json}");
+    assert!(info_json.contains("\"has_cbj\":"), "expected has_cbj in info json: {info_json}");
+
+    let meta_out = Command::new(env!("CARGO_BIN_EXE_cbvault"))
+        .args(["meta", db.base().to_str().unwrap(), "1", "--json"])
+        .output()
+        .expect("run cbvault meta");
+    assert!(meta_out.status.success());
+    let meta_json = String::from_utf8_lossy(&meta_out.stdout);
+    assert!(meta_json.contains("\"id\":1"), "expected id:1 in meta json: {meta_json}");
+
+    let pgn_out = Command::new(env!("CARGO_BIN_EXE_cbvault"))
+        .args(["pgn", db.base().to_str().unwrap(), "--gui-tags"])
+        .output()
+        .expect("run cbvault pgn --gui-tags");
+    assert!(pgn_out.status.success());
+    let pgn_text = String::from_utf8_lossy(&pgn_out.stdout);
+    assert!(pgn_text.contains("[PlyCount \"2\"]"), "expected PlyCount tag: {pgn_text}");
+}

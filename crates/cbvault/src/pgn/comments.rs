@@ -22,7 +22,9 @@ use cbvault_format::cbh::annotations::GameAnnotations;
 use cbvault_format::codepage::CodePage;
 use cbvault_format::error::{Error, Result};
 use cbvault_format::game::annotations::timing::Evaluation;
-use cbvault_format::game::annotations::{Annotation, GAME_POSITION, Quotation, arrows, language, squares, timing};
+use cbvault_format::game::annotations::{
+    Annotation, GAME_POSITION, Quotation, Training, TrainingKind, arrows, language, squares, timing,
+};
 
 /// Either a classic `.cba` or 2CBH `.2cba` annotation record.
 #[derive(Clone, Copy)]
@@ -230,10 +232,13 @@ impl Notes for Commentary<'_> {
     fn before(&mut self, at: At, out: &mut String) -> Result<bool> {
         let (anns, index) = (self.anns, self.index);
         let move_idx = if anns.is_classic() { at.stored } else { at.pgn } as i32;
+        let items = range(index, move_idx);
+        let wrote_tqu = write_training_before(out, anns, items)?;
         self.parts.clear();
-        texts(self.parts, anns, [range(index, move_idx), &[][..]], true)?;
+        texts(self.parts, anns, [items, &[][..]], true)?;
         // The comment trails a space: it lands before the move's number.
-        Ok(comment(out, self.parts, "", " "))
+        let wrote_text = comment(out, self.parts, "", " ");
+        Ok(wrote_tqu || wrote_text)
     }
 
     fn after(&mut self, at: At, out: &mut String) -> Result<bool> {
@@ -505,11 +510,14 @@ fn texts(parts: &mut Parts, anns: AnnotationsRef<'_>, items: [&[(i32, u32)]; 2],
     let mut other_texts = [&[][..]; 8];
     let mut other_count = 0usize;
     let mut raw_comment = false;
+    let mut group_code_page = false;
     for item in items.into_iter().flatten() {
         let (_, offset) = *item;
         match anns.annotation_at(offset)? {
             Annotation::Text { before: b, language, text } => {
-                raw_comment |= raw_mixed_text(text, language, anns.is_classic());
+                raw_comment |= raw_mixed_text(text);
+                let end = text.iter().position(|&ch| ch == 0).unwrap_or(text.len());
+                group_code_page |= std::str::from_utf8(&text[..end]).is_err();
                 // A language whose texts come back after another language's
                 // is an interleaved import (61987), not a block ChessBase
                 // writes itself; only that keeps the record order.
@@ -569,16 +577,14 @@ fn texts(parts: &mut Parts, anns: AnnotationsRef<'_>, items: [&[(i32, u32)]; 2],
     let any_first = has_any && !(!is_game && record && duplicate);
     let write = |parts: &mut Parts, offset: u32| -> Result<()> {
         match anns.annotation_at(offset)? {
-            Annotation::Text { language, text, .. } => {
+            Annotation::Text { text, .. } => {
                 let part = parts.push(Sep::Space);
                 let part = &mut part.text;
                 // The part keeps its buffer for the next comment and the next
-                // game. A text with a language of its own is the one ChessBase
-                // stores in its own text form, where the control byte `04`
-                // becomes the diagram `[#]`; an `any language` text keeps its
-                // bytes as stored (probe games 4566, 12579 against 10474, 13058).
-                let own_language = language != language::ANY || !anns.is_classic();
-                clean_into(part, text, own_language, anns.is_classic(), raw_comment);
+                // game. ChessBase expands the `04` diagram byte to `[#]` when the
+                // comment group carries non-UTF-8 code-page text, leaving pure UTF-8
+                // texts untouched.
+                clean_into(part, text, !raw_comment && group_code_page, anns.is_classic(), raw_comment);
             }
             Annotation::Other { code: 0x13, data } => {
                 let quotation = if anns.is_classic() {
@@ -653,7 +659,7 @@ fn texts(parts: &mut Parts, anns: AnnotationsRef<'_>, items: [&[(i32, u32)]; 2],
 const QUOTATION_KEY: i32 = i32::MIN;
 
 /// The order key of a text's language: any language first, then the language
-/// number itself (`language_of`'s: English 0, German 1 … unknown nations
+/// number itself (`language::from_nation`'s: English 0, German 1 … unknown nations
 /// above every known one).
 #[inline]
 fn write_key(language: u16) -> i32 {
@@ -776,10 +782,7 @@ fn flush_spaces(out: &mut String, pending: &mut usize) {
     }
 }
 
-fn raw_mixed_text(bytes: &[u8], language: u16, is_classic: bool) -> bool {
-    if is_classic || language != language::ANY {
-        return false;
-    }
+fn raw_mixed_text(bytes: &[u8]) -> bool {
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     let bytes = &bytes[..end];
     let Err(error) = std::str::from_utf8(bytes) else {
@@ -788,21 +791,141 @@ fn raw_mixed_text(bytes: &[u8], language: u16, is_classic: bool) -> bool {
     bytes.iter().position(|&b| b >= 0x80).is_some_and(|at| error.valid_up_to() > at)
 }
 
+/// Emits standalone `{[%tqu ...]}` before-move comment(s) from any `0x09`
+/// training question annotation at the move.
+fn write_training_before(out: &mut String, anns: AnnotationsRef<'_>, items: &[(i32, u32)]) -> Result<bool> {
+    let classic = anns.is_classic();
+    let mut wrote = false;
+    for &(_, offset) in items {
+        let Annotation::Other { code: 0x09, data } = anns.annotation_at(offset)? else { continue };
+        let Some(t) = Training::parse(data, classic) else { continue };
+        out.push('{');
+        write_tqu_tag(out, &t);
+        out.push_str("} ");
+        wrote = true;
+    }
+    Ok(wrote)
+}
+
+fn push_tqu_quoted(out: &mut String, s: &str) {
+    out.push('"');
+    let mut pending_space = false;
+    let mut started = false;
+    for ch in s.chars() {
+        let ch = match ch {
+            '"' => '\'',
+            '{' | '[' => '(',
+            '}' | ']' => ')',
+            '\u{00a0}' => ' ',
+            c if c.is_control() => ' ',
+            other => export_char(other),
+        };
+        if ch == ' ' {
+            if started {
+                pending_space = true;
+            }
+            continue;
+        }
+        if pending_space {
+            out.push(' ');
+            pending_space = false;
+        }
+        out.push(ch);
+        started = true;
+    }
+    out.push('"');
+}
+
+fn find_lang_text(entries: &[cbvault_format::game::annotations::LocalizedText], lang: u16) -> Option<&str> {
+    entries.iter().find(|e| e.language == lang).map(|e| e.text.as_str())
+}
+
+fn write_tqu_tag(out: &mut String, t: &Training) {
+    let mut langs: Vec<(u16, &'static str)> = Vec::new();
+    let mut add_lang = |lang: u16| {
+        if let Some(code) = language::to_cb_pgn_code(lang)
+            && !langs.iter().any(|&(l, _)| l == lang)
+        {
+            langs.push((lang, code));
+        }
+    };
+    for e in &t.questions {
+        add_lang(e.language);
+    }
+    for e in &t.hints1 {
+        add_lang(e.language);
+    }
+    for e in &t.hints2 {
+        add_lang(e.language);
+    }
+    for sol in &t.solutions {
+        for e in &sol.choices {
+            add_lang(e.language);
+        }
+        for e in &sol.feedback {
+            add_lang(e.language);
+        }
+    }
+    if langs.is_empty() {
+        langs.push((language::ENGLISH, "En"));
+    } else {
+        langs.sort_by_key(|&(l, _)| l);
+    }
+
+    out.push_str("[%tqu ");
+    let mut mv_buf = String::new();
+    let mut first_field = true;
+    for &(lang, code) in &langs {
+        if !first_field {
+            out.push(',');
+        }
+        first_field = false;
+        push_tqu_quoted(out, code);
+        out.push(',');
+        push_tqu_quoted(out, find_lang_text(&t.questions, lang).unwrap_or(""));
+        out.push(',');
+        push_tqu_quoted(out, find_lang_text(&t.hints1, lang).unwrap_or(""));
+        out.push(',');
+        push_tqu_quoted(out, find_lang_text(&t.hints2, lang).unwrap_or(""));
+        for sol in &t.solutions {
+            out.push(',');
+            match t.kind {
+                TrainingKind::MultipleChoice => {
+                    let choice = find_lang_text(&sol.choices, lang)
+                        .or_else(|| sol.choices.first().map(|c| c.text.as_str()))
+                        .unwrap_or("");
+                    push_tqu_quoted(out, choice);
+                }
+                _ => {
+                    mv_buf.clear();
+                    if let Some(mv) = sol.move_bytes {
+                        mv.chessbase_uci_into(&mut mv_buf);
+                    }
+                    push_tqu_quoted(out, &mv_buf);
+                }
+            }
+            out.push(',');
+            let fb = find_lang_text(&sol.feedback, lang)
+                .or_else(|| sol.feedback.first().map(|f| f.text.as_str()))
+                .unwrap_or("");
+            push_tqu_quoted(out, fb);
+            out.push(',');
+            push_number(out, i64::from(sol.points as i8));
+        }
+    }
+    out.push(']');
+}
+
 /// A text fit for a PGN comment, into `out` (which it empties first): UTF-8
-/// when the bytes are valid UTF-8, else Windows-1252; the text ends at the
-/// first NUL (damaged records trail garbage after one — the Mega's `Lehner,`
-/// text; ChessBase reads the same); braces become parentheses, controls
-/// become spaces, runs of spaces collapse and the ends trim. The
-/// ChessBase export character table applies to the code-page bytes of every
-/// text, and to the valid UTF-8 bytes of a text without a language of its own
-/// (`own_language` false) — a text the record stores as UTF-8 with a language
-/// of its own is written as it stands, its curly quotes and dashes included.
-fn clean_into(out: &mut String, bytes: &[u8], own_language: bool, is_classic: bool, raw_mixed: bool) {
+/// when the bytes are valid UTF-8, else Windows-1251 (Cyrillic) or Windows-1252;
+/// the text ends at the first NUL; braces become parentheses, controls become
+/// spaces, runs of spaces collapse and the ends trim.
+fn clean_into(out: &mut String, bytes: &[u8], diag_04: bool, is_classic: bool, raw_mixed: bool) {
     out.clear();
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     let bytes = &bytes[..end];
     match std::str::from_utf8(bytes) {
-        Ok(text) => push_clean_text(out, text, own_language, false, is_classic, raw_mixed),
+        Ok(text) => push_clean_text(out, text, diag_04, false, is_classic),
         Err(_) => {
             // A damaged or code-page text: its valid UTF-8 parts are kept as
             // UTF-8 and every byte UTF-8 cannot read is decoded as Windows-1252
@@ -834,8 +957,8 @@ fn clean_into(out: &mut String, bytes: &[u8], own_language: bool, is_classic: bo
             // stand (games 324683, 426791); one that turns to CP1252 at its
             // first non-ASCII byte still takes ChessBase's export table
             // (games 11204, 16995).
-            let (own_language, code_page) = if raw_mixed { (false, false) } else { (own_language, true) };
-            push_clean_text(out, &text, own_language, code_page, is_classic, raw_mixed);
+            let code_page = !raw_mixed;
+            push_clean_text(out, &text, diag_04, code_page, is_classic);
         }
     }
 }
@@ -851,36 +974,14 @@ fn blank(text: &str) -> bool {
 /// One comment's characters: the diagram first ([`DIAGRAM`]), then
 /// [`export_char`] when `code_page` (the text was decoded as Windows-1252), then
 /// its shape — braces as parentheses and every whitespace byte as one space,
-/// with no runs collapsed here: [`comment`] halves the runs it assembles, as
-/// ChessBase's export does. A tab is kept as a tab (the Mega's `A\tin` names
-/// ship with it); other Unicode spaces are data, not layout. `own_language` is
-/// whether the text carries a language of its own: the export's control-byte
-/// table (the `04` diagram, mapped to `[#]` for such a text) applies to those;
-/// an `any language` text is written as it stands, its `04` bytes, curly quotes
-/// and dashes included (probe games 10474, 13058: `any` → raw; 4566, 12579:
-/// English → `[#]`), while a code-page byte takes the private-use character the
-/// export writes for it.
-fn push_clean_text(
-    out: &mut String,
-    text: &str,
-    own_language: bool,
-    code_page: bool,
-    is_classic: bool,
-    _raw_mixed: bool,
-) {
+/// with no runs collapsed here: [`comment`] halves the runs it assembles.
+fn push_clean_text(out: &mut String, text: &str, diag_04: bool, code_page: bool, _is_classic: bool) {
     if blank(text) {
         return;
     }
-    // A text that is nothing but the control byte `04`: the export keeps it as
-    // it stands, a language of its own or not (probe games 13058, 4259, 6774).
-    let bare = text.trim() == "\u{4}";
     let bytes = text.as_bytes();
     let mut at = 0;
     while at < bytes.len() {
-        // The bulk of a comment is plain ASCII: copy it whole, and take the
-        // per-character path only for a brace, a space, a control byte, a
-        // diagram byte, a private-use code or any byte of a multi-byte
-        // character. Plain bytes are never remapped and never whitespace.
         let run = at;
         while at < bytes.len() && plain(bytes[at]) {
             at += 1;
@@ -894,15 +995,11 @@ fn push_clean_text(
         }
         let c = text[at..].chars().next().expect("a character where the index is");
         at += c.len_utf8();
-        // The diagram. ChessBase stores it as the cp1252 byte 0x9E (`ž` once
-        // decoded) or as the private-use `E005` in any text, and as the
-        // control byte 0x04 in a text of the `any language` kind; its own
-        // export writes `[#]` for each of those.
-        if (code_page && c == DIAGRAM) || c == '\u{e005}' || (own_language && !bare && c == '\u{4}') {
+        if (code_page && c == DIAGRAM) || c == '\u{e005}' || (diag_04 && c == '\u{4}') {
             out.push_str("[#]");
             continue;
         }
-        let c = if code_page && (is_classic || own_language) { export_char(c) } else { c };
+        let c = if code_page { export_char(c) } else { c };
         match c {
             '{' => out.push('('),
             '}' => out.push(')'),
