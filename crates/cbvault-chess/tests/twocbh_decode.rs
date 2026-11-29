@@ -117,6 +117,7 @@ fn test_v2_chess960_castling() {
 
     let mut sink = CollectMoves(Vec::new());
     let stats = walk_v2(GameRef::new(1), &game, &mut sink).expect("walk game");
+    assert_cache_policies(&game);
     assert_eq!(stats.total_plies, 1);
 }
 
@@ -199,6 +200,7 @@ fn test_v2_setup_castling_rights_recipe_6_2() {
 
     let mut sink = CollectMoves(Vec::new());
     let stats = walk_v2(GameRef::new(1), &game, &mut sink).expect("replay setup castling");
+    assert_cache_policies(&game);
     assert_eq!(stats.total_plies, 1);
     let mv = Move::from_word(sink.0[0]);
     // Castling e1 to h1 (king to rook)
@@ -248,7 +250,8 @@ fn assert_cache_policies(game: &GameMoves<'_>) {
     let stats = walk_v2(GameRef::new(1), game, &mut reference).unwrap();
     for (hash, checkers) in [(false, false), (true, false), (false, true)] {
         let mut trace = CacheTrace { hash, checkers, ..Default::default() };
-        let got = walk_v2(GameRef::new(1), game, &mut trace).unwrap();
+        let board = start_board(&decode_v2_start(game).unwrap()).unwrap();
+        let got = cbvault_chess::v2::walk_v2_from_board(GameRef::new(1), game, board, &mut trace).unwrap();
         assert_eq!(got.total_plies, stats.total_plies);
         assert_eq!(got.main_line_plies, stats.main_line_plies);
         assert_eq!(got.lines, stats.lines);

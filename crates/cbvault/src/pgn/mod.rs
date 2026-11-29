@@ -856,7 +856,7 @@ impl PgnWriter {
         let board = start_board_cached(&start, &mut self.starts).map_err(as_io)?;
         self.tree.clear();
         self.game.clear();
-        let stats = cbvault_chess::v2::walk_v2_from(what, game, &start, &mut self.tree).map_err(as_io)?;
+        let stats = cbvault_chess::v2::walk_v2_from_board(what, game, board, &mut self.tree).map_err(as_io)?;
         write_tags_v2(&mut self.game, header, entities, &start, &board, stats.total_plies, &mut self.names)
             .map_err(as_io)?;
         let anns = anns.filter(|a| !a.is_empty());

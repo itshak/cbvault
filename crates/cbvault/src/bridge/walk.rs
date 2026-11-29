@@ -442,7 +442,7 @@ impl GameBuf {
         let keep = self.want_keys;
         let MovesBuf { moves, keys } = &mut self.line;
         let mut line = Line { moves, keys, keep, main: true, predicate, stopped: false, stop_all: false };
-        cbvault_chess::v2::walk_v2_from(what, game, &start, &mut line)?;
+        cbvault_chess::v2::walk_v2_from_board(what, game, board, &mut line)?;
         Ok(!line.stop_all)
     }
 

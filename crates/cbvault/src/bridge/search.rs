@@ -1428,7 +1428,7 @@ impl Replay {
         query: &PositionQuery<'_>,
         cache: &mut StartCache,
         start: Result<Start>,
-        walk: impl FnOnce(&Start, &mut PositionSink<'_>) -> Result<TreeStats>,
+        walk: impl FnOnce(&Start, Board, &mut PositionSink<'_>) -> Result<TreeStats>,
     ) -> bool {
         let Ok(start) = start else {
             self.stats.failures += 1;
@@ -1442,7 +1442,7 @@ impl Replay {
         let mut sink =
             PositionSink { query, hits: &mut self.hits, id, ply: 0, main: true, stopped: false, stop_all: false };
         sink.position(&board);
-        if !sink.stopped && walk(&start, &mut sink).is_err() {
+        if !sink.stopped && walk(&start, board, &mut sink).is_err() {
             self.hits.truncate(prior);
             self.stats.failures += 1;
             return true;
@@ -1612,9 +1612,10 @@ fn replay_ranges(
                 continue;
             };
             let what = Walked::at(header.id(), at);
-            let keep_going = out.one(header.id(), query, &mut cache, start_as_played(what, &game), |start, sink| {
-                walk_from(what, &game, start, sink)
-            });
+            let keep_going =
+                out.one(header.id(), query, &mut cache, start_as_played(what, &game), |start, _board, sink| {
+                    walk_from(what, &game, start, sink)
+                });
             if !keep_going {
                 out.cancelled = true;
                 break;
@@ -1692,8 +1693,8 @@ fn for_each_position_key_range_v2(
             };
             let what = Walked::at(id, at);
             let keep_going =
-                out.one(id, query, &mut cache, cbvault_chess::v2::decode_v2_start(&game), |start, sink| {
-                    cbvault_chess::v2::walk_v2_from(what, &game, start, sink)
+                out.one(id, query, &mut cache, cbvault_chess::v2::decode_v2_start(&game), |_start, board, sink| {
+                    cbvault_chess::v2::walk_v2_from_board(what, &game, board, sink)
                 });
             if !keep_going {
                 out.cancelled = true;

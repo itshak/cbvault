@@ -24,34 +24,28 @@ pub fn decode_v2_start(game: &GameMoves<'_>) -> Result<Start> {
     if start_bytes.is_empty() {
         return Ok(Start::Standard);
     }
-    // Must start with START_POSITION (0xfffb)
-    let w: Vec<u16> = start_bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .skip(1) // skip 0xfffb
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-        .collect();
-
-    if game.is_chess960() && w.len() == 1 {
-        return Ok(Start::Chess960(w[0]));
+    // Read the setup words directly from the framed bytes. The iterator
+    // retains the old treatment of an incomplete final word.
+    let mut words = start_bytes.as_chunks::<2>().0.iter().skip(1).map(|c| u16::from_le_bytes(*c)).peekable();
+    let chess960 = game.is_chess960();
+    if chess960 && words.len() == 1 {
+        return Ok(Start::Chess960(words.next().expect("one setup word")));
     }
-
-    let (chess960, s) =
-        if game.is_chess960() && w.first() == Some(&1000) { (true, &w[1..]) } else { (game.is_chess960(), &w[..]) };
-
-    if s.len() < 3 {
+    if chess960 && words.peek() == Some(&1000) {
+        words.next();
+    }
+    if words.len() < 3 {
         return Err(Error::corrupt("<moves>", 0, "short 2CBH set-up section"));
     }
-
-    let move_number = s[0];
-    let side_to_move = if s[1] & 0xff == 0 { Color::White } else { Color::Black };
-    let castling = (s[1] >> 8) as u8;
-    let ep_raw = s[2];
+    let move_number = words.next().expect("setup move number");
+    let flags = words.next().expect("setup flags");
+    let ep_raw = words.next().expect("setup en passant");
+    let side_to_move = if flags & 0xff == 0 { Color::White } else { Color::Black };
+    let castling = (flags >> 8) as u8;
     let en_passant_file = if (1..=8).contains(&ep_raw) { Some((ep_raw - 1) as u8) } else { None };
 
     let mut pieces = [None; 64];
-    for &pw in &s[3..] {
+    for pw in words {
         let (c, p, sq) = movetable::decode_piece_word(pw)
             .ok_or_else(|| Error::corrupt("<moves>", 0, format!("bad piece word {pw:#06x}")))?;
         let color = match c {
@@ -229,7 +223,19 @@ pub fn walk_v2(what: GameRef, game: &GameMoves<'_>, sink: &mut impl MoveSink) ->
 
 /// Walks every line of a 2CBH move tree from an explicit start position.
 pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &mut impl MoveSink) -> Result<TreeStats> {
-    let mut board = start_board(start)?;
+    walk_v2_from_board(what, game, start_board(start)?, sink)
+}
+
+/// Replay from an already prepared starting board. The caller supplies
+/// the exact board corresponding to the desired start, including clocks,
+/// castling, en passant and current caches. All move/variation validation
+/// remains identical to [`walk_v2_from`].
+pub fn walk_v2_from_board(
+    what: GameRef,
+    game: &GameMoves<'_>,
+    mut board: Board,
+    sink: &mut impl MoveSink,
+) -> Result<TreeStats> {
     let mut stack: Vec<Board> = Vec::new();
     let mut saved: Option<Board> = None;
     let mut stats = TreeStats { lines: 1, ..Default::default() };
@@ -259,7 +265,7 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
                 })?;
                 let mv_word = if w == movetable::NULL_MOVE { NULL_MOVE } else { mv.word() };
 
-                saved = (tokens.peek() == Some(&Token::Alternative)).then_some(board);
+                saved = if tokens.peek() == Some(&Token::Alternative) { Some(board) } else { None };
 
                 sink.play(&board, mv_word, main);
 

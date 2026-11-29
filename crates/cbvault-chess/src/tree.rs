@@ -154,7 +154,7 @@ pub fn decode_v2_into(
     let board = start_board(&start)?;
     buf.clear();
     buf.start = Some(board);
-    let stats = crate::v2::walk_v2_from(what, game, &start, buf)?;
+    let stats = crate::v2::walk_v2_from_board(what, game, board, buf)?;
     buf.stats = stats;
     Ok(stats)
 }
