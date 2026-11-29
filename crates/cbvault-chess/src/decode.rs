@@ -129,6 +129,64 @@ fn mode(m: u8) -> Result<(&'static [u8; 256], bool, bool)> {
     }
 }
 
+// Compile-time decoding of every ordinary compact code. A descriptor
+// carries the piece-list selector, slot and file/rank displacement.
+// Special codes retain their original error paths.
+#[derive(Clone, Copy)]
+struct CompactCode {
+    kind: u8,
+    index: u8,
+    dx: i8,
+    dy: i8,
+}
+const KING_CODE: u8 = 4;
+const PAWN_CODE: u8 = 5;
+const SPECIAL_CODE: u8 = 255;
+
+const fn compact_code(code: u8, white: bool) -> CompactCode {
+    const KING: [(i8, i8); 8] = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)];
+    const KNIGHT: [(i8, i8); 8] = [(2, 1), (1, 2), (-1, 2), (-2, 1), (-2, -1), (-1, -2), (1, -2), (2, -1)];
+    const Q: [(i8, i8); 4] = [(0, 1), (1, 0), (1, 1), (1, -1)];
+    const R: [(i8, i8); 2] = [(0, 1), (1, 0)];
+    const B: [(i8, i8); 2] = [(1, 1), (1, -1)];
+    const fn line(k: u8, dirs: &[(i8, i8)]) -> (i8, i8) {
+        let (dx, dy) = dirs[(k / 7) as usize];
+        let n = (k % 7 + 1) as i8;
+        (dx * n, dy * n)
+    }
+    let (kind, index, (dx, dy)) = match code {
+        1..=8 => (KING_CODE, 0, KING[(code - 1) as usize]),
+        11..=38 => (0, 0, line(code - 11, &Q)),
+        39..=52 => (1, 0, line(code - 39, &R)),
+        53..=66 => (1, 1, line(code - 53, &R)),
+        67..=80 => (2, 0, line(code - 67, &B)),
+        81..=94 => (2, 1, line(code - 81, &B)),
+        95..=102 => (3, 0, KNIGHT[(code - 95) as usize]),
+        103..=110 => (3, 1, KNIGHT[(code - 103) as usize]),
+        111..=142 => {
+            let f = if white { 1 } else { -1 };
+            (PAWN_CODE, (code - 111) / 4, [(0, f), (0, 2 * f), (f, f), (-f, f)][((code - 111) % 4) as usize])
+        }
+        143..=170 => (0, 1, line(code - 143, &Q)),
+        171..=198 => (0, 2, line(code - 171, &Q)),
+        199..=212 => (1, 2, line(code - 199, &R)),
+        213..=226 => (2, 2, line(code - 213, &B)),
+        227..=234 => (3, 2, KNIGHT[(code - 227) as usize]),
+        _ => (SPECIAL_CODE, 0, (0, 0)),
+    };
+    CompactCode { kind, index, dx, dy }
+}
+const fn compact_table(white: bool) -> [CompactCode; 256] {
+    let mut t = [compact_code(0, white); 256];
+    let mut i = 0;
+    while i < 256 {
+        t[i] = compact_code(i as u8, white);
+        i += 1;
+    }
+    t
+}
+static COMPACT: [[CompactCode; 256]; 2] = [compact_table(false), compact_table(true)];
+
 struct Walker<'v, S> {
     what: GameRef,
     sink: &'v mut S,
@@ -337,55 +395,29 @@ impl<S: MoveSink> Walker<'_, S> {
     /// A one-byte compact code other than the markers.
     #[inline(always)]
     fn by_code(&self, code: u8) -> Result<u16> {
-        const KING: [(i8, i8); 8] = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)];
-        const KNIGHT: [(i8, i8); 8] = [(2, 1), (1, 2), (-1, 2), (-2, 1), (-2, -1), (-1, -2), (1, -2), (2, -1)];
-        const Q: [(i8, i8); 4] = [(0, 1), (1, 0), (1, 1), (1, -1)];
-        const R: [(i8, i8); 2] = [(0, 1), (1, 0)];
-        const B: [(i8, i8); 2] = [(1, 1), (1, -1)];
         let us = self.board.turn();
-        let line = |k: u8, dirs: &[(i8, i8)]| {
-            let (d, s) = (dirs[(k / 7) as usize], (k % 7 + 1) as i8);
-            (d.0 * s, d.1 * s)
-        };
-        let (kind, index, delta) = match code {
-            0 => return Ok(NULL_MOVE),
-            1..=8 => {
-                let from = to_cb(self.board.king_square(us));
-                let mv = self.step(from, KING[(code - 1) as usize], None);
-                return self.ordinary(mv, u16::from(code));
+        let d = COMPACT[usize::from(us == Color::White)][code as usize];
+        let from = match d.kind {
+            KING_CODE => to_cb(self.board.king_square(us)),
+            PAWN_CODE => self.pieces.pawns_of(us)[d.index as usize]
+                .ok_or_else(|| self.fail(format!("no pawn number {}", d.index)))?,
+            SPECIAL_CODE => {
+                return match code {
+                    0 => Ok(NULL_MOVE),
+                    9 => self.castle(true, u16::from(code)),
+                    10 => self.castle(false, u16::from(code)),
+                    _ => Err(self.fail(format!("code {code} is not a move"))),
+                };
             }
-            9 => return self.castle(true, u16::from(code)),
-            10 => return self.castle(false, u16::from(code)),
-            11..=38 => (0, 0, line(code - 11, &Q)),
-            39..=52 => (1, 0, line(code - 39, &R)),
-            53..=66 => (1, 1, line(code - 53, &R)),
-            67..=80 => (2, 0, line(code - 67, &B)),
-            81..=94 => (2, 1, line(code - 81, &B)),
-            95..=102 => (3, 0, KNIGHT[(code - 95) as usize]),
-            103..=110 => (3, 1, KNIGHT[(code - 103) as usize]),
-            111..=142 => {
-                let (pawn, how) = ((code - 111) / 4, (code - 111) % 4);
-                let f: i8 = if us == Color::White { 1 } else { -1 };
-                let delta = [(0, f), (0, 2 * f), (f, f), (-f, f)][how as usize];
-                let from = self.pieces.pawns_of(us)[pawn as usize]
-                    .ok_or_else(|| self.fail(format!("no pawn number {pawn}")))?;
-                let mv = self.step(from, delta, None);
-                if mv.to().rank() == 0 || mv.to().rank() == 7 {
-                    return Err(self.fail("a promotion in a one-byte move".into()));
-                }
-                return self.ordinary(mv, u16::from(code));
-            }
-            143..=170 => (0, 1, line(code - 143, &Q)),
-            171..=198 => (0, 2, line(code - 171, &Q)),
-            199..=212 => (1, 2, line(code - 199, &R)),
-            213..=226 => (2, 2, line(code - 213, &B)),
-            227..=234 => (3, 2, KNIGHT[(code - 227) as usize]),
-            _ => return Err(self.fail(format!("code {code} is not a move"))),
+            kind => self.pieces.kinds[us.index()][kind as usize]
+                .get(d.index as usize)
+                .ok_or_else(|| self.fail(format!("no {:?} number {}", KINDS[kind as usize], d.index + 1)))?,
         };
-        let from = self.pieces.kinds[us.index()][kind]
-            .get(index)
-            .ok_or_else(|| self.fail(format!("no {:?} number {}", KINDS[kind], index + 1)))?;
-        self.ordinary(self.step(from, delta, None), u16::from(code))
+        let mv = self.step(from, (d.dx, d.dy), None);
+        if d.kind == PAWN_CODE && (mv.to().rank() == 0 || mv.to().rank() == 7) {
+            return Err(self.fail("a promotion in a one-byte move".into()));
+        }
+        self.ordinary(mv, u16::from(code))
     }
 
     /// The compact stream: one-byte codes, two-byte moves after 235, 254 for a
@@ -575,4 +607,102 @@ fn run(
 /// A square as its `e2` text, for error details.
 fn square_text(sq: Square) -> String {
     String::from_utf8_lossy(&sq.to_alg()).into_owned()
+}
+
+#[cfg(test)]
+mod compact_table_tests {
+    use super::*;
+
+    // Original arithmetic decoder, retained only as an independent
+    // regression oracle for the table representation.
+    impl<S: MoveSink> Walker<'_, S> {
+        fn reference_by_code(&self, code: u8) -> Result<u16> {
+            const KING: [(i8, i8); 8] = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)];
+            const KNIGHT: [(i8, i8); 8] = [(2, 1), (1, 2), (-1, 2), (-2, 1), (-2, -1), (-1, -2), (1, -2), (2, -1)];
+            const Q: [(i8, i8); 4] = [(0, 1), (1, 0), (1, 1), (1, -1)];
+            const R: [(i8, i8); 2] = [(0, 1), (1, 0)];
+            const B: [(i8, i8); 2] = [(1, 1), (1, -1)];
+            let us = self.board.turn();
+            let line = |k: u8, dirs: &[(i8, i8)]| {
+                let (d, s) = (dirs[(k / 7) as usize], (k % 7 + 1) as i8);
+                (d.0 * s, d.1 * s)
+            };
+            let (kind, index, delta) = match code {
+                0 => return Ok(NULL_MOVE),
+                1..=8 => {
+                    let from = to_cb(self.board.king_square(us));
+                    let mv = self.step(from, KING[(code - 1) as usize], None);
+                    return self.ordinary(mv, u16::from(code));
+                }
+                9 => return self.castle(true, u16::from(code)),
+                10 => return self.castle(false, u16::from(code)),
+                11..=38 => (0, 0, line(code - 11, &Q)),
+                39..=52 => (1, 0, line(code - 39, &R)),
+                53..=66 => (1, 1, line(code - 53, &R)),
+                67..=80 => (2, 0, line(code - 67, &B)),
+                81..=94 => (2, 1, line(code - 81, &B)),
+                95..=102 => (3, 0, KNIGHT[(code - 95) as usize]),
+                103..=110 => (3, 1, KNIGHT[(code - 103) as usize]),
+                111..=142 => {
+                    let (pawn, how) = ((code - 111) / 4, (code - 111) % 4);
+                    let f: i8 = if us == Color::White { 1 } else { -1 };
+                    let delta = [(0, f), (0, 2 * f), (f, f), (-f, f)][how as usize];
+                    let from = self.pieces.pawns_of(us)[pawn as usize]
+                        .ok_or_else(|| self.fail(format!("no pawn number {pawn}")))?;
+                    let mv = self.step(from, delta, None);
+                    if mv.to().rank() == 0 || mv.to().rank() == 7 {
+                        return Err(self.fail("a promotion in a one-byte move".into()));
+                    }
+                    return self.ordinary(mv, u16::from(code));
+                }
+                143..=170 => (0, 1, line(code - 143, &Q)),
+                171..=198 => (0, 2, line(code - 171, &Q)),
+                199..=212 => (1, 2, line(code - 199, &R)),
+                213..=226 => (2, 2, line(code - 213, &B)),
+                227..=234 => (3, 2, KNIGHT[(code - 227) as usize]),
+                _ => return Err(self.fail(format!("code {code} is not a move"))),
+            };
+            let from = self.pieces.kinds[us.index()][kind]
+                .get(index)
+                .ok_or_else(|| self.fail(format!("no {:?} number {}", KINDS[kind], index + 1)))?;
+            self.ordinary(self.step(from, delta, None), u16::from(code))
+        }
+    }
+
+    #[test]
+    fn table_preserves_all_codes_and_errors_on_varied_boards() {
+        for fen in [
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1",
+            "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+            "4k3/1P6/8/8/8/8/p7/4K3 b - - 0 1",
+            "q3k2r/8/8/8/8/8/8/QQQQK2R w Kk - 0 1",
+        ] {
+            let board = gigachess::fen::parse_fen(fen).unwrap();
+            let mut sink = Silent;
+            let walker = Walker {
+                what: GameRef::new(1),
+                sink: &mut sink,
+                board,
+                pieces: Pieces::scan(&board).unwrap(),
+                stack: Vec::new(),
+                stats: TreeStats::default(),
+                main: true,
+                ended: false,
+                branch_next: false,
+                table: &tables::MODE_0,
+                pre: true,
+                missing_right: Cell::new(None),
+            };
+            for code in 0..=255u8 {
+                walker.missing_right.set(None);
+                let old = walker.reference_by_code(code).map_err(|e| e.to_string());
+                let old_right = walker.missing_right.get();
+                walker.missing_right.set(None);
+                let new = walker.by_code(code).map_err(|e| e.to_string());
+                assert_eq!(old, new, "{fen}: code {code}");
+                assert_eq!(old_right, walker.missing_right.get());
+            }
+        }
+    }
 }
