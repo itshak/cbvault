@@ -54,7 +54,11 @@ impl FromStr for PartialDate {
         if parts.next().is_some() {
             return Err(bad());
         }
-        Ok(PartialDate { year, month, day })
+        let date = PartialDate { year, month, day };
+        if !date.valid() {
+            return Err(bad());
+        }
+        Ok(date)
     }
 }
 

@@ -342,3 +342,83 @@ pub type QueryResult<T> = std::result::Result<T, QueryError>;
 pub fn check(db: &Database, query: &GameDataQuery) -> QueryResult<()> {
     header::Compiled::new(db, query).map(|_| ())
 }
+
+impl GameDataQuery {
+    /// Validate criteria before any database I/O.
+    pub fn validate(&self) -> QueryResult<()> {
+        let invalid = |why| Err(QueryError::Invalid(why));
+        if self.wins_only && self.white.is_blank() {
+            return invalid("wins only needs a White player");
+        }
+        if self.any_text.as_ref().is_some_and(|a| a.text.trim().is_empty()) {
+            return invalid("any text must not be blank");
+        }
+        if self.text_records
+            && (!self.white.is_blank()
+                || !self.black.is_blank()
+                || self.wins_only
+                || self.tournament.is_some()
+                || self.annotator.is_some()
+                || self.eco.is_some()
+                || self.moves.is_some()
+                || self.elo.is_some()
+                || self.elo_difference.is_some()
+                || !self.results.is_any()
+                || self.endings.is_set()
+                || self.any_text.is_some()
+                || self.time_control.is_some())
+        {
+            return invalid("guiding text supports date and extra filter only");
+        }
+        for date in [self.date.from, self.date.to].into_iter().flatten() {
+            if !date.valid() {
+                return invalid("invalid calendar date");
+            }
+        }
+        if self.date.from.zip(self.date.to).is_some_and(|(a, b)| a.low() > b.high()) {
+            return invalid("reversed date range");
+        }
+        if let Some(r) = self.eco {
+            let valid = |c: EcoCode| c.code <= 499 && c.sub.is_none_or(|s| s <= 127);
+            if !valid(r.from)
+                || !valid(r.to)
+                || (r.from.code, r.from.sub.unwrap_or(0)) > (r.to.code, r.to.sub.unwrap_or(127))
+            {
+                return invalid("invalid ECO range");
+            }
+        }
+        for r in [self.moves, self.elo.map(|e| e.range)].into_iter().flatten() {
+            if r.from.is_some_and(|x| x < 0)
+                || r.to.is_some_and(|x| x < 0)
+                || r.from.zip(r.to).is_some_and(|(a, b)| a > b)
+                || (r.from.is_none() && r.to.is_none())
+            {
+                return invalid("invalid numeric range");
+            }
+        }
+        if self.elo_difference.is_some_and(|d| match d {
+            EloDifference::AtMost(n) | EloDifference::AtLeast(n) => n < 0,
+        }) {
+            return invalid("negative Elo difference");
+        }
+        Ok(())
+    }
+}
+
+impl PartialDate {
+    fn valid(self) -> bool {
+        if self.year == 0 || (self.month.is_none() && self.day.is_some()) {
+            return false;
+        }
+        let Some(m) = self.month else { return true };
+        let leap = self.year.is_multiple_of(4) && (!self.year.is_multiple_of(100) || self.year.is_multiple_of(400));
+        let days = match m {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 if leap => 29,
+            2 => 28,
+            _ => return false,
+        };
+        self.day.is_none_or(|d| d > 0 && d <= days)
+    }
+}

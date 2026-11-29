@@ -49,8 +49,14 @@ pub fn search(db: &Database, query: &GameDataQuery, threads: usize) -> QueryResu
 
 /// [`search`] with every option.
 pub fn search_with(db: &Database, query: &GameDataQuery, options: SearchOptions<'_>) -> QueryResult<Found> {
-    let compiled = Compiled::new(db, query)?;
     let cancelled = || options.cancelled.is_some_and(|f| f());
+    if cancelled() {
+        return Ok(Found::default());
+    }
+    let compiled = Compiled::new(db, query)?;
+    if cancelled() {
+        return Ok(Found::default());
+    }
     let total = db.records();
     let last = if options.last == 0 { total } else { options.last.min(total) };
     let mut chunks = Vec::new();
@@ -58,6 +64,9 @@ pub fn search_with(db: &Database, query: &GameDataQuery, options: SearchOptions<
     while at <= last {
         let end = at.saturating_add(CHUNK - 1).min(last);
         chunks.push((at, end));
+        if end == last {
+            break;
+        }
         at = end + 1;
     }
 
@@ -98,6 +107,9 @@ pub fn search_with(db: &Database, query: &GameDataQuery, options: SearchOptions<
     let mut ids: Vec<u32> = parts.into_iter().flatten().flatten().collect();
 
     let (mut replayed, mut failed) = (0, 0);
+    if compiled.endings.is_set() && !complete {
+        ids.clear();
+    }
     if compiled.endings.is_set() && complete {
         let batches: Vec<&[u32]> = ids.chunks(ENDING_CHUNK).collect();
         let replay_chunk = |batch: &&[u32]| -> Result<Option<(Vec<u32>, u64)>, Error> {

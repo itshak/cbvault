@@ -9,7 +9,7 @@ use super::text::Needle;
 use super::{
     EcoCode, EloDifference, EloMode, EloQuery, Endings, GameDataQuery, PlayerName, QueryError, QueryResult, ResultSet,
 };
-use crate::bridge::{Database, Filter, IdSet, Range};
+use crate::bridge::{Database, EntityIdSet, Filter, Range};
 
 /// A header record of either generation, with its source id, which the
 /// shared [`Head`] trait does not carry.
@@ -33,22 +33,22 @@ impl Record for crate::bridge::GameHeaderRef<'_> {
 /// The entity-id sets "any text" matched.
 #[derive(Debug)]
 struct AnyIds {
-    players: IdSet,
-    tournaments: IdSet,
-    annotators: IdSet,
-    sources: IdSet,
+    players: EntityIdSet,
+    tournaments: EntityIdSet,
+    annotators: EntityIdSet,
+    sources: EntityIdSet,
     negate: bool,
 }
 
 /// A query ready to test header records.
 #[derive(Debug)]
 pub(crate) struct Compiled {
-    white: Option<IdSet>,
-    black: Option<IdSet>,
+    white: Option<EntityIdSet>,
+    black: Option<EntityIdSet>,
     ignore_colours: bool,
     wins_only: bool,
-    tournament: Option<IdSet>,
-    annotator: Option<IdSet>,
+    tournament: Option<EntityIdSet>,
+    annotator: Option<EntityIdSet>,
     date: Option<(i32, i32)>,
     eco: Option<(u16, u16)>,
     moves: Option<Range>,
@@ -58,13 +58,14 @@ pub(crate) struct Compiled {
     pub(crate) endings: Endings,
     pub(crate) text_records: bool,
     any_text: Option<AnyIds>,
-    time_control: Option<IdSet>,
+    time_control: Option<EntityIdSet>,
     pub(crate) extra: Option<Filter>,
 }
 
 impl Compiled {
     /// Resolves `query`'s names in `db` and checks it can be answered.
     pub(crate) fn new(db: &Database, query: &GameDataQuery) -> QueryResult<Compiled> {
+        query.validate()?;
         let how = query.texts_match.0;
         let any_needle = query.any_text.as_ref().and_then(|any| Needle::new(&any.text, how));
         let white_line = Line::new(&query.white, query);
@@ -72,7 +73,7 @@ impl Compiled {
         let annotator_needle = query.annotator.as_deref().and_then(|t| Needle::new(t, how));
         // In 2CBH an annotator is a player, so the annotator is looked up in
         // the same pass (see `names::each_twocbh`).
-        let twocbh = db.twocbh_entities().is_some();
+        let twocbh = db.entity_source().as_twocbh().is_some();
         let annotator_in_players = twocbh && annotator_needle.is_some();
         // The White line, the Black line, the players of "any text" and a 2CBH
         // annotator share one pass over the player namebase.
@@ -103,7 +104,7 @@ impl Compiled {
             })?;
             (white_line.is_some().then_some(w), black_line.is_some().then_some(b), a, annotator_in_players.then_some(n))
         } else {
-            (None, None, IdSet::new(), None)
+            (None, None, EntityIdSet::default(), None)
         };
         if query.wins_only && white.is_none() {
             return Err(QueryError::Invalid("\"wins only\" needs a player in the White line"));
@@ -111,7 +112,7 @@ impl Compiled {
         if query.text_records && query.endings.is_set() {
             return Err(QueryError::Invalid("a guiding text has no final position"));
         }
-        let titled = |table: Table, text: &Option<String>| -> QueryResult<Option<IdSet>> {
+        let titled = |table: Table, text: &Option<String>| -> QueryResult<Option<EntityIdSet>> {
             let Some(needle) = text.as_deref().and_then(|t| Needle::new(t, how)) else { return Ok(None) };
             Ok(Some(names::ids_where(db, table, |a, b| needle.matches_folded(a) || needle.matches_folded(b))?))
         };
@@ -300,11 +301,11 @@ fn black_won(result: GameResult) -> bool {
 
 /// Whether `id` is in `set`; an absent set is no criterion.
 #[inline]
-fn in_set(set: &Option<IdSet>, id: i64) -> bool {
+fn in_set(set: &Option<EntityIdSet>, id: i64) -> bool {
     set.as_ref().is_none_or(|s| contains(s, id))
 }
 
 #[inline]
-fn contains(set: &IdSet, id: i64) -> bool {
-    u32::try_from(id).is_ok_and(|id| set.contains(id))
+fn contains(set: &EntityIdSet, id: i64) -> bool {
+    set.contains(id)
 }
