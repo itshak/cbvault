@@ -340,7 +340,11 @@ fn plans_stream_and_page_in_both_read_modes() {
             let db = Database::open_with_mode(&path, mode).unwrap();
             let mut mate = GameDataQuery::default();
             mate.endings.mate = true;
-            for query in [GameDataQuery::default(), white("Morphy"), mate] {
+            let elo = |min| GameDataQuery {
+                elo: Some(EloQuery { range: Range::at_least(min), mode: EloMode::One }),
+                ..Default::default()
+            };
+            for query in [GameDataQuery::default(), white("Morphy"), mate, elo(0), elo(2700)] {
                 let opts = SearchOptions { first: 2, last: 5, ..Default::default() };
                 let expected = cbvault::query::search_with(&db, &query, opts).unwrap();
                 for workers in [1, 2, 4] {

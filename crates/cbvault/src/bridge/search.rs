@@ -882,14 +882,26 @@ fn scan_ids_range_impl(
     pool: Option<&rayon::ThreadPool>,
 ) -> Result<IdScan> {
     let ranges = ranges_of(db, first, last);
-    let scan_chunk = |&(first, last): &(u32, u32)| -> Result<Vec<u32>> {
-        let mut out = Vec::new();
-        visit_filter_ids(db, first, last, filter, |id| out.push(id))?;
-        Ok(out)
-    };
-    let found: Vec<Vec<u32>> = collect_chunks(db, &ranges, threads, pool, scan_chunk)?;
     let records = ranges.iter().map(|(first, last)| u64::from(last - first + 1)).sum();
-    let ids = found.into_iter().flatten().collect::<Vec<_>>();
+    let ids = if threads <= 1 || ranges.len() <= 1 {
+        let mut ids = Vec::new();
+        for &(first, last) in &ranges {
+            visit_filter_ids(db, first, last, filter, |id| ids.push(id))?;
+        }
+        ids
+    } else {
+        let scan_chunk = |&(first, last): &(u32, u32)| -> Result<Vec<u32>> {
+            let mut out = Vec::new();
+            visit_filter_ids(db, first, last, filter, |id| out.push(id))?;
+            Ok(out)
+        };
+        let found: Vec<Vec<u32>> = collect_chunks(db, &ranges, threads, pool, scan_chunk)?;
+        let mut ids = Vec::with_capacity(found.iter().map(Vec::len).sum());
+        for part in found {
+            ids.extend(part);
+        }
+        ids
+    };
     let stats = SearchStats { records, matches: ids.len() as u64, threads: threads.max(1) };
     Ok(IdScan { ids, stats })
 }
@@ -927,7 +939,13 @@ impl HeaderPredicate for LiveEloAtLeast {
     }
 }
 
-fn visit_filter_ids(db: &Database, first: u32, last: u32, filter: &Filter, visit: impl FnMut(u32)) -> Result<()> {
+pub(crate) fn visit_filter_ids(
+    db: &Database,
+    first: u32,
+    last: u32,
+    filter: &Filter,
+    visit: impl FnMut(u32),
+) -> Result<()> {
     match filter {
         Filter::All => visit_matching_ids(db, first, last, &LiveGames, visit),
         Filter::EloAtLeast(min) => visit_matching_ids(db, first, last, &LiveEloAtLeast(*min), visit),

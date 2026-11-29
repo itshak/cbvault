@@ -5,7 +5,7 @@ use super::header::Compiled;
 use super::{GameDataQuery, QueryError, QueryResult, ending};
 use crate::bridge::{
     Database, SearchContext,
-    search::{ranges_of, ranges_sized, visit_matching_ids, visit_query_ids},
+    search::{ranges_of, ranges_sized, visit_filter_ids, visit_matching_ids, visit_query_ids},
 };
 use cbvault_chess::start::StartCache;
 use cbvault_format::error::Error;
@@ -96,8 +96,17 @@ impl<'db> QueryPlan<'db> {
         if options.cancelled.is_none() {
             let ranges = ranges_of(self.db, options.first, options.last);
             let mut total = Found { complete: true, ..Found::default() };
+            if context.threads() == 1 {
+                for (first, last) in ranges {
+                    let part = self.chunk(first, last, None, |id| total.ids.push(id))?;
+                    total.records += part.records;
+                    total.replayed += part.replayed;
+                    total.failed += part.failed;
+                }
+                return Ok(total);
+            }
             // Bound speculative match buffers, but amortize pool scheduling.
-            for wave in ranges.chunks(context.threads().saturating_mul(4)) {
+            for wave in ranges.chunks(context.threads().saturating_mul(16)) {
                 let parts = context.collect_ranges(self.db, wave, |&(first, last)| {
                     let mut ids = Vec::new();
                     let mut stats = self.chunk(first, last, None, |id| ids.push(id))?;
@@ -201,6 +210,8 @@ impl<'db> QueryPlan<'db> {
                         Err(_) => unreachable!("uncancellable replay"),
                     }
                 })?;
+            } else if let Some(filter) = self.compiled.simple_filter() {
+                visit_filter_ids(self.db, first, last, &filter, visit)?;
             } else {
                 visit_matching_ids(self.db, first, last, &self.compiled, visit)?;
             }

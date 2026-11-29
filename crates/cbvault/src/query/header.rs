@@ -170,6 +170,36 @@ impl Compiled {
         })
     }
 
+    /// Reuse the specialized bridge predicates only when the compiled query
+    /// is exactly equivalent. A positive minimum excludes unknown Elo values.
+    pub(crate) fn simple_filter(&self) -> Option<Filter> {
+        if self.white.is_some()
+            || self.black.is_some()
+            || self.wins_only
+            || self.tournament.is_some()
+            || self.annotator.is_some()
+            || self.date.is_some()
+            || self.eco.is_some()
+            || self.moves.is_some()
+            || self.elo_difference.is_some()
+            || !self.results.is_any()
+            || self.endings.is_set()
+            || self.text_records
+            || self.any_text.is_some()
+            || self.time_control.is_some()
+            || self.extra.is_some()
+        {
+            return None;
+        }
+        match self.elo {
+            None => Some(Filter::All),
+            Some(EloQuery { range, mode: EloMode::One }) if range.to.is_none() => {
+                range.from.map(|min| Filter::EloAtLeast(min.max(1)))
+            }
+            _ => None,
+        }
+    }
+
     /// Whether records of `kind` are searched at all: games, or guiding texts
     /// when the "Text" box is ticked.
     #[inline]

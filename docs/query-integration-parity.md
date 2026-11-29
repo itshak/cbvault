@@ -43,3 +43,21 @@ A local paired rerun of all 48 B comparisons (20k, 100k, 1M; both formats and
 I/O modes; 1/4 workers; 2 warmups, 7 samples) passed every existing median
 and p95 threshold with unchanged exact ID fingerprints. Full A and
 cross-platform revalidation and private acceptance are still required.
+
+### Simple-predicate and scheduling follow-up
+
+Candidate 6819e05 passed 198/204 equivalent comparisons, with six timing
+failures (four A classic all/Elo and two B native positioned ID cases).
+All generated correctness and eight resource groups passed. The follow-up
+uses the same specialized bridge traversal for exactly equivalent simple
+Game Data predicates, excludes missing ratings even for nonpositive lower
+bounds, removes per-chunk result allocation for serial materialization,
+reserves the exact final ID capacity for parallel bridge scans, and
+amortizes scheduling only on the uncancellable materializing path.
+The streaming and bounded page paths retain their prior resource budgets.
+
+A focused local experiment covering all six previous failures, separately
+with seven and twenty-one measured paired samples and two warmups, passed
+12/12 timing comparisons and exact result checks. This is diagnostic
+evidence, not a substitute for the complete frozen-candidate benchmark
+matrix or private acceptance. Thresholds are unchanged.
