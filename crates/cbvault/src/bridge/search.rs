@@ -1874,11 +1874,19 @@ impl<'db> SelectedReplay<'db> {
         let what = Walked::at(id, at);
         if db.generation() == super::Generation::TwoCbh {
             let moves = db.moves_segment()?;
-            let reader = self
-                .native
-                .get_or_insert_with(|| cbvault_format::twocbh::segment::SegmentReader::new(moves, 64 * 1024));
-            let frame = reader.record(at)?;
-            let game = cbvault_format::twocbh::moves::GameMoves::from_record(moves.path(), frame.record())?;
+            // Keep the mapped fast path as a borrowed validated record.
+            // Only positioned I/O benefits from a per-chunk read-ahead window.
+            let frame;
+            let record = if moves.db_file().as_slice().is_some() {
+                moves.record_view_into(at, &mut self.scratch)?
+            } else {
+                let reader = self
+                    .native
+                    .get_or_insert_with(|| cbvault_format::twocbh::segment::SegmentReader::new(moves, 64 * 1024));
+                frame = reader.record(at)?;
+                frame.record()
+            };
+            let game = cbvault_format::twocbh::moves::GameMoves::from_record(moves.path(), record)?;
             let start = cbvault_chess::v2::decode_v2_start(&game)?;
             let initial = start_board_cached(&start, &mut self.cache)?;
             cbvault_chess::v2::walk_v2_from(what, &game, &start, sink)?;
