@@ -136,8 +136,7 @@ fn mode(m: u8) -> Result<(&'static [u8; 256], bool, bool)> {
 struct CompactCode {
     kind: u8,
     index: u8,
-    dx: i8,
-    dy: i8,
+    geometry: u8,
 }
 const KING_CODE: u8 = 4;
 const PAWN_CODE: u8 = 5;
@@ -174,7 +173,7 @@ const fn compact_code(code: u8, white: bool) -> CompactCode {
         227..=234 => (3, 2, KNIGHT[(code - 227) as usize]),
         _ => (SPECIAL_CODE, 0, (0, 0)),
     };
-    CompactCode { kind, index, dx, dy }
+    CompactCode { kind, index, geometry: ((dx as u8 & 7) << 3) | (dy as u8 & 7) }
 }
 const fn compact_table(white: bool) -> [CompactCode; 256] {
     let mut t = [compact_code(0, white); 256];
@@ -186,6 +185,26 @@ const fn compact_table(white: bool) -> [CompactCode; 256] {
     t
 }
 static COMPACT: [[CompactCode; 256]; 2] = [compact_table(false), compact_table(true)];
+
+// A displacement is a pair of modulo-eight coordinates, so only 64
+// distinct geometries exist, regardless of the numbered piece or side.
+// The complete destination table fits in 4 KiB.
+const fn geometry_table() -> [[u8; 64]; 64] {
+    let mut table = [[0; 64]; 64];
+    let mut delta = 0;
+    while delta < 64 {
+        let mut from = 0;
+        while from < 64 {
+            let file = ((from >> 3) + (delta >> 3)) & 7;
+            let rank = ((from & 7) + (delta & 7)) & 7;
+            table[delta][from] = (rank * 8 + file) as u8;
+            from += 1;
+        }
+        delta += 1;
+    }
+    table
+}
+static GEOMETRY: [[u8; 64]; 64] = geometry_table();
 
 struct Walker<'v, S> {
     what: GameRef,
@@ -336,6 +355,7 @@ impl<S: MoveSink> Walker<'_, S> {
 
     /// The move from ChessBase square `from` by `delta`, each coordinate
     /// taken modulo 8.
+    #[cfg(test)]
     #[inline(always)]
     fn step(&self, from: u8, delta: (i8, i8), promotion: Option<Role>) -> Move {
         let x = ((from / 8) as i8 + delta.0) & 7;
@@ -413,7 +433,7 @@ impl<S: MoveSink> Walker<'_, S> {
                 .get(d.index as usize)
                 .ok_or_else(|| self.fail(format!("no {:?} number {}", KINDS[kind as usize], d.index + 1)))?,
         };
-        let mv = self.step(from, (d.dx, d.dy), None);
+        let mv = Move::new(Square(from_cb_square(from)), Square(GEOMETRY[d.geometry as usize][from as usize]), None);
         if d.kind == PAWN_CODE && (mv.to().rank() == 0 || mv.to().rank() == 7) {
             return Err(self.fail("a promotion in a one-byte move".into()));
         }
@@ -667,6 +687,21 @@ mod compact_table_tests {
                 .ok_or_else(|| self.fail(format!("no {:?} number {}", KINDS[kind], index + 1)))?;
             self.ordinary(self.step(from, delta, None), u16::from(code))
         }
+    }
+
+    #[test]
+    fn geometry_matches_every_wrapped_displacement_and_origin() {
+        for dx in -7i8..=7 {
+            for dy in -7i8..=7 {
+                let d = ((dx as u8 & 7) << 3) | (dy as u8 & 7);
+                for from in 0..64u8 {
+                    let file = ((from / 8) as i8 + dx) & 7;
+                    let rank = ((from % 8) as i8 + dy) & 7;
+                    assert_eq!(GEOMETRY[d as usize][from as usize], (rank * 8 + file) as u8);
+                }
+            }
+        }
+        assert_eq!(std::mem::size_of_val(&GEOMETRY), 4096);
     }
 
     #[test]
