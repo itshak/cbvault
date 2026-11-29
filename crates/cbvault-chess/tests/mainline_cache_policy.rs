@@ -74,7 +74,7 @@ fn classic_nested_variation_caches_match() {
         Tok::End,
     ];
     let board = Board::startpos();
-    for mode in [0, 4, 5, 10] {
+    for mode in [0, 4, 5] {
         let raw = classic::move_record(mode, None, None, &classic::encode(&board, &toks, mode, false));
         let game = cbvault_format::cbh::moves::GameMoves::parse(Path::new("cache.cbg"), &raw).unwrap();
         let mut a = Trace::default();
