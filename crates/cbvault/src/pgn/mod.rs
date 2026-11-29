@@ -37,6 +37,7 @@ pub use split::{split_game_ranges, split_games};
 pub mod parallel;
 pub use parallel::{
     DEFAULT_BATCH, ExportStats, export_parallel, export_range, export_range_from, export_span, export_span_report,
+    export_span_report_with_options, export_span_with_options,
 };
 
 use std::io::{self, Write};
