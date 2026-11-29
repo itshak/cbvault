@@ -35,8 +35,8 @@ for mode in mapped positioned; do
     opts=()
     [[ "$mode" != positioned ]] || opts+=(--no-mmap)
     for threads in 1 4; do
-        "$cli" verify "$CBVAULT_TEST_DB" --threads "$threads" "${opts[@]}" --limit-failures 100 --json > "$report/classic-$mode-$threads.json" 2> "$report/classic-$mode-$threads.err" || fail=1
-        "$cli" verify "$CBVAULT_TEST_DB_2CBH" --threads "$threads" "${opts[@]}" --limit-failures 100 --json > "$report/native-$mode-$threads.json" 2> "$report/native-$mode-$threads.err" || fail=1
+        "$cli" verify "$CBVAULT_TEST_DB" --threads "$threads" ${opts[@]+"${opts[@]}"} --limit-failures 100 --json > "$report/classic-$mode-$threads.json" 2> "$report/classic-$mode-$threads.err" || fail=1
+        "$cli" verify "$CBVAULT_TEST_DB_2CBH" --threads "$threads" ${opts[@]+"${opts[@]}"} --limit-failures 100 --json > "$report/native-$mode-$threads.json" 2> "$report/native-$mode-$threads.err" || fail=1
     done
 done
 # Classic gold produces a report rather than a strict exit status; inspect all

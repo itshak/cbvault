@@ -647,6 +647,8 @@ fn run(
         pre.truncate(gold.len());
         pre
     });
+    let base_stem = cbvault::stem_of(base);
+    let base = base_stem.as_path();
     let headers = Headers::open(base).expect("headers");
     let entities = Entities::open(base).expect("entities");
     let annotations = Annotations::open(base).expect("the .cba file");

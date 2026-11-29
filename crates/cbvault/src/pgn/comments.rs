@@ -214,7 +214,6 @@ impl Commentary<'_> {
     pub(super) fn game_comment(&mut self, out: &mut String) -> Result<()> {
         let (anns, index) = (self.anns, self.index);
         let items = [range(index, GAME_POSITION), &[][..]];
-        write_training_before(out, anns, items[0])?;
         self.parts.clear();
         graphics(self.parts, anns, items)?;
         medals(self.parts, anns, items)?;
@@ -223,6 +222,7 @@ impl Commentary<'_> {
             part.token = true;
             part.text.push_str(self.evp);
         }
+        training(self.parts, anns, items[0])?;
         texts(self.parts, anns, items, true)?;
         texts(self.parts, anns, items, false)?;
         comment(out, self.parts, "", " ");
@@ -235,12 +235,11 @@ impl Notes for Commentary<'_> {
         let (anns, index) = (self.anns, self.index);
         let move_idx = if anns.is_classic() { at.stored } else { at.pgn } as i32;
         let items = range(index, move_idx);
-        let wrote_tqu = write_training_before(out, anns, items)?;
         self.parts.clear();
+        training(self.parts, anns, items)?;
         texts(self.parts, anns, [items, &[][..]], true)?;
         // The comment trails a space: it lands before the move's number.
-        let wrote_text = comment(out, self.parts, "", " ");
-        Ok(wrote_tqu || wrote_text)
+        Ok(comment(out, self.parts, "", " "))
     }
 
     fn after(&mut self, at: At, out: &mut String) -> Result<bool> {
@@ -804,6 +803,24 @@ fn raw_mixed_text(bytes: &[u8]) -> bool {
     bytes.iter().position(|&b| b >= 0x80).is_some_and(|at| error.valid_up_to() > at)
 }
 
+/// Pushes `[%tqu ...]` part(s) from any `0x09` training question annotation at the move.
+fn training(parts: &mut Parts, anns: AnnotationsRef<'_>, items: &[(i32, u32)]) -> Result<()> {
+    let classic = anns.is_classic();
+    for &(_, offset) in items {
+        let Annotation::Other { code: 0x09, data } = anns.annotation_at(offset)? else { continue };
+        let t = Training::parse(data, classic).ok_or_else(|| {
+            Error::corrupt("<training>", u64::from(offset), "unrecognized or truncated training annotation")
+        })?;
+        if matches!(t.kind, TrainingKind::Other(_)) {
+            return Err(Error::corrupt("<training>", u64::from(offset), "unsupported training question kind"));
+        }
+        let part = parts.push(Sep::Space);
+        part.token = true;
+        write_tqu_tag(&mut part.text, &t);
+    }
+    Ok(())
+}
+
 /// Emits standalone `{[%tqu ...]}` before-move comment(s) from any `0x09`
 /// training question annotation at the move.
 fn write_training_before(out: &mut String, anns: AnnotationsRef<'_>, items: &[(i32, u32)]) -> Result<bool> {
@@ -827,9 +844,18 @@ fn write_training_before(out: &mut String, anns: AnnotationsRef<'_>, items: &[(i
 
 fn push_tqu_quoted(out: &mut String, s: &str) {
     out.push('"');
-    let mut pending_space = false;
+    let mut pending_spaces = 0usize;
     let mut started = false;
     for ch in s.chars() {
+        if ch == DIAGRAM || ch == '\u{e005}' {
+            for _ in 0..pending_spaces {
+                out.push(' ');
+            }
+            pending_spaces = 0;
+            out.push_str("[#]");
+            started = true;
+            continue;
+        }
         let ch = match ch {
             '"' => '\'',
             '{' | '[' => '(',
@@ -840,14 +866,14 @@ fn push_tqu_quoted(out: &mut String, s: &str) {
         };
         if ch == ' ' {
             if started {
-                pending_space = true;
+                pending_spaces += 1;
             }
             continue;
         }
-        if pending_space {
+        for _ in 0..pending_spaces {
             out.push(' ');
-            pending_space = false;
         }
+        pending_spaces = 0;
         out.push(ch);
         started = true;
     }
@@ -870,18 +896,20 @@ fn write_tqu_tag(out: &mut String, t: &Training) {
     for e in &t.questions {
         add_lang(e.language);
     }
-    for e in &t.hints1 {
-        add_lang(e.language);
-    }
-    for e in &t.hints2 {
-        add_lang(e.language);
-    }
-    for sol in &t.solutions {
-        for e in &sol.choices {
+    if t.questions.is_empty() {
+        for e in &t.hints1 {
             add_lang(e.language);
         }
-        for e in &sol.feedback {
+        for e in &t.hints2 {
             add_lang(e.language);
+        }
+        for sol in &t.solutions {
+            for e in &sol.choices {
+                add_lang(e.language);
+            }
+            for e in &sol.feedback {
+                add_lang(e.language);
+            }
         }
     }
     if langs.is_empty() {
@@ -924,11 +952,16 @@ fn write_tqu_tag(out: &mut String, t: &Training) {
             }
             out.push(',');
             let fb = find_lang_text(&sol.feedback, lang)
-                .or_else(|| sol.feedback.first().map(|f| f.text.as_str()))
+                .or_else(|| {
+                    sol.feedback
+                        .iter()
+                        .find(|f| language::to_cb_pgn_code(f.language).is_some())
+                        .map(|f| f.text.as_str())
+                })
                 .unwrap_or("");
             push_tqu_quoted(out, fb);
             out.push(',');
-            push_number(out, i64::from(sol.points as i8));
+            push_number(out, i64::from(sol.points));
         }
     }
     out.push(']');
@@ -1134,4 +1167,49 @@ pub(super) fn write_evp(out: &mut String, entries: &[Evaluation]) {
         let _ = write!(out, ",{}", e.profile_value());
     }
     out.push(']');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cbvault_format::game::annotations::training::{
+        LocalizedText, Training, TrainingKind, TrainingMove, TrainingSolution,
+    };
+
+    #[test]
+    fn tqu_preserves_spaces_diagram_unsigned_points_and_language_rules() {
+        let mut quoted = String::new();
+        push_tqu_quoted(&mut quoted, "  Good!!  Move \u{017e} [ok]  ");
+        assert_eq!(quoted, "\"Good!!  Move [#] (ok)\"");
+
+        let t = Training {
+            kind: TrainingKind::Move,
+            time_limit: 300,
+            points: 10,
+            questions: vec![LocalizedText { language: 0, text: "Find win".into() }],
+            extras: Vec::new(),
+            hints1: Vec::new(),
+            hints2: Vec::new(),
+            solutions: vec![
+                TrainingSolution {
+                    move_bytes: Some(TrainingMove { from: 4, to: 5, promo: 0 }),
+                    points: 254,
+                    choices: Vec::new(),
+                    feedback: vec![LocalizedText { language: 7, text: ".5 52".into() }],
+                },
+                TrainingSolution {
+                    move_bytes: Some(TrainingMove { from: 12, to: 14, promo: 0 }),
+                    points: 10,
+                    choices: Vec::new(),
+                    feedback: vec![LocalizedText { language: 1, text: "Stark!".into() }],
+                },
+            ],
+            raw_payload: Vec::new(),
+            trailing: Vec::new(),
+            declared_size: None,
+        };
+        let mut tag = String::new();
+        write_tqu_tag(&mut tag, &t);
+        assert_eq!(tag, "[%tqu \"En\",\"Find win\",\"\",\"\",\"a5a6\",\"\",254,\"b5b7\",\"Stark!\",10]");
+    }
 }
