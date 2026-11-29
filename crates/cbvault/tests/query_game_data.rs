@@ -359,6 +359,7 @@ fn plans_stream_and_page_in_both_read_modes() {
                     }
                     assert_eq!(actual, expected.ids);
                     assert!(pages.page(pages.count(), 100).unwrap().is_empty());
+                    assert!(matches!(pages.page_with_cancel(0, 1, Some(&|| true)), Err(QueryError::Cancelled)));
                 }
             }
         }

@@ -50,7 +50,7 @@ Every supported criterion is optional; an empty query matches every live game. S
 | Time control | `time_control` | `--time-control classical\|rapid\|blitz\|correspondence` | From the tournament's type byte: **2CBH only**. A classic database answers `QueryError::Unsupported` (its `.cbt` type byte is not decoded) |
 
 Texts are compared case-insensitively and with the accents of Latin letters
-removed, so `gonzalez` finds `González` and the decomposed Latin spelling. Full non-Latin canonical normalization is not yet claimed.
+removed, so `gonzalez` finds `González` and the decomposed Latin spelling. Canonical Unicode decomposition and recomposition also equate composed/decomposed non-Latin spellings without dropping non-Latin accents. This is lowercasing with the documented Latin expansions and Greek sigma equivalence, not full Unicode case folding.
 
 A bridge `Filter` can be added as one more criterion with
 `GameDataQuery::extra`.

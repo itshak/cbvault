@@ -25,8 +25,21 @@ the comparison baseline (GigaChess 0.1.10); B/C use GigaChess 0.3.0.
 | CLI listing, JSON, PGN | Original CLI tests retained; metadata-only listing, exact count with bounded list, error on invalid options or partial export, safe output, ID-only listing for local oracle |
 | Original docs and benchmark | Retained, labeled original; paired exact-ID generated harness added |
 
-Full Unicode canonical normalization, remaining malformed/setup cases, timed concurrency,
+Canonical Unicode normalization and cancellable page reads are implemented; remaining malformed/setup cases, timed concurrency,
 full paired workloads and RSS,
 and real ChessBase membership are outstanding. No release or archival until
 the corresponding OpenSpec gates are met. This ledger is implementation
 coverage, not a claim of complete ChessBase parity.
+
+### Bridge optimization follow-up
+
+The first expanded generated run passed 156/156 equivalent A comparisons
+and 39/48 equivalent B comparisons. The 36 remaining A cases were explicitly
+unsupported by the original classic positioned reader; candidate exact-ID
+checks passed. The B failures motivated specializing all-game and minimum-Elo
+predicates outside the record loop, decoding only fields needed by a filter,
+and passing concrete native headers directly through the shared Head contract.
+A local paired rerun of all 48 B comparisons (20k, 100k, 1M; both formats and
+I/O modes; 1/4 workers; 2 warmups, 7 samples) passed every existing median
+and p95 threshold with unchanged exact ID fingerprints. Full A and
+cross-platform revalidation and private acceptance are still required.

@@ -3,7 +3,7 @@
 - [x] 1.1 Record original PR #9 head and both original commit authors; freeze latest release candidate B, document any divergence from initial 2d15c7c; inspect PR #9 status and contributor feedback. Import preserving authorship and license, no fork writes.
 - [ ] 1.2 Reconcile imported search-game-data OpenSpec with this superset; create feature/flag/test parity ledger and record intentional corrections. Validate both deltas; avoid conflicting requirements. Do not archive unfinished work.
 - [ ] 1.3 Establish reproducible independent A/B/C benchmark runner and correctness oracle before optimization. Capture A and B on identical generated data; minimal instrumentation only, recorded separately.
-- [ ] 1.4 Inventory existing final-acceptance, CI, benchmark and provenance rules; add candidate branch/PR or workflow_dispatch coverage. Preserve prior gates; automatically test intermediate integration pushes and use additional CI experiments as useful.
+- [x] 1.4 Inventory existing final-acceptance, CI, benchmark and provenance rules; add candidate branch/PR or workflow_dispatch coverage. Preserve prior gates; automatically test intermediate integration pushes and use additional CI experiments as useful.
 
 ## 2. Correctness first
 
@@ -11,13 +11,13 @@
 - [x] 2.2 Define and test guiding-text predicates and incompatible combinations; fix silent ignored criteria; retain guiding-text support in both applicable formats.
 - [x] 2.3 Validate typed Rust queries and CLI input: actual calendar dates, partial dates, reversed bounds, invalid ECO, blank negation, negative rating differences, conflicting CLI options; preserve legacy Filter contracts.
 - [ ] 2.4 Validate independent reference semantics for wins-only, missing Elo, average rounding, difference, mixed result/endings, check vs mate, tournament contains, time-control unknown/mixed and guiding-text combinations. Document unestablished fields and explicit errors; no invented format bits.
-- [ ] 2.5 Add complete Unicode canonical folding tests, including decomposed accents, original Latin expansions, non-Latin casing and exact/prefix/contains behavior; share normalization and retain all original tests.
+- [x] 2.5 Add complete Unicode canonical folding tests, including decomposed accents, original Latin expansions, non-Latin casing and exact/prefix/contains behavior; share normalization and retain all original tests.
 - [ ] 2.6 Add sparse/deleted/missing/zero/large i64 entity-ID tests, correct 2CBH source/tag and annotator identity; preserve corrected existing PGN metadata.
 - [ ] 2.7 Fix native setup/Chess960 handling, null moves, castling, promotions and final-position error accounting. Add genuine mate, check, stalemate, custom setup and corrupt-record cases; no double decode/replay.
 
 ## 3. Unified architecture and functionality
 
-- [x] 3.1 Migrate contributor's GameDataQuery and CLI to current EntitySource, EntityIdSet, canonical visitors, SearchHeader, shared predicate and range machinery. Remove duplicate wire decoding and duplicate scanner infrastructure.
+- [x] 3.1 Migrate contributor's GameDataQuery and CLI to current EntitySource, EntityIdSet, canonical visitors, Head, shared predicate and range machinery. Remove duplicate wire decoding and duplicate scanner infrastructure.
 - [x] 3.2 Factor shared execution across Filter and GameDataQuery; use SearchContext, bounded scheduling and cancellation; support reusable query compilation, deterministic full-ID/stream/page APIs and exact counts. Maintain existing consumers.
 - [ ] 3.3 Reuse cached normalized indexes where semantics agree; extend shared indexing/visitors as needed for first/last, title/place and contains/negated matching. Benchmark cold, warm, repeated and changed queries; memory bounds and cancellation during name work.
 - [ ] 3.4 Integrate native Start/StartCache and MoveSink for final mainline classification; no unnecessary metadata/annotations or FEN roundtrip. Provide generic extension boundaries for future search categories, without implementing them.

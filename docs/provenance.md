@@ -182,3 +182,12 @@ State: `planned` until the porting task lands; then `ported`/`ported (chess swap
 - `cbvault-format::game::annotations::training` (`0x09` training decoder), `cbvault-format::game::annotations::details` (`0x08`/`0x14`/`0x15`/`0x18`/`0x1c`/`0x20`/`0x22`/`0x23`), and `cbvault-format::game::guiding` (`GuidingText` `v1`/`v3`/`v5`): original clean-room implementations derived from empirical inspection of local ChessBase databases and exports.
 
 The classic namebase consolidation reuses the existing attributed MIT-derived format parser and original bridge implementation; no additional upstream code was imported.
+
+### Unicode normalization in Game Data search
+
+The external registry dependency `unicode-normalization` 0.1.26 provides
+Unicode canonical decomposition/composition and combining-mark classification.
+It is licensed (MIT OR Apache-2.0) AND Unicode-3.0; no dependency implementation
+or Unicode data tables are copied into the cbvault tree. CBVault's own code
+remains MIT. The original contributor's explicit Latin letter expansions
+are retained; non-Latin marks remain significant.

@@ -25,6 +25,7 @@ cbvault-format.workspace = true
 cbvault-chess.workspace = true
 gigachess.workspace = true
 rayon.workspace = true
+unicode-normalization = "0.1.26"
 
 
 

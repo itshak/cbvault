@@ -2,7 +2,7 @@
 //! entity-id set, every range to integers, so that testing a header record is
 //! a handful of integer comparisons and no allocation.
 
-use cbvault_format::game::{GameResult, RecordKind};
+use cbvault_format::game::{GameResult, Head, RecordKind};
 
 use super::names::{self, Table};
 use super::text::Needle;
@@ -11,7 +11,7 @@ use super::{
 };
 use crate::bridge::{Database, EntityIdSet, Filter, Range};
 
-use crate::bridge::search::{HeaderPredicate, SearchHeader};
+use crate::bridge::search::HeaderPredicate;
 
 /// The entity-id sets "any text" matched.
 #[derive(Debug)]
@@ -181,7 +181,7 @@ impl Compiled {
     /// [`Compiled::extra`] is tested by the caller, which knows the record's
     /// concrete type.
     #[inline]
-    pub(crate) fn matches<H: SearchHeader>(&self, header: &H) -> bool {
+    pub(crate) fn matches<H: Head>(&self, header: &H) -> bool {
         if self.text_records {
             return self.date_ok(header);
         }
@@ -197,7 +197,7 @@ impl Compiled {
             && self.any_text_ok(header)
     }
 
-    fn players_ok<H: SearchHeader>(&self, header: &H) -> bool {
+    fn players_ok<H: Head>(&self, header: &H) -> bool {
         if self.white.is_none() && self.black.is_none() {
             return true;
         }
@@ -213,14 +213,14 @@ impl Compiled {
         (straight && white_won(result)) || (swapped && black_won(result))
     }
 
-    fn date_ok<H: SearchHeader>(&self, header: &H) -> bool {
+    fn date_ok<H: Head>(&self, header: &H) -> bool {
         let Some((low, high)) = self.date else { return true };
         let date = header.played_date();
         let key = super::key(date.year(), date.month(), date.day());
         date.year() != 0 && (low..=high).contains(&key)
     }
 
-    fn eco_ok<H: SearchHeader>(&self, header: &H) -> bool {
+    fn eco_ok<H: Head>(&self, header: &H) -> bool {
         let Some((low, high)) = self.eco else { return true };
         match header.eco() {
             eco @ cbvault_format::game::Eco::Code { .. } => (low..=high).contains(&eco.field()),
@@ -229,7 +229,7 @@ impl Compiled {
     }
 
     #[inline]
-    fn elo_ok<H: SearchHeader>(&self, header: &H) -> bool {
+    fn elo_ok<H: Head>(&self, header: &H) -> bool {
         if self.elo.is_none() && self.elo_difference.is_none() {
             return true;
         }
@@ -267,13 +267,13 @@ impl Compiled {
             || (r.both_lost && result == GameResult::BothLost)
     }
 
-    fn any_text_ok<H: SearchHeader>(&self, header: &H) -> bool {
+    fn any_text_ok<H: Head>(&self, header: &H) -> bool {
         let Some(any) = &self.any_text else { return true };
         let hit = contains(&any.players, header.white())
             || contains(&any.players, header.black())
             || contains(&any.tournaments, header.tournament())
             || contains(&any.annotators, header.annotator())
-            || contains(&any.sources, header.source_id());
+            || contains(&any.sources, header.source());
         hit != any.negate
     }
 }
@@ -329,7 +329,7 @@ fn contains(set: &EntityIdSet, id: i64) -> bool {
 
 impl HeaderPredicate for Compiled {
     #[inline(always)]
-    fn accepts<H: SearchHeader>(&self, id: u32, header: &H) -> bool {
+    fn accepts<H: Head>(&self, id: u32, header: &H) -> bool {
         !header.is_deleted()
             && self.wants(header.kind())
             && self.matches(header)

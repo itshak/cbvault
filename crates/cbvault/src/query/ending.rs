@@ -18,12 +18,13 @@ pub enum Ending {
     Other,
 }
 
-#[derive(Default)]
-struct FinalBoard {
+struct FinalBoard<'a> {
+    cancelled: Option<&'a (dyn Fn() -> bool + Sync)>,
+    stopped: std::cell::Cell<bool>,
     main: bool,
     last: Option<Board>,
 }
-impl MoveSink for FinalBoard {
+impl MoveSink for FinalBoard<'_> {
     fn play(&mut self, _: &Board, _: u16, main: bool) {
         self.main = main;
     }
@@ -34,6 +35,11 @@ impl MoveSink for FinalBoard {
     }
     fn branch(&mut self) {}
     fn resume(&mut self) {}
+    fn stopped(&self) -> bool {
+        let stop = self.stopped.get() || self.cancelled.is_some_and(|f| f());
+        self.stopped.set(stop);
+        stop
+    }
     fn wants_checkers(&self) -> bool {
         true
     }
@@ -43,16 +49,31 @@ impl MoveSink for FinalBoard {
 }
 
 /// Classify the actual native start or final mainline board once.
-pub(crate) fn ending(db: &Database, id: u32, scratch: &mut Vec<u8>, cache: &mut StartCache) -> Option<Ending> {
-    let mut sink = FinalBoard::default();
-    let initial = walk_selected(db, id, scratch, cache, &mut sink).ok()?;
+pub(crate) fn ending(
+    db: &Database,
+    id: u32,
+    scratch: &mut Vec<u8>,
+    cache: &mut StartCache,
+    cancelled: Option<&(dyn Fn() -> bool + Sync)>,
+) -> Result<Option<Ending>, super::QueryError> {
+    let mut sink = FinalBoard { cancelled, stopped: std::cell::Cell::new(false), main: false, last: None };
+    if sink.stopped() {
+        return Err(super::QueryError::Cancelled);
+    }
+    let initial = walk_selected(db, id, scratch, cache, &mut sink);
+    if sink.stopped() {
+        return Err(super::QueryError::Cancelled);
+    }
+    let Ok(initial) = initial else {
+        return Ok(None);
+    };
     let board = sink.last.unwrap_or(initial);
     let check = board.in_check();
     let stuck = board.legal_moves().is_empty();
-    Some(match (check, stuck) {
+    Ok(Some(match (check, stuck) {
         (true, true) => Ending::Mate,
         (false, true) => Ending::Stalemate,
         (true, false) => Ending::Check,
         (false, false) => Ending::Other,
-    })
+    }))
 }

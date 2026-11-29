@@ -257,24 +257,6 @@ impl Range {
     }
 }
 
-/// The one search-only header field not present in the shared Head trait.
-pub trait SearchHeader: Head {
-    /// The source entity ID of a game.
-    fn source_id(&self) -> i64;
-}
-
-impl SearchHeader for cbvault_format::cbh::GameHeader {
-    fn source_id(&self) -> i64 {
-        i64::from(self.source())
-    }
-}
-
-impl SearchHeader for GameHeaderRef<'_> {
-    fn source_id(&self) -> i64 {
-        self.source()
-    }
-}
-
 /// A predicate over one header record, in its resolved form.
 ///
 /// Every variant is a comparison of a field the record already holds, so the
@@ -402,22 +384,25 @@ impl Filter {
 
     /// Applies a resolved header filter uniformly to classic and 2CBH.
     /// IDs are compared as i64 because v2 entity identifiers are 64-bit.
-    pub fn matches<H: SearchHeader>(&self, id: u32, header: &H) -> bool {
-        let (welo, belo) = header.elo();
-        let (round, subround) = header.round();
-        let white = header.white();
-        let black = header.black();
+    pub fn matches<H: Head>(&self, id: u32, header: &H) -> bool {
         match self {
             Filter::All => true,
-            Filter::WhiteEloAtLeast(min) => welo >= *min,
-            Filter::BlackEloAtLeast(min) => belo >= *min,
-            Filter::EloAtLeast(min) => welo >= *min || belo >= *min,
-            Filter::WhiteEloBetween(range) => range.contains(welo),
-            Filter::BlackEloBetween(range) => range.contains(belo),
-            Filter::EloBetween(range) => range.contains(welo) || range.contains(belo),
+            Filter::WhiteEloAtLeast(min) => header.elo().0 >= *min,
+            Filter::BlackEloAtLeast(min) => header.elo().1 >= *min,
+            Filter::EloAtLeast(min) => {
+                let (white, black) = header.elo();
+                white >= *min || black >= *min
+            }
+            Filter::WhiteEloBetween(range) => range.contains(header.elo().0),
+            Filter::BlackEloBetween(range) => range.contains(header.elo().1),
+            Filter::EloBetween(range) => {
+                let (white, black) = header.elo();
+                range.contains(white) || range.contains(black)
+            }
             Filter::YearBetween(range) => range.contains(i32::from(header.played_date().year())),
             Filter::Result(want) => header.result() == *want,
             Filter::Round { round: want, sub } => {
+                let (round, subround) = header.round();
                 round == i32::from(*want) && sub.is_none_or(|s| subround == i32::from(s))
             }
             Filter::Eco { code, sub } => match header.eco() {
@@ -425,13 +410,13 @@ impl Filter {
                 _ => false,
             },
             Filter::Players { side, ids } => match side {
-                PlayerSide::White => ids.contains(white),
-                PlayerSide::Black => ids.contains(black),
-                PlayerSide::Either => ids.contains(white) || ids.contains(black),
+                PlayerSide::White => ids.contains(header.white()),
+                PlayerSide::Black => ids.contains(header.black()),
+                PlayerSide::Either => ids.contains(header.white()) || ids.contains(header.black()),
             },
             Filter::Tournament(ids) => ids.contains(header.tournament()),
             Filter::Annotator(ids) => ids.contains(header.annotator()),
-            Filter::Source(ids) => ids.contains(header.source_id()),
+            Filter::Source(ids) => ids.contains(header.source()),
             Filter::Ids(ids) => ids.contains(id),
             Filter::AllOf(a, b) => a.matches(id, header) && b.matches(id, header),
             Filter::AnyOf(a, b) => a.matches(id, header) || b.matches(id, header),
@@ -899,7 +884,7 @@ fn scan_ids_range_impl(
     let ranges = ranges_of(db, first, last);
     let scan_chunk = |&(first, last): &(u32, u32)| -> Result<Vec<u32>> {
         let mut out = Vec::new();
-        visit_matching_ids(db, first, last, filter, |id| out.push(id))?;
+        visit_filter_ids(db, first, last, filter, |id| out.push(id))?;
         Ok(out)
     };
     let found: Vec<Vec<u32>> = collect_chunks(db, &ranges, threads, pool, scan_chunk)?;
@@ -911,13 +896,42 @@ fn scan_ids_range_impl(
 
 /// Resolved header predicates share the same generation-aware reader.
 pub(crate) trait HeaderPredicate: Sync {
-    fn accepts<H: SearchHeader>(&self, id: u32, header: &H) -> bool;
+    fn accepts<H: Head>(&self, id: u32, header: &H) -> bool;
 }
 
 impl HeaderPredicate for Filter {
     #[inline(always)]
-    fn accepts<H: SearchHeader>(&self, id: u32, header: &H) -> bool {
+    fn accepts<H: Head>(&self, id: u32, header: &H) -> bool {
         header.kind() == RecordKind::Game && !header.is_deleted() && self.matches(id, header)
+    }
+}
+
+// Hoist dispatch of frequently used simple predicates out of the record loop.
+struct LiveGames;
+impl HeaderPredicate for LiveGames {
+    #[inline(always)]
+    fn accepts<H: Head>(&self, _: u32, h: &H) -> bool {
+        h.kind() == RecordKind::Game && !h.is_deleted()
+    }
+}
+
+struct LiveEloAtLeast(i32);
+impl HeaderPredicate for LiveEloAtLeast {
+    #[inline(always)]
+    fn accepts<H: Head>(&self, _: u32, h: &H) -> bool {
+        if h.kind() != RecordKind::Game || h.is_deleted() {
+            return false;
+        }
+        let (w, b) = h.elo();
+        w >= self.0 || b >= self.0
+    }
+}
+
+fn visit_filter_ids(db: &Database, first: u32, last: u32, filter: &Filter, visit: impl FnMut(u32)) -> Result<()> {
+    match filter {
+        Filter::All => visit_matching_ids(db, first, last, &LiveGames, visit),
+        Filter::EloAtLeast(min) => visit_matching_ids(db, first, last, &LiveEloAtLeast(*min), visit),
+        _ => visit_matching_ids(db, first, last, filter, visit),
     }
 }
 
@@ -942,7 +956,7 @@ pub(crate) fn visit_matching_ids(
             let mut scratch = Vec::new();
             let window = db.v2_header_window(first, last, &mut scratch)?;
             for id in first..=last {
-                let header = GameHeaderRef::from(window.get(id).ok_or(Error::NoSuchGame { id })?);
+                let header = window.get(id).ok_or(Error::NoSuchGame { id })?;
                 if predicate.accepts(id, &header) {
                     visit(id);
                 }
@@ -977,7 +991,7 @@ pub(crate) fn visit_query_ids(
             }
         }
         super::HeaderSource::TwoCbh(_) => {
-            let mut one = |id: u32, header: &GameHeaderRef<'_>| {
+            let mut one = |id: u32, header: &cbvault_format::twocbh::GameHeader| {
                 if records.is_multiple_of(256) && cancelled() {
                     return false;
                 }
@@ -987,7 +1001,7 @@ pub(crate) fn visit_query_ids(
             let mut scratch = Vec::new();
             let window = db.v2_header_window(first, last, &mut scratch)?;
             for id in first..=last {
-                let header = GameHeaderRef::from(window.get(id).ok_or(Error::NoSuchGame { id })?);
+                let header = window.get(id).ok_or(Error::NoSuchGame { id })?;
                 if !one(id, &header) {
                     return Ok((records, false));
                 }
@@ -1089,7 +1103,7 @@ impl<'db> IdPagePlan<'db> {
         let ranges = ranges_of(db, 1, 0);
         let mut ends = collect_chunks(db, &ranges, threads, pool, |&(first, last)| {
             let mut count = 0u64;
-            visit_matching_ids(db, first, last, filter, |_| count += 1)?;
+            visit_filter_ids(db, first, last, filter, |_| count += 1)?;
             Ok(count)
         })?;
         let mut matches = 0;
@@ -1161,7 +1175,7 @@ impl<'db> IdPagePlan<'db> {
                 }
                 if chunk_end > prefix {
                     let mut rank = prefix;
-                    visit_matching_ids(self.db, first, last, &self.filter, |id| {
+                    visit_filter_ids(self.db, first, last, &self.filter, |id| {
                         if rank >= offset && rank < end {
                             ids.push(id);
                         }
@@ -1188,7 +1202,7 @@ impl<'db> IdPagePlan<'db> {
 pub(super) fn count_games(db: &Database) -> Result<u64> {
     let mut count = 0;
     for (first, last) in ranges_of(db, 1, 0) {
-        visit_matching_ids(db, first, last, &Filter::All, |_| count += 1)?;
+        visit_filter_ids(db, first, last, &Filter::All, |_| count += 1)?;
     }
     Ok(count)
 }

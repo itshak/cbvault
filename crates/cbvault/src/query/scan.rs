@@ -19,8 +19,8 @@ pub struct SearchOptions<'a> {
     pub first: u32,
     /// The last game number searched; 0 is the last game.
     pub last: u32,
-    /// Polled between chunks; `true` stops the search with what it found so
-    /// far, and [`Found::complete`] false.
+    /// Polled during compilation, header scanning, replay and result delivery.
+    /// A true value stops the search with confirmed results and complete=false.
     pub cancelled: Option<&'a (dyn Fn() -> bool + Sync)>,
 }
 
@@ -194,10 +194,11 @@ impl<'db> QueryPlan<'db> {
                 let mut cache = StartCache::new();
                 visit_matching_ids(self.db, first, last, &self.compiled, |id| {
                     out.replayed += 1;
-                    match ending::ending(self.db, id, &mut scratch, &mut cache) {
-                        Some(end) if endings.accepts(end) => visit(id),
-                        Some(_) => {}
-                        None => out.failed += 1,
+                    match ending::ending(self.db, id, &mut scratch, &mut cache, None) {
+                        Ok(Some(end)) if endings.accepts(end) => visit(id),
+                        Ok(Some(_)) => {}
+                        Ok(None) => out.failed += 1,
+                        Err(_) => unreachable!("uncancellable replay"),
                     }
                 })?;
             } else {
@@ -216,10 +217,11 @@ impl<'db> QueryPlan<'db> {
                     return false;
                 }
                 out.replayed += 1;
-                match ending::ending(self.db, id, &mut scratch, &mut cache) {
-                    Some(end) if endings.accepts(end) => visit(id),
-                    Some(_) => {}
-                    None => out.failed += 1,
+                match ending::ending(self.db, id, &mut scratch, &mut cache, cancel) {
+                    Ok(Some(end)) if endings.accepts(end) => visit(id),
+                    Ok(Some(_)) => {}
+                    Ok(None) => out.failed += 1,
+                    Err(_) => return false,
                 }
             } else {
                 visit(id);
@@ -291,6 +293,20 @@ impl QueryPagePlan<'_> {
     }
     /// Read a bounded, zero-based page of confirmed IDs.
     pub fn page(&self, offset: u64, limit: usize) -> QueryResult<Vec<u32>> {
+        self.page_with_cancel(offset, limit, None)
+    }
+
+    /// A cancelled page is an error, never an incomplete page presented as exact.
+    pub fn page_with_cancel(
+        &self,
+        offset: u64,
+        limit: usize,
+        cancel: Option<&(dyn Fn() -> bool + Sync)>,
+    ) -> QueryResult<Vec<u32>> {
+        let cancelled = || cancel.is_some_and(|f| f());
+        if cancelled() {
+            return Err(QueryError::Cancelled);
+        }
         let end = offset.saturating_add(limit as u64).min(self.count);
         let expected = end.saturating_sub(offset);
         let mut ids = Vec::with_capacity(expected as usize);
@@ -300,22 +316,31 @@ impl QueryPagePlan<'_> {
         let first = self.ends.partition_point(|&n| n <= offset);
         let mut prefix = if first == 0 { 0 } else { self.ends[first - 1] };
         for (&(a, b), &chunk_end) in self.ranges[first..].iter().zip(&self.ends[first..]) {
+            if cancelled() {
+                return Err(QueryError::Cancelled);
+            }
             if prefix >= end {
                 break;
             }
             if chunk_end > prefix {
                 let mut rank = prefix;
-                self.plan.chunk(a, b, None, |id| {
+                let stats = self.plan.chunk(a, b, cancel, |id| {
                     if rank >= offset && rank < end {
                         ids.push(id);
                     }
                     rank += 1;
                 })?;
+                if !stats.complete || cancelled() {
+                    return Err(QueryError::Cancelled);
+                }
                 if rank != chunk_end {
                     return Err(Error::corrupt(self.plan.db.base(), 0, "query source changed").into());
                 }
             }
             prefix = chunk_end;
+        }
+        if cancelled() {
+            return Err(QueryError::Cancelled);
         }
         if ids.len() as u64 != expected {
             return Err(Error::corrupt(self.plan.db.base(), 0, "incomplete query page").into());

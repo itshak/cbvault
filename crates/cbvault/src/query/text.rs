@@ -5,6 +5,8 @@
 //! `gonzalez` finds `González` and `LJUBOJEVIC` finds `Ljubojević`. The fold is
 //! applied to each name once, when the query is compiled, never per game.
 
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+
 /// How a typed text must sit inside a stored name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextMatch {
@@ -49,19 +51,28 @@ pub(crate) fn fold_into(text: &str, out: &mut String) {
         out.extend(text.bytes().map(|b| char::from(b.to_ascii_lowercase())));
         return;
     }
+    // Canonical decomposition makes all composed/decomposed spellings
+    // equivalent, not only the original hand-written Latin accent table.
+    // Drop combining marks following a Latin base; preserve non-Latin marks.
+    // Recompose the result so a bare Cyrillic or Greek base does not become
+    // an accidental prefix of a different marked letter.
+    let mut normalized = String::with_capacity(text.len());
     let mut latin = false;
-    for c in text.chars() {
-        // Canonically decomposed Latin accents must agree with the existing
-        // precomposed Latin fold. Preserve marks on non-Latin scripts.
-        if latin && matches!(c, '\u{0300}'..='\u{036f}') {
+    for c in text.nfd() {
+        if is_combining_mark(c) {
+            if !latin {
+                normalized.push(c);
+            }
             continue;
         }
         latin = c.is_ascii_alphabetic() || base_letter(c).is_some();
         match base_letter(c) {
-            Some(base) => out.push_str(base),
-            None => out.extend(c.to_lowercase()),
+            Some(base) => normalized.push_str(base),
+            None if c == 'ς' => normalized.push('σ'),
+            None => normalized.extend(c.to_lowercase()),
         }
     }
+    out.extend(normalized.nfc());
 }
 
 /// The plain letters of an accented Latin letter, lower case; `None` for
@@ -115,7 +126,13 @@ mod tests {
         assert_eq!(folded("Großmeister"), "grossmeister");
         assert_eq!(folded("GONZA\u{301}LEZ"), "gonzalez");
         assert_eq!(folded("GROẞMEISTER"), "grossmeister");
-        assert_eq!(folded("И\u{306}"), "и\u{306}");
+        assert_eq!(folded("И\u{306}"), "й");
+        assert_eq!(folded("Й"), folded("И\u{306}"));
+        assert_eq!(folded("Nguyễn"), "nguyen");
+        assert_eq!(folded("Ḍ"), "d");
+        assert_eq!(folded("Ὀδυσσεύς"), folded("Ο\u{313}ΔΥΣΣΕΥ\u{301}Σ"));
+        assert_eq!(folded("가"), folded("\u{1100}\u{1161}"));
+        assert_ne!(folded("И"), folded("Й"));
         assert_eq!(folded("ΚΑΣΠΑΡΟΒ"), "κασπαροβ");
     }
 
