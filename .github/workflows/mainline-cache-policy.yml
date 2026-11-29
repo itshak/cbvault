@@ -27,7 +27,7 @@ jobs:
           import json, os, shutil
           m = json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-              print("baseline=" + ("a36286835e1b1eab3a05cf88d63e468c65867e99" if os.environ.get("GITHUB_REF_NAME") == "integration/api-v03-combined-candidate" else "c69c55c794c071253508938c6041ccdd33adb736"), file=f)
+              print("baseline=" + ("9873e9ae6f4b43c923c5ff21d6eeeede17ea8273" if os.environ.get("GITHUB_REF_NAME") == "integration/api-v03-combined-candidate" else "c69c55c794c071253508938c6041ccdd33adb736"), file=f)
           # Extracted DB, archive, export scratch, and two release builds.
           needed = sum(x["bytes"] for x in m["members"].values()) + (3 * 1024**3)
           if os.environ["TIER"] == "scale":
