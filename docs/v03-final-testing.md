@@ -1,6 +1,6 @@
 # v0.3 final testing handoff
 
-The latest review branch is `integration/api-v03-release-review`, based on the local validation commit `503416c` (GigaChess 0.2.0).
+The current qualification branch is `integration/api-v03-board96-final`, based on `ad5d9d4` (GigaChess 0.3.0) and the prior private validation commit `cb71216` (GigaChess 0.2.0).
 Use the exact frozen commit recorded by the test runner, not a floating
 branch while tests are in progress. No release or main merge is authorized
 by this document.
@@ -107,9 +107,11 @@ newly changed comments.
        as CP1252 (`77890`);
      - `3` identical multilingual comments emitted in different language order
        (`218450`, `254237`, `301759`, `26` segment comparisons).
-2. **Classic `verify` 5 source-damaged records (`11,151,120` records)**:
-   - Byte-level `.cbh`/`.cbg` inspection established that all 5 failing records
-     are source-file defects in the local `.cbg` archive, not decoder bugs:
+2. **Classic `verify` 5 source-damaged records (`11,151,119` records)**:
+   - The local agent reported these five physical records and diagnostics.
+     The observed missing/truncated structure or repeated prefix supports
+     source damage in several cases; an unsupported mode alone does not
+     independently establish corruption:
      - `489834`: `.cbg` `0x04c5d034` (`head4=0a000005`, `mode=10`, no `0x40`
        start-position flag, `5` bytes total / `1`-byte body `0x91`);
      - `3079389`: `.cbg` `0x13bcb053` (`head4=00000095`, `149` bytes); its own
@@ -134,3 +136,32 @@ The previously passed private gold reports apply to cb71216, not this
 dependency upgrade. Repeat the acceptance script with the same private
 databases and independent exports. Public paired workflows compare directly
 against cb71216, including the same training rendering fixes.
+
+### Final Board96 qualification gates
+
+- 442 public tests/doctests passed, 0 failed, 2 ignored at ad5d9d4.
+- Linux/macOS/Windows, fuzz and other CI checks passed at ad5d9d4
+  ([run 46300295149](https://github.com/itshak/cbvault/actions/runs/46300295149)).
+- Full CTG verification and paired probes passed
+  ([run 46300295246](https://github.com/itshak/cbvault/actions/runs/46300295246)).
+  Both decoded 85,834,993 entries and 87,463,673 moves, with all children
+  found and no unexplained differences.
+- The public paired database benchmark run 46300295235 must finish.
+- The final qualification branch hardens the private acceptance script
+  to require the entire reported Mega record/game/ply counts, matching
+  diagnostics across all four worker/I/O combinations, and all 419,385
+  classic gold games actually compared. The five known classic failures
+  are not hidden from the CLI; the gate accepts only the expected
+  reference counts and diagnostics, not arbitrary databases.
+- The local report recorded 11,151,119 classic records (an earlier
+  documentation line incorrectly said 11,151,120). If a new run differs,
+  investigate the actual JSON rather than relaxing the count.
+- Private acceptance is not yet established for GigaChess 0.3.0; the
+  Mac is unavailable to the server agent. Re-run the private script on
+  the final qualification commit. Do not publish before reviewing it.
+
+Known limitations must remain visible: the unlabeled CP1251 comment is
+byte-reconcilable, not identical displayed text; modes 1 and 10 with
+the reported anomalous payloads remain explicit unsupported/invalid
+record failures. The previous local verdict accepted these as documented
+exceptions for that dataset, not universal format compatibility.

@@ -24,37 +24,27 @@ if [[ "$private" != --private ]]; then exit 0; fi
 : "${CBVAULT_TEST_DB_2CBH:?Set the private native database stem/path}"
 : "${CBVAULT_2CBH_GOLD_PGN:?Set the independent native gold PGN path}"
 export CBVAULT_STRICT_GOLD_EXPECTED_GAMES=3410497
+export CBVAULT_CLASSIC_GOLD_EXPECTED_GAMES=419385
 run real cargo test --locked --release --workspace --all-features real
 run build-cli cargo build --locked --release -p cbvault-cli
 cli="${CARGO_TARGET_DIR:-target}/release/cbvault"
 [[ -x "$cli" ]] || cli="$cli.exe"
 fail=0
-# Known classic corrupt records are not silently waived. Keep the complete
-# diagnostic reports; verify nonzero exit matches only the 5 independently
-# substantiated source-damaged records (489834, 3079389, 3079410, 7168922, 8076798).
+# Verify full counts, exact known diagnostics and parity across modes.
+# Exceptions belong only to this private acceptance dataset, never the reader.
 for mode in mapped positioned; do
     opts=()
     [[ "$mode" != positioned ]] || opts+=(--no-mmap)
     for threads in 1 4; do
-        if ! "$cli" verify "$CBVAULT_TEST_DB" --threads "$threads" ${opts[@]+"${opts[@]}"} --limit-failures 100 --json > "$report/classic-$mode-$threads.json" 2> "$report/classic-$mode-$threads.err"; then
-            if ! python3 - "$report/classic-$mode-$threads.json" <<'PY'
-import json, re, sys
-data = json.load(open(sys.argv[1]))
-expected = {489834, 3079389, 3079410, 7168922, 8076798}
-items = data.get("failure_items", [])
-found = {int(re.search(r"game (\d+):", it).group(1)) for it in items}
-if data.get("failed") != 5 or found != expected:
-    print(f"unexpected classic verify failures: count={data.get('failed')} ids={sorted(found)}", file=sys.stderr)
-    sys.exit(1)
-print(f"classified: 5 known source-damaged classic records ({sorted(found)})")
-PY
-            then
-                fail=1
-            fi
-        fi
-        "$cli" verify "$CBVAULT_TEST_DB_2CBH" --threads "$threads" ${opts[@]+"${opts[@]}"} --limit-failures 100 --json > "$report/native-$mode-$threads.json" 2> "$report/native-$mode-$threads.err" || fail=1
+        classic_exit=0
+        "$cli" verify "$CBVAULT_TEST_DB" --threads "$threads" ${opts[@]+"${opts[@]}"} --limit-failures 100 --json > "$report/classic-$mode-$threads.json" 2> "$report/classic-$mode-$threads.err" || classic_exit=$?
+        printf '%s\n' "$classic_exit" > "$report/classic-$mode-$threads.exit"
+        native_exit=0
+        "$cli" verify "$CBVAULT_TEST_DB_2CBH" --threads "$threads" ${opts[@]+"${opts[@]}"} --limit-failures 100 --json > "$report/native-$mode-$threads.json" 2> "$report/native-$mode-$threads.err" || native_exit=$?
+        printf '%s\n' "$native_exit" > "$report/native-$mode-$threads.exit"
     done
 done
+python3 scripts/check-private-verification.py "$report" | tee "$report/verification-gate.log" || fail=1
 # Classic gold now runs gigachess legal-move-tree + audited annotation
 # verification and exits nonzero on any unexplained discrepancy or error.
 run classic-gold cargo run --locked --release -p cbvault --example gold_pgn -- --cbh --out "$report/classic-gold.txt" || fail=1

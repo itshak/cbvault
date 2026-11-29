@@ -131,7 +131,24 @@ fn main() {
         None => Box::new(std::io::stdout()),
     };
     writeln!(out, "{}", report.text()).expect("report");
-    if report.semantic_failed > 0 || report.skipped_decode_err > 0 || report.skipped_annotation_err > 0 {
+    // An exhausted database or truncated reference must never look like a
+    // successful full private comparison merely because no compared game differed.
+    let expected = std::env::var("CBVAULT_CLASSIC_GOLD_EXPECTED_GAMES")
+        .ok()
+        .filter(|_| !use_2cbh)
+        .map(|n| n.parse::<usize>().expect("valid expected classic gold game count"));
+    let incomplete = expected.is_some_and(|n| {
+        report.gold_games != n
+            || report.compared != n
+            || report.matched + report.semantic_san_verified + report.semantic_annotation_verified != n
+    });
+    if incomplete {
+        eprintln!(
+            "gold_pgn: incomplete classic gold comparison (expected {expected:?}, reference {}, compared {})",
+            report.gold_games, report.compared
+        );
+    }
+    if incomplete || report.semantic_failed > 0 || report.skipped_decode_err > 0 || report.skipped_annotation_err > 0 {
         eprintln!(
             "gold_pgn: FAIL (semantic_failed={}, decode_errors={}, annotation_errors={})",
             report.semantic_failed, report.skipped_decode_err, report.skipped_annotation_err
