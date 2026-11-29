@@ -36,6 +36,9 @@ The project is pre-1.0.
 
 ### Added and fixed
 
+- Bounded native move and annotation read-ahead for sequential search and
+  export: scale positioned search 1.16x, PGN export 1.07–1.08x.
+
 - Bounded 64 KiB sequential native verifier read-ahead (1.188x positioned
   four-worker throughput on the public scale corpus).
 - Cache order-preserving eight-byte key prefixes during large Unicode

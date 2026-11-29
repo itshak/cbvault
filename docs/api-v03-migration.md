@@ -161,3 +161,15 @@ classic), 22.866 -> 21.369 ms (mapped native) and 26.712 -> 25.204 ms
 (positioned native). Warm lookups remain near baseline. Synthetic 500K
 name sorting improved 37.10 -> 31.19 ms. Prefix collisions are compared
 using full decoded keys; the final index representation is unchanged.
+
+
+### Native search and export read-ahead
+
+Paired run 46212059800 validated the 64 KiB move windows and independent
+annotation windows in native position search and PGN export. On the
+3,410,497-game corpus, positioned search improved 12.836 -> 11.058 s
+(one worker) and 5.229 -> 4.491 s (four workers). Positioned export
+improved 47.532 -> 43.920 s and 19.343 -> 18.048 s, respectively.
+All ordered hit fingerprints and golden PGN hashes matched; mapped
+performance stayed within 1.2% of baseline. Four-worker positioned search
+RSS fell from 7,148 to 6,416 KiB; export RSS rose from 59,020 to 59,868 KiB.

@@ -26,3 +26,5 @@
 - [ ] Complete combined validation after merging native metadata corrections and I/O optimization.
 
 - [x] Benchmark native sequential read-ahead and Unicode index prefix sorting; retain validated configurations.
+
+- [x] Validate bounded native read-ahead in position search and PGN export across public rich, standard and scale corpora.
