@@ -110,20 +110,22 @@ fn run_info(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std:
         let total = headers.records();
         let lid_path = cbvault_format::twocbh::sibling(&base, ".2lid");
         let entities = cbvault_format::twocbh::Entities::open(lid_path).ok();
-        let counts = entities.as_ref().map(|e| e.counts());
+        use cbvault_format::twocbh::entities::{GAME_TAG, PLAYER, SOURCE, TEAM, TOURNAMENT};
+        let count = |typ| entities.as_ref().map_or(0, |e| e.count(typ).max(0));
+        let (p, t, s, teams, tags) = (count(PLAYER), count(TOURNAMENT), count(SOURCE), count(TEAM), count(GAME_TAG));
         if json {
-            let [p, t, a, s] = counts.unwrap_or([0, 0, 0, 0]);
             println!(
-                "{{\"format\":2,\"records\":{total},\"players\":{p},\"tournaments\":{t},\"annotators\":{a},\"sources\":{s}}}"
+                "{{\"format\":2,\"records\":{total},\"players\":{p},\"tournaments\":{t},\"sources\":{s},\"teams\":{teams},\"game_tags\":{tags}}}"
             );
         } else {
             println!("format version 2 (2CBH)");
             println!("records        {total}");
-            if let Some([p, t, a, s]) = counts {
-                println!("players        {p}");
+            if entities.is_some() {
+                println!("players        {p} (includes annotators and authors)");
                 println!("tournaments    {t}");
-                println!("annotators     {a}");
                 println!("sources        {s}");
+                println!("teams          {teams}");
+                println!("game tags      {tags}");
             }
         }
         return Ok(true);

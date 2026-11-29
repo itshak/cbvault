@@ -123,3 +123,22 @@ broad four-worker search from 1.3554 to 0.5666 s (2.39x), with matching
 fingerprints and peak RSS 1,193,676 to 977,360 KiB. Mapped performance
 was within 3% across tested workloads. Both experiments passed standard
 and scale CI (runs 46202424897 and 46202532817).
+
+
+## Native entity layout and verification I/O
+
+The six-container mapping and deleted-slot sentinel are validated against
+15 private real entity files. See [real validation](v03-real-validation.md)
+for aggregate evidence and known classic PGN differences. Native annotators
+share the player table; team names and sources use their own containers.
+CLI `info --json` now reports `game_tags` and `teams`, not a fabricated
+separate native annotator count. Classic info retains its own annotator count.
+
+The public 3,410,497-game native I/O benchmark (46205889178) confirmed
+positioned verification 13.432 -> 12.364 s (one worker), 5.209 -> 4.793 s
+(four workers), exact replay counters and PGN hashes. Four-worker
+positioned verifier peak RSS rose from 5,396 to 10,732 KiB. Mapped
+verification improved 2.4–3.4%; PGN throughput was essentially unchanged.
+The variation-stack experiment is not retained because throughput gains
+were negligible. Single-pass pagination refinement remains separate
+because mapped pages regressed in some workloads.

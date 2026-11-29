@@ -36,6 +36,16 @@ The project is pre-1.0.
 
 ### Added and fixed
 
+- Real native 2CBH validation establishes the six entity containers:
+  players (including annotators/authors), tournaments, sources, reserved,
+  teams and game tags. Correct native metadata resolution and skip deleted
+  entity payloads. Expose native team lookup and correct CLI info counts.
+- Fix classic Windows-1252 name-buffer expansion and reduce reverse-index
+  construction and warm lookup allocations.
+- Reuse native frame buffers and batch verification headers. Public scale
+  verification improves 1.086x positioned at one and four workers with
+  identical replay counters and PGN hashes (run 46205889178).
+
 - Bounded named metadata pages over reusable exact-count queries; no
   full-result materialization is required for browsing.
 - Share positioned native name storage within a bounded chunk or page,
