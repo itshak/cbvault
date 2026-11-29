@@ -29,10 +29,20 @@ fn main() {
             _ => panic!("unknown case {cmd}"),
         }
         let t = Instant::now();
-        let found = search(&db, &q, workers).unwrap();
+        let found = match search(&db, &q, workers) {
+            Ok(found) => found,
+            Err(error) => {
+                println!("ERROR\t{cmd}\t{error}");
+                io::stdout().flush().unwrap();
+                continue;
+            }
+        };
         let elapsed = t.elapsed().as_nanos();
-        assert!(found.complete);
-        assert_eq!(found.failed, 0);
+        if !found.complete || found.failed != 0 {
+            println!("ERROR\t{cmd}\treplay failures: {} complete: {}", found.failed, found.complete);
+            io::stdout().flush().unwrap();
+            continue;
+        }
         if n != 0 {
             let expected: Vec<u32> = (0..n)
                 .filter(|&i| {

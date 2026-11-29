@@ -27,3 +27,15 @@ Workloads: empty/all, zero hit, selective/broad player prefix/exact/contains (bo
 ## Rollout and evidence
 
 Extend scripts/final-acceptance.sh or a mandatory companion script called by it; public CI never invokes private mode. Local --private must fail closed if inputs/reference manifests missing, counts incomplete, oracle mismatch, benchmark failure or unadjudicated corruption. Run existing full v0.3 gates unchanged (classic/native full counts and diagnostics, exact gold accounting, CTG/archive and Board96). Contributor's 4 published counts apply only to his exact 11,740,862-record revision, not our documented 11,743,083-record source. Reproduce where the same revision is available, otherwise generate new independent gold on our revision; store only aggregate approved results and anonymized fingerprints publicly, no raw IDs/private paths/exports/screenshots. Report not-run as not-run. Release and archival blocked until both public and private evidence exists for the same frozen candidate.
+
+### Baseline limitations discovered by execution
+
+Original A's classic positioned name queries fail with a mapping-only name
+reader diagnostic. The paired harness must execute A and capture the known
+failure, independently validate C against exact generated IDs and report C's
+absolute timings, not manufacture a ratio or label the original as passing.
+The same applies to a demonstrably failed original classic positioned replay
+on the generated valid corpus. This exception is restricted to these explicit
+operations; unexpected errors, mismatching successful answers or any C failure
+block acceptance. Mapped A comparisons and B/C existing reader comparisons
+remain mandatory. No performance threshold for an equivalent workload changes.
