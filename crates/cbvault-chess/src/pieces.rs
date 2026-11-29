@@ -10,7 +10,7 @@
 //! `ca9e8f8e`), re-based on `gigachess`. See `docs/provenance.md`.
 
 use cbvault_format::error::{Error, Result};
-use gigachess::{Board, Color, Move, Role, Square};
+use gigachess::{Board, Color, Move, Piece, Role, Square};
 
 use super::start::from_cb_square;
 
@@ -94,6 +94,24 @@ pub(crate) fn to_cb(s: Square) -> u8 {
     s.file() * 8 + s.rank()
 }
 
+/// The only pre-move board facts needed by the compact numbering lists.
+pub(crate) struct MoveFacts {
+    us: Color,
+    moving: Option<Role>,
+    target: Option<Piece>,
+}
+
+impl MoveFacts {
+    #[inline(always)]
+    pub(crate) fn read(board: &Board, mv: Move) -> Self {
+        Self {
+            us: board.turn(),
+            moving: board.piece_at(mv.from()).map(|p| p.role),
+            target: if board.occupied() & (1u64 << mv.to().index()) != 0 { board.piece_at(mv.to()) } else { None },
+        }
+    }
+}
+
 impl Pieces {
     /// Pre-computed piece lists for the standard start position (`Start::Standard`).
     pub(crate) fn standard() -> Self {
@@ -162,15 +180,13 @@ impl Pieces {
         self.pawns[us.index()]
     }
 
-    /// Follows `mv`, played by `us` from `before`, through the lists.
+    /// Follows a legally played move using its pre-move facts. Capture
+    /// these before making the move, but update only after legality succeeds.
     #[inline(always)]
-    pub(crate) fn update(&mut self, before: &Board, us: Color, mv: Move) -> Result<()> {
+    pub(crate) fn update(&mut self, facts: MoveFacts, mv: Move) -> Result<()> {
+        let MoveFacts { us, moving, target } = facts;
         let (me, them) = (us.index(), us.other().index());
         let (from, to) = (to_cb(mv.from()), to_cb(mv.to()));
-        let to_bit = 1u64 << mv.to().index();
-        let target_occupied = before.occupied() & to_bit != 0;
-        let target = if target_occupied { before.piece_at(mv.to()) } else { None };
-        let moving = before.piece_at(mv.from()).map(|p| p.role);
         if moving == Some(Role::King)
             && let Some(p) = target
             && p.role == Role::Rook
@@ -274,9 +290,9 @@ mod tests {
         // 1. e4 a6 2. Bxa6: the bishop leaves f1 for a6 and the a6 pawn is gone.
         for alg in ["e2e4", "a7a6", "f1a6"] {
             let mv = Move::new(Square::from_alg(&alg[0..2]).unwrap(), Square::from_alg(&alg[2..4]).unwrap(), None);
-            let us = board.turn();
-            pieces.update(&board, us, mv).unwrap();
+            let facts = MoveFacts::read(&board, mv);
             board.play(mv).unwrap();
+            pieces.update(facts, mv).unwrap();
         }
         let white_bishops = pieces.kinds[Color::White.index()][2];
         assert_eq!(

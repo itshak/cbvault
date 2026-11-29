@@ -20,7 +20,7 @@ use cbvault_format::error::{Error, Result};
 use cbvault_format::tables;
 use gigachess::{Board, Color, Move, Role, Square};
 
-use super::pieces::{KINDS, Pieces, to_cb};
+use super::pieces::{KINDS, MoveFacts, Pieces, to_cb};
 use super::start::{Start, decode_start, from_cb_square, standard_board, start_board};
 
 /// Most variations open at once in a game. Each open one keeps a board and the
@@ -205,8 +205,7 @@ impl<S: MoveSink> Walker<'_, S> {
         // a pending double push, and advances the clocks and the move number.
         // What the sink sees is the same `0xffff` word it always saw.
         self.sink.play(&self.board, mv.word(), self.main);
-        let before = self.board;
-        let us = before.turn();
+        let facts = if mv.is_null() { None } else { Some(MoveFacts::read(&self.board, mv)) };
         // Which make to use is exactly what the sink reads, and `gigachess`
         // 0.1.7 turned that from a two-way choice into a four-way one:
         //
@@ -240,8 +239,8 @@ impl<S: MoveSink> Walker<'_, S> {
         // the null word names no piece. It also has to be skipped, not made
         // tolerant, or the invariant that the lists mirror the board stops being
         // checked on every other move.
-        if !mv.is_null() {
-            self.pieces.update(&before, us, mv)?;
+        if let Some(facts) = facts {
+            self.pieces.update(facts, mv)?;
         }
         self.sink.played(&self.board);
         self.stats.total_plies += 1;
