@@ -137,6 +137,14 @@ impl Segment {
     /// way; it keeps the buffer alive for the unmapped case and borrows
     /// nothing for the mapped one.
     pub fn record_at(&self, offset: u64) -> Result<SegmentRecord<'_>> {
+        let total = self.checked_record_len(offset)?;
+        if let Some(slice) = self.file.slice_at(offset, total) {
+            return SegmentRecord::parse(&self.path, offset, slice);
+        }
+        let bytes = self.file.read(offset, total)?;
+        SegmentRecord::parse(&self.path, offset, bytes)
+    }
+    fn checked_record_len(&self, offset: u64) -> Result<usize> {
         let total = self.total_at(offset)? as usize;
         if offset.checked_add(total as u64).is_none_or(|end| end > self.len) {
             return Err(Error::corrupt(
@@ -145,11 +153,26 @@ impl Segment {
                 format!("2CBH segment: a {total}-byte record does not fit in {}", self.len),
             ));
         }
-        if let Some(slice) = self.file.slice_at(offset, total) {
-            return SegmentRecord::parse(&self.path, offset, slice);
+        Ok(total)
+    }
+
+    /// Validate a record, borrowing either the mapping or a caller-owned
+    /// reusable scratch buffer. Positioned workloads avoid allocating one
+    /// buffer per record. The returned frame cannot outlive that buffer.
+    /// The same header, bounds, size and trailer checks as record_at apply.
+    pub fn record_into<'a>(&'a self, offset: u64, scratch: &'a mut Vec<u8>) -> Result<SegmentRecord<'a>> {
+        let total = self.checked_record_len(offset)?;
+        if let Some(bytes) = self.file.slice_at(offset, total) {
+            return SegmentRecord::parse(&self.path, offset, bytes);
         }
-        let bytes = self.file.read(offset, total)?;
-        SegmentRecord::parse(&self.path, offset, bytes)
+        if total > scratch.len() {
+            scratch
+                .try_reserve(total - scratch.len())
+                .map_err(|_| Error::corrupt(&self.path, offset, "segment scratch allocation failed"))?;
+        }
+        scratch.resize(total, 0);
+        self.file.read_into(offset, scratch)?;
+        SegmentRecord::parse(&self.path, offset, scratch.as_slice())
     }
 }
 

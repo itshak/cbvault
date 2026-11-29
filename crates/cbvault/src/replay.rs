@@ -297,8 +297,34 @@ fn verify_parallel_v2(
         let mut stats = ReplayStats::default();
         let mut counting = MoveCounter::default();
 
+        use cbvault_format::twocbh::{GameHeader, RECORD_SIZE};
+        let mut frame_scratch = Vec::new();
+        let mut header_scratch = Vec::new();
+        let count = last - first + 1;
+        let offset = u64::from(first) * RECORD_SIZE as u64;
+        // Bulk header reads with the same record-level recovery as the old
+        // verifier. Limit the extra arena even for huge user-defined batches.
+        let window = if count <= 8192 {
+            let len = count as usize * RECORD_SIZE;
+            if let Some(mapped) = headers.db_file().slice_at(offset, len) {
+                Some(mapped)
+            } else {
+                header_scratch.resize(len, 0);
+                match headers.read_records(first, count, &mut header_scratch) {
+                    Ok(n) if n == count => Some(header_scratch.as_slice()),
+                    _ => None,
+                }
+            }
+        } else {
+            None
+        };
+        let window = window.map(|bytes| bytes.as_chunks::<RECORD_SIZE>().0);
         for rec_id in first..=last {
-            let header = match headers.record(rec_id) {
+            let header = match window
+                .and_then(|w| w.get((rec_id - first) as usize))
+                .map(|b| GameHeader::from_bytes(rec_id, b))
+                .map_or_else(|| headers.record(rec_id), Ok)
+            {
                 Ok(h) => h,
                 Err(e) => {
                     stats.failures += 1;
@@ -323,7 +349,7 @@ fn verify_parallel_v2(
             }
 
             let at = header.moves_offset();
-            let seg_rec = match cbg.record_at(at) {
+            let seg_rec = match cbg.record_into(at, &mut frame_scratch) {
                 Ok(r) => r,
                 Err(e) => {
                     stats.failures += 1;
