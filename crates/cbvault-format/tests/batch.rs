@@ -85,3 +85,36 @@ fn test_batch_record_ref_and_iter_records() {
     }
     assert_eq!(count, 10);
 }
+
+#[test]
+fn span_reads_preserve_reordered_duplicate_and_invalid_offsets() {
+    use cbvault_format::file::ReadMode;
+    let mut builder = Builder::new();
+    for i in 0..8 {
+        builder.game(&[0, 0, 0, 6, i, 0xbb]);
+    }
+    let fixture = builder.write("reordered-batch-span");
+    let path = fixture.path(".cbh");
+    let mut data = std::fs::read(&path).unwrap();
+    let offsets: Vec<_> = (1..=8).map(|i| data[i * 46 + 1..i * 46 + 5].to_vec()).collect();
+    for (i, src) in [7, 1, 1, 0, 4, 3, 6, 2].into_iter().enumerate() {
+        data[(i + 1) * 46 + 1..(i + 1) * 46 + 5].copy_from_slice(&offsets[src]);
+    }
+    data[4 * 46 + 1..4 * 46 + 5].copy_from_slice(&u32::MAX.to_be_bytes());
+    std::fs::write(&path, data).unwrap();
+    let headers = Headers::open(&fixture.base()).unwrap();
+    let mapped = DbFile::open_with_mode(fixture.path(".cbg"), ReadMode::MappedPreferred).unwrap();
+    let positioned = DbFile::open_with_mode(fixture.path(".cbg"), ReadMode::Positioned).unwrap();
+    for (first, last) in [(1, 8), (1, 3), (3, 6), (4, 4), (5, 8), (8, 8)] {
+        let a = Batch::open(&headers, &mapped, None, first, last).unwrap();
+        let b = Batch::open(&headers, &positioned, None, first, last).unwrap();
+        for id in first..=last {
+            let h = a.record(id).unwrap();
+            match (a.move_bytes(&h), b.move_bytes(&h)) {
+                (Ok(x), Ok(y)) => assert_eq!(x, y),
+                (Err(_), Err(_)) => assert_eq!(id, 4),
+                _ => panic!("mapped/positioned parity failed for {id}"),
+            }
+        }
+    }
+}

@@ -64,25 +64,30 @@ impl<'a> Batch<'a> {
             Cow::Owned(buf)
         };
 
-        // If wide 64-bit offsets are present, `.cbh` 32-bit offsets cannot be trusted for a span.
-        if wide.is_some() {
+        // Mapping resolves every offset directly. Wide offsets cannot use
+        // a span derived from the short header offsets either.
+        if wide.is_some() || cbg.as_slice().is_some() {
             return Ok(Batch { headers, cbg, first, last, header_bytes, span_at: 0, span: Vec::new(), wide });
         }
 
-        let offsets: Vec<u64> = header_bytes
-            .as_chunks::<{ RECORD_SIZE }>()
-            .0
-            .iter()
-            .map(|chunk| u64::from(GameHeader::from_bytes(0, chunk).moves_offset()))
-            .filter(|&o| o >= MIN_FILE_HEADER)
-            .collect();
-
+        // Track the same minimum, maximum and last valid offset in one
+        // traversal without allocating a temporary offset vector.
+        let mut min_offset = u64::MAX;
+        let mut max_offset = 0;
+        let mut last_offset = None;
+        for chunk in header_bytes.as_chunks::<RECORD_SIZE>().0 {
+            let offset = u64::from(GameHeader::from_bytes(0, chunk).moves_offset());
+            if offset >= MIN_FILE_HEADER {
+                min_offset = min_offset.min(offset);
+                max_offset = max_offset.max(offset);
+                last_offset = Some(offset);
+            }
+        }
         let file_len = cbg.len()?;
-        let span_at = offsets.iter().copied().min().unwrap_or(0).min(file_len);
-        let span_end = if upto > last { offsets.last().copied().unwrap_or(file_len) } else { file_len };
-        let span_end = span_end.max(offsets.iter().copied().max().unwrap_or(0)).min(file_len);
-
-        let span = if cbg.as_slice().is_none() && span_end > span_at && (span_end - span_at) <= MAX_BATCH_SPAN {
+        let span_at = last_offset.map_or(0, |_| min_offset).min(file_len);
+        let span_end = if upto > last { last_offset.unwrap_or(file_len) } else { file_len };
+        let span_end = span_end.max(max_offset).min(file_len);
+        let span = if span_end > span_at && (span_end - span_at) <= MAX_BATCH_SPAN {
             cbg.read(span_at, (span_end - span_at) as usize)?
         } else {
             Vec::new()
