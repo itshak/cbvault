@@ -209,6 +209,7 @@ pub struct GameBuf {
     starts: StartCache,
     /// Scratch for an annotation record, used only when the file is not mapped.
     pub(crate) annotation: Vec<u8>,
+    native_entity_scratch: Vec<u8>,
     /// Lazily created only for single-game PGN export; reused across reads.
     pub(crate) pgn_writer: Option<Box<crate::pgn::PgnWriter>>,
     /// Whether the walk keeps keys, asked of the sink once per run.
@@ -621,7 +622,7 @@ pub fn resolve_names_v2(
     buf.source.clear();
 
     if header.white() >= 0
-        && let Some((last, first)) = entities.player_name(header.white())?
+        && let Some((last, first)) = entities.player_name_into(header.white(), &mut buf.native_entity_scratch)?
     {
         buf.white.push_str(&last);
         if !first.is_empty() {
@@ -633,7 +634,7 @@ pub fn resolve_names_v2(
     }
 
     if header.black() >= 0
-        && let Some((last, first)) = entities.player_name(header.black())?
+        && let Some((last, first)) = entities.player_name_into(header.black(), &mut buf.native_entity_scratch)?
     {
         buf.black.push_str(&last);
         if !first.is_empty() {
@@ -653,7 +654,8 @@ pub fn resolve_names_v2(
                 buf.event.push_str(&title);
             }
             if h.analysis_author() >= 0
-                && let Some((last, first)) = entities.player_name(h.analysis_author())?
+                && let Some((last, first)) =
+                    entities.player_name_into(h.analysis_author(), &mut buf.native_entity_scratch)?
                 && buf.white.is_empty()
             {
                 buf.white.push_str(&last);
@@ -665,14 +667,16 @@ pub fn resolve_names_v2(
         }
     } else {
         if header.tournament() >= 0
-            && let Some((title, place)) = entities.tournament_name(header.tournament())?
+            && let Some((title, place)) =
+                entities.tournament_name_into(header.tournament(), &mut buf.native_entity_scratch)?
         {
             buf.event.push_str(&title);
             buf.site.push_str(&place);
         }
 
         if header.annotator() >= 0
-            && let Some((last, first)) = entities.player_name(header.annotator())?
+            && let Some((last, first)) =
+                entities.player_name_into(header.annotator(), &mut buf.native_entity_scratch)?
         {
             buf.annotator.push_str(&last);
             if !first.is_empty() {
@@ -684,7 +688,7 @@ pub fn resolve_names_v2(
         }
 
         if header.source() >= 0
-            && let Some(source) = entities.source(header.source())?
+            && let Some(source) = entities.source_name_into(header.source(), &mut buf.native_entity_scratch)?
         {
             buf.source.push_str(&source);
         }
