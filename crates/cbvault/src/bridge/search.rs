@@ -145,6 +145,7 @@ impl FromIterator<u32> for IdSet {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EntityIdSet {
     ids: Vec<i64>,
+    bitmap: Option<(i64, Vec<u64>)>,
 }
 
 impl EntityIdSet {
@@ -160,11 +161,30 @@ impl EntityIdSet {
         }
         out.sort_unstable();
         out.dedup();
-        Self { ids: out }
+        Self::from_sorted_unique(out)
     }
 
     pub(super) fn from_sorted_unique(ids: Vec<i64>) -> Self {
-        Self { ids }
+        // Only build dense membership when its extra memory is smaller than
+        // the existing sorted list and bounded independently of sparse IDs.
+        let bitmap = if ids.len() >= 32 {
+            ids.first().zip(ids.last()).and_then(|(&first, &last)| {
+                let span = last.checked_sub(first)?;
+                let words = usize::try_from(span / 64 + 1).ok()?;
+                if words > ids.len() / 2 || words > 131_072 {
+                    return None;
+                }
+                let mut bits = vec![0u64; words];
+                for &id in &ids {
+                    let off = (id - first) as usize;
+                    bits[off / 64] |= 1u64 << (off % 64);
+                }
+                Some((first, bits))
+            })
+        } else {
+            None
+        };
+        Self { ids, bitmap }
     }
 
     /// The sorted unique IDs.
@@ -174,7 +194,25 @@ impl EntityIdSet {
 
     /// Membership without allocation.
     pub fn contains(&self, id: i64) -> bool {
-        self.ids.binary_search(&id).is_ok()
+        if id < 0 {
+            return false;
+        }
+        match self.ids.as_slice() {
+            [] => false,
+            [one] => id == *one,
+            [a, b] => id == *a || id == *b,
+            [a, b, c] => id == *a || id == *b || id == *c,
+            [a, b, c, d] => id == *a || id == *b || id == *c || id == *d,
+            _ => {
+                if let Some((first, bits)) = &self.bitmap {
+                    id.checked_sub(*first)
+                        .and_then(|off| usize::try_from(off).ok())
+                        .is_some_and(|off| bits.get(off / 64).is_some_and(|word| word & (1u64 << (off % 64)) != 0))
+                } else {
+                    self.ids.binary_search(&id).is_ok()
+                }
+            }
+        }
     }
 
     /// Number of unique entity IDs.
@@ -1855,6 +1893,23 @@ fn for_each_position_key_range_v2(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adaptive_entity_membership_matches_sorted_oracle() {
+        for source in [
+            vec![],
+            vec![0],
+            vec![1, 3, 8, 10],
+            (0..4000).filter(|i| i % 3 == 0).collect(),
+            (0..64).map(|i| i * 1_000_000_000i64).collect(),
+            (i64::MAX - 100..=i64::MAX).collect(),
+        ] {
+            let set = EntityIdSet::from_ids(source.iter().copied());
+            for id in (-2..4100).chain(source.iter().copied()).chain([i64::MAX, i64::MIN]) {
+                assert_eq!(set.contains(id), source.contains(&id), "id {id}");
+            }
+        }
+    }
 
     /// The ECO text parser must be the exact inverse of `Eco::code_text`, or a
     /// search for "B20" silently returns the wrong games.
