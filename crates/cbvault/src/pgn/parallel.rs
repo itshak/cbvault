@@ -364,17 +364,17 @@ fn export_span_report_v2(
 
     // Recycle the writer, its SAN/annotation arenas and header scratch as
     // well as the output buffer. A chunk owns all state until delivery.
-    struct ExportChunk {
+    struct ExportChunk<'a> {
         bytes: Vec<u8>,
         writer: PgnWriter,
         header_scratch: Vec<u8>,
-        frame_scratch: Vec<u8>,
-        annotation_scratch: Vec<u8>,
+        frames: cbvault_format::twocbh::segment::SegmentReader<'a>,
+        annotations: Option<cbvault_format::twocbh::segment::SegmentReader<'a>>,
     }
-    let buffers: Mutex<Vec<ExportChunk>> = Mutex::new(Vec::new());
+    let buffers: Mutex<Vec<ExportChunk<'_>>> = Mutex::new(Vec::new());
     let high_water = AtomicUsize::new(0);
 
-    let render_chunk = |(start_id, end_id): (u32, u32)| -> (ExportChunk, ExportStats) {
+    let render_chunk = |(start_id, end_id): (u32, u32)| -> (ExportChunk<'_>, ExportStats) {
         let mut local_stats = ExportStats::default();
         use cbvault_format::twocbh::{GameHeader, RECORD_SIZE};
         let target_capacity = high_water.load(Ordering::Relaxed);
@@ -382,8 +382,8 @@ fn export_span_report_v2(
             bytes: Vec::with_capacity(target_capacity),
             writer: PgnWriter::new(),
             header_scratch: Vec::new(),
-            frame_scratch: Vec::new(),
-            annotation_scratch: Vec::new(),
+            frames: cbvault_format::twocbh::segment::SegmentReader::new(&cbg, 64 * 1024),
+            annotations: cba.as_ref().map(|s| cbvault_format::twocbh::segment::SegmentReader::new(s, 64 * 1024)),
         });
         chunk.bytes.clear();
         if chunk.bytes.capacity() < target_capacity {
@@ -435,7 +435,7 @@ fn export_span_report_v2(
             }
 
             let at = header.moves_offset();
-            let seg_rec = match cbg.record_into(at, &mut chunk.frame_scratch) {
+            let seg_rec = match chunk.frames.record(at) {
                 Ok(r) => r,
                 Err(e) => {
                     local_stats.failures += 1;
@@ -453,17 +453,15 @@ fn export_span_report_v2(
             };
 
             let anns_rec = if header.annotations_offset() != 0 {
-                match &cba {
-                    Some(segment) => {
-                        match segment.record_into(header.annotations_offset(), &mut chunk.annotation_scratch) {
-                            Ok(r) => Some(r),
-                            Err(e) => {
-                                local_stats.failures += 1;
-                                failures.record(rec_id, 1, || format!("game {rec_id} annotations: {e}"));
-                                continue;
-                            }
+                match &mut chunk.annotations {
+                    Some(reader) => match reader.record(header.annotations_offset()) {
+                        Ok(r) => Some(r),
+                        Err(e) => {
+                            local_stats.failures += 1;
+                            failures.record(rec_id, 1, || format!("game {rec_id} annotations: {e}"));
+                            continue;
                         }
-                    }
+                    },
                     None => {
                         local_stats.failures += 1;
                         failures
@@ -517,7 +515,7 @@ fn export_span_report_v2(
             .map_err(|e| cbvault_format::error::Error::corrupt(base, 0, format!("thread pool creation failed: {e}")))?;
         let wave_size = threads * 2;
         for wave in chunks.chunks(wave_size) {
-            let rendered: Vec<(ExportChunk, ExportStats)> =
+            let rendered: Vec<(ExportChunk<'_>, ExportStats)> =
                 pool.install(|| wave.par_iter().copied().map(render_chunk).collect());
             for (buf, chunk_stats) in rendered {
                 if let Err(e) = sink.write_all(&buf.bytes) {
