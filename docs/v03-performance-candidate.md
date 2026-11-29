@@ -28,3 +28,12 @@ Random-access merge preserves the shared native frame decode helper for
 streamed read-ahead, restores scratch before returning errors and keeps
 entity scratch independently. Cumulative CI and paired comparisons against
 c69c55c must pass before integrating. No proprietary corpora are used in CI.
+
+## Combined candidate
+
+The combined branch retains both fidelity and performance histories, including
+full-length Unicode PGN metadata (no classic fixed-size truncation). Its
+paired workflows compare against fidelity-only a362868, avoiding attribution
+of rendering changes to performance. The original performance-only candidate
+still compares against c69c55c. Private gold and cumulative regression gates
+remain open. A clean merge is not release acceptance.
