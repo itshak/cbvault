@@ -70,7 +70,11 @@ The former classic-only find_player/find_players/find_tournament families
 and Found/Via diagnostic types are removed. EntitySource::find returns
 all matching IDs, not an arbitrary first match. Exact and prefix queries
 operate on decoded UTF-8 names in both formats; no case folding or Unicode
-normalization is implied. The native team entity layout remains unsupported.
+normalization is implied. Both classic and native 2CBH support player,
+tournament, annotator, source, and team lookup (in verified 6-type `.2lid`
+sets, annotators resolve from container 0, sources from container 2, and
+teams from container 4). See [v0.3 real-database validation](v03-real-validation.md)
+for extended 1,000+ query oracle audits and paired benchmark results.
 Each lazy per-kind index is built once from physical records and shared
 across concurrent searches. Low-level classic raw-name enumeration and
 native container access remain available for diagnostic uses.

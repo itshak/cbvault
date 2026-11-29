@@ -358,9 +358,10 @@ for m in found.matches() {
 - `EntitySource::find` performs exact or prefix lookup for either database
   generation and either I/O mode. It returns every matching entity ID in
   ascending order. Keys use decoded Unicode text, case-sensitive, without
-  normalization or transliteration. For players the key is the surname,
-  for tournaments the title. `EntitySource::name` resolves each ID back
-  into its fields. Native team names are not yet supported.
+  normalization or transliteration. For players and annotators the key is
+  the surname/primary name, for tournaments the title, and for teams/sources
+  the entity name. `EntitySource::name` resolves each ID back into its
+  fields across all five entity kinds in both classic and 2CBH formats.
 - `Filter` is the resolved predicate. Player selectors use
   `Filter::players(PlayerSide, ids)`; tournament, annotator and source
   predicates take `EntityIdSet`. All entity identifiers are full-width
@@ -387,7 +388,7 @@ The tournament tree is not a valid BST. A plain descent misses 91% of its
 names. Both generations now build a sorted key table lazily by enumerating
 physical records, rather than trusting tree links. The classic reader
 decodes legacy code pages before indexing. Native player and event records
-are read in bounded windows. Each entity-kind index builds once per
+are read in bounded windows across all supported kinds. Each entity-kind index builds once per
 database handle; warm lookups require no build lock.
 
 ## Position search
