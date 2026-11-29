@@ -1,0 +1,54 @@
+name: Game data integration acceptance
+
+# A deliberate marker update starts one consolidated integration run. Ordinary
+# optimization pushes do not spend CI minutes. Main PRs still run normal CI.
+on:
+  push:
+    branches: [integration/v03-search-game-data]
+    paths: [openspec/changes/integrate-game-data-search-v03/ci-ready]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  functional:
+    uses: ./.github/workflows/ci.yml
+
+  paired:
+    name: Paired query gates (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run equivalent A/B/C workloads and gate results
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            python scripts/query-paired-bench.py --resources --report "$RUNNER_TEMP/query-paired.json"
+          else
+            python scripts/query-paired-bench.py --smoke --sizes 20000 --report "$RUNNER_TEMP/query-paired.json"
+          fi
+      - name: Retain generated aggregate measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: query-paired-${{ matrix.os }}
+          path: ${{ runner.temp }}/query-paired.json
+          if-no-files-found: error
+          retention-days: 7
