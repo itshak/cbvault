@@ -1,5 +1,5 @@
 //! Full offsets and identical failure semantics for classic annotation reads.
-use cbvault::bridge::{Database, GameBuf, GameRef, GameSink, ReadMode, convert_parallel, for_each_game};
+use cbvault::bridge::{Database, GameRef, GameSink, ReadMode, convert_parallel, for_each_game};
 use cbvault_fixtures::classic::{self, Builder, Tok};
 use gigachess::Board;
 
@@ -49,6 +49,7 @@ fn classic_requested_annotations_fail_consistently() {
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 #[test]
 fn annotation_at_exactly_four_gib_is_not_absent() {
+    use cbvault::bridge::GameBuf;
     use std::io::{Seek, SeekFrom, Write};
     let mut b = Builder::new();
     let stream = classic::encode(&Board::startpos(), &[Tok::Mv("e2e4"), Tok::End], 0, false);
