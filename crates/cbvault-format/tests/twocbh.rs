@@ -338,3 +338,34 @@ fn reusable_segment_record_matches_owned_record_after_invalid_offset() {
         }
     });
 }
+
+#[test]
+fn readahead_preserves_record_validation_across_windows_and_bad_offsets() {
+    use cbvault_format::file::ReadMode;
+    use cbvault_format::twocbh::segment::SegmentReader;
+    with_set("readahead", 3, true, |stem| {
+        let path = twocbh::sibling(stem, ".2cbg");
+        let headers = Headers::open(stem).unwrap();
+        let offsets: Vec<_> = (1..=3).map(|id| headers.record(id).unwrap().moves_offset()).collect();
+        // Corrupt the second record trailer, leaving framing lengths unchanged.
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[offsets[2] as usize - 1] ^= 0xff;
+        std::fs::write(&path, bytes).unwrap();
+        for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+            let seg = Segment::open_with_mode(path.clone(), mode).unwrap();
+            assert!(seg.record_at(offsets[1]).is_err());
+            for budget in [0, 15, 16, 64, 170, 256, 65536, 4 * 1024 * 1024, usize::MAX] {
+                let mut reader = SegmentReader::new(&seg, budget);
+                for at in
+                    [offsets[0], offsets[0] + 1, offsets[1], offsets[2], offsets[0], u64::MAX, 0, seg.len(), offsets[2]]
+                {
+                    match (seg.record_at(at), reader.record(at)) {
+                        (Ok(a), Ok(b)) => assert_eq!(a.bytes(), b.bytes()),
+                        (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string()),
+                        _ => panic!("record parity failed for offset {at}, budget {budget}"),
+                    }
+                }
+            }
+        }
+    });
+}
