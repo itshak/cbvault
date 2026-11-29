@@ -889,13 +889,19 @@ fn scan_ids_range_impl(
     Ok(IdScan { ids, stats })
 }
 
-// Shared visitor: counting does not allocate a vector of matching IDs.
-fn visit_matching_ids(db: &Database, first: u32, last: u32, filter: &Filter, mut visit: impl FnMut(u32)) -> Result<()> {
+// Shared header visitor: no metadata resolution or retained rows for counts.
+fn visit_matching_headers<'db>(
+    db: &'db Database,
+    first: u32,
+    last: u32,
+    filter: &Filter,
+    mut visit: impl FnMut(GameHeaderRef<'db>) -> Result<()>,
+) -> Result<()> {
     match db.header_source() {
         super::HeaderSource::Classic(_) => {
             for header in db.record_batch(first, last)? {
                 if header.kind() == RecordKind::Game && !header.is_deleted() && filter.matches(header.id(), &header) {
-                    visit(header.id());
+                    visit(GameHeaderRef::from(header))?;
                 }
             }
         }
@@ -905,12 +911,19 @@ fn visit_matching_ids(db: &Database, first: u32, last: u32, filter: &Filter, mut
             for id in first..=last {
                 let header = GameHeaderRef::from(window.get(id).ok_or(Error::NoSuchGame { id })?);
                 if header.kind() == RecordKind::Game && !header.is_deleted() && filter.matches(id, &header) {
-                    visit(id);
+                    visit(header)?;
                 }
             }
         }
     }
     Ok(())
+}
+
+fn visit_matching_ids(db: &Database, first: u32, last: u32, filter: &Filter, mut visit: impl FnMut(u32)) -> Result<()> {
+    visit_matching_headers(db, first, last, filter, |header| {
+        visit(header.id());
+        Ok(())
+    })
 }
 
 /// A bounded page of matching IDs and the exact total count. No names or
@@ -1031,73 +1044,74 @@ impl<'db> IdPagePlan<'db> {
     /// independent of the total number of matches. The database must remain
     /// immutable, just as for [Self::page].
     pub fn metadata_page(&self, offset: u64, limit: usize) -> Result<MetadataPage<'db>> {
-        let page = self.page(offset, limit)?;
-        let source = self.db.entity_source();
-        let mut rows = Vec::with_capacity(page.ids.len());
-        let mut classic_players = HashMap::new();
-        let mut classic_tournaments = HashMap::new();
-        let mut native_players = HashMap::new();
-        let mut native_tournaments = HashMap::new();
-        for id in page.ids {
-            let header = self.db.header_ref(id)?;
-            if header.kind() != RecordKind::Game || header.is_deleted() || !self.filter.matches(id, &header) {
-                return Err(Error::corrupt(self.db.base(), u64::from(id), "page source changed during lookup"));
-            }
-            let (white, black, event) = if let Some(e) = source.as_classic() {
-                (
-                    classic_search_name(e, Entity::Player, header.white() as u32, &mut classic_players)?,
-                    classic_search_name(e, Entity::Player, header.black() as u32, &mut classic_players)?,
-                    classic_search_name(e, Entity::Tournament, header.tournament() as u32, &mut classic_tournaments)?,
-                )
-            } else if let Some(e) = source.as_twocbh() {
-                (
-                    native_search_name(e, Entity::Player, header.white(), &mut native_players)?,
-                    native_search_name(e, Entity::Player, header.black(), &mut native_players)?,
-                    native_search_name(e, Entity::Tournament, header.tournament(), &mut native_tournaments)?,
-                )
-            } else {
-                return Err(Error::corrupt(self.db.base(), 0, "missing metadata source"));
-            };
-            rows.push(Match { id, header, white, black, event });
-        }
-        Ok(MetadataPage { rows, offset, stats: page.stats })
+        let mut resolver = NameResolver::new(self.db);
+        let mut rows = Vec::with_capacity(self.page_len(offset, limit));
+        self.visit_page(offset, limit, |header| {
+            rows.push(resolver.resolve(header)?);
+            Ok(())
+        })?;
+        Ok(MetadataPage { rows, offset, stats: self.stats })
     }
 
     /// Return a page without recounting the database.
     pub fn page(&self, offset: u64, limit: usize) -> Result<IdPage> {
-        let end = offset.saturating_add(limit as u64).min(self.stats.matches);
-        let expected = end.saturating_sub(offset);
-        let mut ids = Vec::with_capacity(expected as usize);
-        if expected > 0 {
-            let first_chunk = self.ends.partition_point(|&n| n <= offset);
-            let mut prefix = if first_chunk == 0 { 0 } else { self.ends[first_chunk - 1] };
-            for (&(first, last), &chunk_end) in self.ranges[first_chunk..].iter().zip(&self.ends[first_chunk..]) {
-                if prefix >= end {
-                    break;
-                }
-                if chunk_end > prefix {
-                    let mut rank = prefix;
-                    visit_matching_ids(self.db, first, last, &self.filter, |id| {
-                        if rank >= offset && rank < end {
-                            ids.push(id);
-                        }
-                        rank += 1;
-                    })?;
-                    if rank != chunk_end {
-                        return Err(Error::corrupt(
-                            self.db.base(),
-                            0,
-                            "header results changed since page plan preparation",
-                        ));
-                    }
-                }
-                prefix = chunk_end;
-            }
-        }
-        if ids.len() as u64 != expected {
-            return Err(Error::corrupt(self.db.base(), 0, "incomplete ID page"));
-        }
+        let mut ids = Vec::with_capacity(self.page_len(offset, limit));
+        self.visit_page(offset, limit, |header| {
+            ids.push(header.id());
+            Ok(())
+        })?;
         Ok(IdPage { ids, offset, stats: self.stats })
+    }
+
+    fn page_len(&self, offset: u64, limit: usize) -> usize {
+        self.stats.matches.saturating_sub(offset).min(limit as u64) as usize
+    }
+
+    // Reuse the selected headers from the chunk scan rather than re-reading
+    // them by ID. Continue counting the whole selected chunk to retain the
+    // existing immutable-source consistency check.
+    fn visit_page(
+        &self,
+        offset: u64,
+        limit: usize,
+        mut visit: impl FnMut(GameHeaderRef<'db>) -> Result<()>,
+    ) -> Result<()> {
+        let expected = self.page_len(offset, limit);
+        if expected == 0 {
+            return Ok(());
+        }
+        let end = offset + expected as u64;
+        let first_chunk = self.ends.partition_point(|&n| n <= offset);
+        let mut prefix = if first_chunk == 0 { 0 } else { self.ends[first_chunk - 1] };
+        let mut delivered = 0;
+        for (&(first, last), &chunk_end) in self.ranges[first_chunk..].iter().zip(&self.ends[first_chunk..]) {
+            if prefix >= end {
+                break;
+            }
+            if chunk_end > prefix {
+                let mut rank = prefix;
+                visit_matching_headers(self.db, first, last, &self.filter, |header| {
+                    if rank >= offset && rank < end {
+                        visit(header)?;
+                        delivered += 1;
+                    }
+                    rank += 1;
+                    Ok(())
+                })?;
+                if rank != chunk_end {
+                    return Err(Error::corrupt(
+                        self.db.base(),
+                        0,
+                        "header results changed since page plan preparation",
+                    ));
+                }
+            }
+            prefix = chunk_end;
+        }
+        if delivered != expected {
+            return Err(Error::corrupt(self.db.base(), 0, "incomplete result page"));
+        }
+        Ok(())
     }
 }
 
@@ -1171,6 +1185,48 @@ fn native_search_name<'db>(
     Ok(name)
 }
 
+// One per-chunk/page resolver, shared by full scans and bounded pages.
+enum NameResolver<'db> {
+    Classic {
+        entities: &'db Entities,
+        players: HashMap<u32, EntityName<'db>>,
+        tournaments: HashMap<u32, EntityName<'db>>,
+    },
+    Native {
+        entities: &'db cbvault_format::twocbh::Entities,
+        players: HashMap<i64, EntityName<'db>>,
+        tournaments: HashMap<i64, EntityName<'db>>,
+    },
+}
+impl<'db> NameResolver<'db> {
+    fn new(db: &'db Database) -> Self {
+        match &db.backend {
+            super::Backend::Classic(c) => {
+                Self::Classic { entities: &c.entities, players: HashMap::new(), tournaments: HashMap::new() }
+            }
+            super::Backend::TwoCbh(t) => {
+                Self::Native { entities: &t.entities, players: HashMap::new(), tournaments: HashMap::new() }
+            }
+        }
+    }
+
+    fn resolve(&mut self, header: GameHeaderRef<'db>) -> Result<Match<'db>> {
+        let (white, black, event) = match self {
+            Self::Classic { entities, players, tournaments } => (
+                classic_search_name(entities, Entity::Player, header.white() as u32, players)?,
+                classic_search_name(entities, Entity::Player, header.black() as u32, players)?,
+                classic_search_name(entities, Entity::Tournament, header.tournament() as u32, tournaments)?,
+            ),
+            Self::Native { entities, players, tournaments } => (
+                native_search_name(entities, Entity::Player, header.white(), players)?,
+                native_search_name(entities, Entity::Player, header.black(), players)?,
+                native_search_name(entities, Entity::Tournament, header.tournament(), tournaments)?,
+            ),
+        };
+        Ok(Match { id: header.id(), header, white, black, event })
+    }
+}
+
 /// The scan itself, over `ranges`.
 fn scan_ranges<'db>(
     db: &'db Database,
@@ -1179,53 +1235,13 @@ fn scan_ranges<'db>(
     threads: usize,
     pool: Option<&rayon::ThreadPool>,
 ) -> Result<Scan<'db>> {
-    let classic_entities = db.entity_source().as_classic();
-    let v2_entities = db.entity_source().as_twocbh();
     let scan_chunk = |&(first, last): &(u32, u32)| -> Result<Vec<Match<'db>>> {
         let mut out = Vec::new();
-        if let Some(entities) = v2_entities {
-            // Native 2CBH headers are 192 bytes and .2lid entities are
-            // interleaved. Never reinterpret them as classic 46-byte records.
-            let mut scratch = Vec::new();
-            let window = db.v2_header_window(first, last, &mut scratch)?;
-            let mut players = HashMap::new();
-            let mut tournaments = HashMap::new();
-            for id in first..=last {
-                let header = GameHeaderRef::from(window.get(id).ok_or(Error::NoSuchGame { id })?);
-                if !matches!(header.kind(), RecordKind::Game) || header.is_deleted() {
-                    continue;
-                }
-                if !filter.matches(id, &header) {
-                    continue;
-                }
-                out.push(Match {
-                    id,
-                    header,
-                    white: native_search_name(entities, Entity::Player, header.white(), &mut players)?,
-                    black: native_search_name(entities, Entity::Player, header.black(), &mut players)?,
-                    event: native_search_name(entities, Entity::Tournament, header.tournament(), &mut tournaments)?,
-                });
-            }
-        } else if let Some(entities) = classic_entities {
-            let mut batch = db.record_batch(first, last)?;
-            let mut players = HashMap::new();
-            let mut tournaments = HashMap::new();
-            for header in batch.by_ref() {
-                if !matches!(header.kind(), RecordKind::Game) || header.is_deleted() {
-                    continue;
-                }
-                if !filter.matches(header.id(), &header) {
-                    continue;
-                }
-                out.push(Match {
-                    id: header.id(),
-                    header: GameHeaderRef::from(header),
-                    white: classic_search_name(entities, Entity::Player, header.white(), &mut players)?,
-                    black: classic_search_name(entities, Entity::Player, header.black(), &mut players)?,
-                    event: classic_search_name(entities, Entity::Tournament, header.tournament(), &mut tournaments)?,
-                });
-            }
-        }
+        let mut resolver = NameResolver::new(db);
+        visit_matching_headers(db, first, last, filter, |header| {
+            out.push(resolver.resolve(header)?);
+            Ok(())
+        })?;
         Ok(out)
     };
 

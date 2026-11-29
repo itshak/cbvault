@@ -1317,7 +1317,9 @@ impl<'a> RecordBatch<'a> {
             Some(slice) => Records::Mapped(slice),
             None => {
                 let mut owned = vec![0u8; bytes];
-                c.headers.read_records(first, count, &mut owned)?;
+                if c.headers.read_records(first, count, &mut owned)? != count {
+                    return Err(Error::corrupt(file.path(), at, "short classic header batch"));
+                }
                 Records::Owned(owned)
             }
         };
