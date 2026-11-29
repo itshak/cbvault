@@ -457,15 +457,17 @@ impl Builder {
         self.records.last_mut().unwrap()
     }
 
-    /// Appends a guiding text record.
+    /// Appends a guiding text record (`0x03` kind in native `.2cbh`).
     pub fn text(&mut self, title_tag: i64, author_player: i64, body_offset: i64) -> &mut [u8; 192] {
         let mut rec = [0u8; 192];
-        rec[0] = 2; // text bit
-        rec[2] = 3; // guiding text kind
-        rec[3] = 1;
+        rec[0] = 3; // text bit + active
+        rec[2] = 1;
+        rec[3] = 3;
         rec[0x08..0x10].copy_from_slice(&body_offset.to_le_bytes());
-        rec[0x18..0x20].copy_from_slice(&title_tag.to_le_bytes());
+        rec[0x10..0x18].copy_from_slice(&(-1i64).to_le_bytes());
+        rec[0x18..0x20].copy_from_slice(&(-1i64).to_le_bytes());
         rec[0x20..0x28].copy_from_slice(&author_player.to_le_bytes());
+        rec[0x28..0x30].copy_from_slice(&title_tag.to_le_bytes());
         self.records.push(rec);
         self.records.last_mut().unwrap()
     }
@@ -525,7 +527,9 @@ impl Builder {
         let mut cba = self.cba.clone();
         for rec in &self.records {
             let mut rec = *rec;
-            if let Some(cba) = &mut cba
+            let is_text = rec[2] == 3 || (rec[2] == 1 && (rec[0] & 2) != 0);
+            if !is_text
+                && let Some(cba) = &mut cba
                 && rec[0x10..0x18] == [0; 8]
             {
                 rec[0x10..0x18].copy_from_slice(&(cba.len() as i64).to_le_bytes());

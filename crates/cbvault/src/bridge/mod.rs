@@ -415,6 +415,7 @@ struct ClassicBackend {
     entities: Entities,
     wide: Option<Wide>,
     flags: Option<Flags>,
+    cbj: std::sync::OnceLock<Option<cbvault_format::cbh::cbj::Cbj>>,
     moves: std::sync::OnceLock<DbFile>,
     annotations: std::sync::OnceLock<Annotations>,
 }
@@ -514,6 +515,7 @@ impl Database {
                 entities,
                 wide,
                 flags,
+                cbj: std::sync::OnceLock::new(),
                 moves: std::sync::OnceLock::new(),
                 annotations: std::sync::OnceLock::new(),
             }),
@@ -626,6 +628,19 @@ impl Database {
         }
     }
 
+    /// Full `.cbj` companion reader when classic `.cbj` is present.
+    pub fn cbj(&self) -> Option<&cbvault_format::cbh::cbj::Cbj> {
+        match &self.backend {
+            Backend::Classic(c) => {
+                self.members.wide.as_ref()?;
+                c.cbj
+                    .get_or_init(|| cbvault_format::cbh::cbj::Cbj::open_with_mode(&self.base, self.read_mode).ok())
+                    .as_ref()
+            }
+            Backend::TwoCbh(_) => None,
+        }
+    }
+
     /// The moves file, opened on the first request for a game and shared by
     /// every later one.
     pub(crate) fn moves(&self) -> Result<&DbFile> {
@@ -708,6 +723,87 @@ impl std::fmt::Debug for HeaderRef<'_> {
             .field("black", &String::from_utf8_lossy(self.black.last()))
             .field("event", &String::from_utf8_lossy(self.event.last()))
             .finish()
+    }
+}
+
+/// Full decoded metadata for one record (`Game`, `Text`, or `Analysis`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct GameMetadata {
+    /// 1-based record id.
+    pub id: u32,
+    /// Record kind (`Game`, `Text`, `Analysis`, `Unknown`).
+    pub kind: RecordKind,
+    /// Whether the record is marked deleted.
+    pub is_deleted: bool,
+    /// Resolved white player record.
+    pub white: Option<cbvault_format::game::Player>,
+    /// Resolved black player record.
+    pub black: Option<cbvault_format::game::Player>,
+    /// Resolved tournament record.
+    pub tournament: Option<cbvault_format::game::Tournament>,
+    /// Resolved source record.
+    pub source: Option<cbvault_format::game::Source>,
+    /// Resolved annotator name.
+    pub annotator: Option<String>,
+    /// Resolved white team record.
+    pub white_team: Option<cbvault_format::game::Team>,
+    /// Resolved black team record.
+    pub black_team: Option<cbvault_format::game::Team>,
+    /// Localized game tags / titles (2CBH `.2lid` container 5).
+    pub game_tags: Vec<cbvault_format::game::GameTagEntry>,
+    /// Stable 64-bit `GameId` (when present).
+    pub game_id: Option<u64>,
+    /// Beauty score (2CBH).
+    pub beauty: Option<u64>,
+    /// Creation timestamp (2CBH).
+    pub created_timestamp: Option<u64>,
+    /// Top-game flags from `.flags` (classic).
+    pub top_game: Option<u8>,
+    /// Played date.
+    pub played_date: cbvault_format::game::Date,
+    /// Game result.
+    pub result: cbvault_format::game::GameResult,
+    /// ECO code.
+    pub eco: cbvault_format::game::Eco,
+    /// Round and sub-round.
+    pub round: (i32, i32),
+    /// White rating.
+    pub white_elo: i32,
+    /// Black rating.
+    pub black_elo: i32,
+    /// Byte offset in `.cbg`/`.2cbg`.
+    pub moves_offset: u64,
+    /// Byte offset in `.cba`/`.2cba`.
+    pub annotations_offset: u64,
+}
+
+impl Default for GameMetadata {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            kind: RecordKind::Unknown(0),
+            is_deleted: false,
+            white: None,
+            black: None,
+            tournament: None,
+            source: None,
+            annotator: None,
+            white_team: None,
+            black_team: None,
+            game_tags: Vec::new(),
+            game_id: None,
+            beauty: None,
+            created_timestamp: None,
+            top_game: None,
+            played_date: cbvault_format::game::Date::default(),
+            result: cbvault_format::game::GameResult::Line,
+            eco: cbvault_format::game::Eco::None,
+            round: (0, 0),
+            white_elo: 0,
+            black_elo: 0,
+            moves_offset: 0,
+            annotations_offset: 0,
+        }
     }
 }
 
@@ -1158,6 +1254,17 @@ impl Database {
     /// Formats both standard games with moves and historical move-less (score-only)
     /// games cleanly (emitting `[PlyCount "0"]` and the terminal result).
     pub fn game_pgn_with(&self, id: u32, buf: &mut GameBuf, want_annotations: bool) -> Result<String> {
+        self.game_pgn_with_options(id, buf, want_annotations, crate::pgn::PgnOptions::default())
+    }
+
+    /// Exports game `id` as a complete PGN string with explicit [`crate::pgn::PgnOptions`].
+    pub fn game_pgn_with_options(
+        &self,
+        id: u32,
+        buf: &mut GameBuf,
+        want_annotations: bool,
+        options: crate::pgn::PgnOptions,
+    ) -> Result<String> {
         let header = self.header_ref(id)?;
         if !matches!(header.kind(), RecordKind::Game | RecordKind::Analysis) {
             return Err(Error::corrupt(self.base(), u64::from(id), format!("record {id} is not a game or analysis")));
@@ -1174,12 +1281,22 @@ impl Database {
                 } else {
                     None
                 };
+                let cbj_entry =
+                    if options.gui_tags { self.cbj().and_then(|c| c.entry(id).ok().flatten()) } else { None };
                 let entities = self.require_classic_entities()?.wire();
                 let writer = buf.pgn_writer.get_or_insert_with(|| Box::new(crate::pgn::PgnWriter::new()));
                 let mut out = Vec::new();
                 let h_ref = header.as_classic().expect("classic header");
                 writer
-                    .write_game(&mut out, &h_ref, entities, &game, anns.as_ref())
+                    .write_game_with_options(
+                        &mut out,
+                        &h_ref,
+                        entities,
+                        &game,
+                        anns.as_ref(),
+                        cbj_entry.as_ref(),
+                        options,
+                    )
                     .map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))?;
                 String::from_utf8(out).map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))
             }
@@ -1205,11 +1322,182 @@ impl Database {
                 let writer = buf.pgn_writer.get_or_insert_with(|| Box::new(crate::pgn::PgnWriter::new()));
                 let mut out = Vec::new();
                 writer
-                    .write_game_v2(&mut out, &h, &t.entities, &game, anns.as_ref())
+                    .write_game_v2_with_options(&mut out, &h, &t.entities, &game, anns.as_ref(), options)
                     .map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))?;
                 String::from_utf8(out).map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))
             }
         }
+    }
+
+    /// Reads classic annotations for `id` with error recovery, returning the
+    /// decoded prefix along with any item error encountered.
+    pub fn classic_annotations_recoverable<'b>(
+        &'b self,
+        id: u32,
+        scratch: &'b mut Vec<u8>,
+    ) -> Result<(Option<cbvault_format::cbh::GameAnnotations<'b>>, Option<Error>)> {
+        let header = self.header_ref(id)?;
+        let Some(h_ref) = header.as_classic() else {
+            return Ok((None, None));
+        };
+        if header.annotations_offset() == 0 {
+            return Ok((None, None));
+        }
+        let (anns, err) = self.annotations()?.of_ref_recoverable(&h_ref, self.wide(), scratch)?;
+        Ok((Some(anns), err))
+    }
+
+    /// Decodes a guiding text record (`RecordKind::Text`) by 1-based `id`.
+    pub fn guiding_text(&self, id: u32) -> Result<cbvault_format::game::GuidingText> {
+        let header = self.header_ref(id)?;
+        if header.kind() != RecordKind::Text {
+            return Err(Error::corrupt(self.base(), u64::from(id), format!("record {id} is not a guiding text")));
+        }
+        let at = self.move_offset(&header)?;
+        match &self.backend {
+            Backend::Classic(_) => {
+                let mut record = Vec::new();
+                let bytes = convert::move_record(self.moves()?, at, &mut record)?;
+                let game = GameMoves::parse(&self.members.moves, bytes)?;
+                cbvault_format::game::GuidingText::parse_classic(game.stream()).ok_or_else(|| {
+                    Error::corrupt(&self.members.moves, at, format!("invalid classic guiding text at record {id}"))
+                })
+            }
+            Backend::TwoCbh(t) => {
+                let seg = self.moves_segment()?;
+                let seg_rec = seg.record_at(at)?;
+                let mut gt =
+                    cbvault_format::game::GuidingText::parse_v2(seg_rec.record().content()).ok_or_else(|| {
+                        Error::corrupt(&self.members.moves, at, format!("invalid 2CBH guiding text at record {id}"))
+                    })?;
+                if let Some(h) = header.as_twocbh()
+                    && h.text_title() >= 0
+                {
+                    let tags = t.entities.game_tags(h.text_title())?;
+                    for entry in tags {
+                        gt.titles
+                            .push(cbvault_format::game::GuidingTitle { language: entry.language, text: entry.text });
+                    }
+                }
+                Ok(gt)
+            }
+        }
+    }
+
+    /// Resolves full structured metadata for record `id` across classic `.cbh`/`.cbj`/`.flags`
+    /// and native `.2cbh`/`.2lid`.
+    pub fn metadata(&self, id: u32) -> Result<GameMetadata> {
+        let header = self.header_ref(id)?;
+        let kind = header.kind();
+        let is_deleted = header.is_deleted();
+        let mut meta = GameMetadata {
+            id,
+            kind,
+            is_deleted,
+            played_date: header.played_date(),
+            result: header.result(),
+            eco: header.eco(),
+            round: header.round(),
+            white_elo: header.elo().0,
+            black_elo: header.elo().1,
+            moves_offset: self.move_offset(&header).unwrap_or(header.moves_offset()),
+            annotations_offset: header.annotations_offset(),
+            ..Default::default()
+        };
+        match &self.backend {
+            Backend::Classic(_) => {
+                let entities = self.require_classic_entities()?.wire();
+                if header.white() >= 0 {
+                    meta.white = entities.player(header.white() as u32)?;
+                }
+                if header.black() >= 0 {
+                    meta.black = entities.player(header.black() as u32)?;
+                }
+                if header.tournament() >= 0 {
+                    meta.tournament = entities.tournament(header.tournament() as u32)?;
+                }
+                if header.source() >= 0 {
+                    meta.source = entities.source_info(header.source() as u32)?;
+                }
+                if header.annotator() >= 0 {
+                    meta.annotator = entities.annotator(header.annotator() as u32)?;
+                }
+                if let Some(flags) = self.flags() {
+                    meta.top_game = flags.value(id).ok();
+                }
+                if let Some(cbj) = self.cbj()
+                    && let Ok(Some(entry)) = cbj.entry(id)
+                {
+                    if let Some(wt) = entry.white_team {
+                        meta.white_team = entities.team_info(wt)?;
+                    }
+                    if let Some(bt) = entry.black_team {
+                        meta.black_team = entities.team_info(bt)?;
+                    }
+                    if entry.annotations_offset > 0 {
+                        meta.annotations_offset = entry.annotations_offset;
+                    }
+                    if entry.moves_offset > 0 {
+                        meta.moves_offset = entry.moves_offset;
+                    }
+                    if entry.game_id > 0 {
+                        meta.game_id = Some(entry.game_id);
+                    }
+                }
+            }
+            Backend::TwoCbh(t) => {
+                let h = header.as_twocbh().copied().expect("2cbh header");
+                if kind == RecordKind::Game {
+                    if h.white() >= 0 {
+                        meta.white = t.entities.player(h.white())?;
+                    }
+                    if h.black() >= 0 {
+                        meta.black = t.entities.player(h.black())?;
+                    }
+                    if h.tournament() >= 0 {
+                        meta.tournament = t.entities.tournament(h.tournament())?;
+                    }
+                    if h.white_team() >= 0 {
+                        meta.white_team = t.entities.team_info(h.white_team())?;
+                    }
+                    if h.black_team() >= 0 {
+                        meta.black_team = t.entities.team_info(h.black_team())?;
+                    }
+                }
+                let src_id = match kind {
+                    RecordKind::Text => h.text_source(),
+                    RecordKind::Analysis => h.analysis_source(),
+                    _ => h.source(),
+                };
+                if src_id >= 0 {
+                    meta.source = t.entities.source_info(src_id)?;
+                }
+                if h.annotator() >= 0
+                    && let Some((last, first)) = t.entities.player_name(h.annotator())?
+                {
+                    meta.annotator =
+                        Some(if first.is_empty() { last.into_owned() } else { format!("{last}, {first}") });
+                }
+                let tag_id = match kind {
+                    RecordKind::Text => h.text_title(),
+                    RecordKind::Analysis => h.analysis_title(),
+                    _ => -1,
+                };
+                if tag_id >= 0 {
+                    meta.game_tags = t.entities.game_tags(tag_id)?;
+                }
+                if h.game_id() > 0 {
+                    meta.game_id = Some(h.game_id());
+                }
+                if h.beauty() > 0 {
+                    meta.beauty = Some(h.beauty());
+                }
+                if h.created_timestamp() > 0 {
+                    meta.created_timestamp = Some(h.created_timestamp());
+                }
+            }
+        }
+        Ok(meta)
     }
 
     /// The records `first..=last` as one batch, borrowed from the map where the file

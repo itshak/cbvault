@@ -9,11 +9,17 @@
 pub mod annotations;
 mod entities;
 mod fields;
+pub mod guiding;
 mod head;
 
-pub use annotations::{Annotation, GAME_POSITION, Kind, Quotation, QuotedPlayer, language, timing};
-pub use entities::{Player, Tournament};
+pub use annotations::{
+    Annotation, CriticalPosition, GAME_POSITION, Kind, LocalizedText, Medal, MultimediaCaption, PawnStructure,
+    PiecePath, Quotation, QuotedGame, QuotedPlayer, Training, TrainingKind, TrainingMove, TrainingSolution,
+    VariationColour, WebLink, language, timing,
+};
+pub use entities::{GameTagEntry, Player, Source, Team, Tournament, country_code, format_team_name, team_roman_suffix};
 pub use fields::{Date, Eco, GameResult, ROUND_TEXT_BYTES, RecordKind, round_text};
+pub use guiding::{GuidingSection, GuidingText, GuidingTitle};
 pub use head::Head;
 
 /// Most records one read returns: 12 MiB of 2CBH headers, or 2.9 MiB of

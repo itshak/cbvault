@@ -153,22 +153,89 @@ pub struct Stage {
     pub kind: u8,
 }
 
-/// A type-`24` record, 2CBH only: `01`, three 11-byte stages (`int` initial
-/// time, `int` increment, `short` moves, a kind byte) and an `int` 0. A
-/// negative time means nothing in a time control, so a record holding one is
-/// not decoded. The classic layout has no paired example and is not decoded.
+/// A time-control record (type `24`): three stages.
+///
+/// Native 2CBH stores 38 bytes: `0x01`, three 11-byte little-endian stages
+/// (`initial: i32`, `increment: i32`, `moves: u16`, `kind: u8`), and a 4-byte
+/// `0` trailer. Classic `.cba` stores 33 bytes: three 11-byte big-endian stages
+/// back-to-back with no prefix or trailer. Times are in hundredths of a second.
 pub fn time_control(data: &[u8], classic: bool) -> Option<[Stage; 3]> {
-    let d: &[u8; 38] = data.try_into().ok().filter(|_| !classic)?;
-    if d[0] != 1 || d[34..] != [0; 4] {
-        return None;
-    }
-    let stage = |k: usize| {
-        let s = &d[1 + 11 * k..12 + 11 * k];
-        let int = |i: usize| i32::from_le_bytes([s[i], s[i + 1], s[i + 2], s[i + 3]]);
-        Stage { initial: int(0), increment: int(4), moves: u16::from_le_bytes([s[8], s[9]]), kind: s[10] }
+    let stages = if classic {
+        let d: &[u8; 33] = data.try_into().ok()?;
+        let stage = |k: usize| {
+            let s = &d[11 * k..11 * (k + 1)];
+            let int = |i: usize| i32::from_be_bytes([s[i], s[i + 1], s[i + 2], s[i + 3]]);
+            Stage { initial: int(0), increment: int(4), moves: u16::from_be_bytes([s[8], s[9]]), kind: s[10] }
+        };
+        [stage(0), stage(1), stage(2)]
+    } else {
+        let d: &[u8; 38] = data.try_into().ok()?;
+        if d[0] != 1 || d[34..] != [0; 4] {
+            return None;
+        }
+        let stage = |k: usize| {
+            let s = &d[1 + 11 * k..12 + 11 * k];
+            let int = |i: usize| i32::from_le_bytes([s[i], s[i + 1], s[i + 2], s[i + 3]]);
+            Stage { initial: int(0), increment: int(4), moves: u16::from_le_bytes([s[8], s[9]]), kind: s[10] }
+        };
+        [stage(0), stage(1), stage(2)]
     };
-    let stages = [stage(0), stage(1), stage(2)];
     stages.iter().all(|s| s.initial >= 0 && s.increment >= 0).then_some(stages)
+}
+
+/// Player initial/remaining clock value (opcodes `0x16` White, `0x17` Black),
+/// stored in centiseconds as a 32-bit unsigned integer (BE classic, LE 2CBH).
+#[inline]
+pub fn clock_time_cs(data: &[u8], classic: bool) -> Option<u32> {
+    super::details::u32_payload(data, classic)
+}
+
+/// Converts a centisecond clock value (from `0x16`/`0x17`) to whole `(hours, minutes, seconds)`.
+#[inline]
+pub fn clock_hms(centiseconds: u32) -> (u32, u8, u8) {
+    let total_secs = centiseconds / 100;
+    let hours = total_secs / 3600;
+    let minutes = ((total_secs % 3600) / 60) as u8;
+    let seconds = (total_secs % 60) as u8;
+    (hours, minutes, seconds)
+}
+
+/// Formats a 3-stage `0x24` time-control array into ChessBase's PGN
+/// `[TimeControl "..."]` string (e.g. `"40/7200:20/3600:0"`, `"6000+30"`, `"3000"`).
+pub fn format_time_control_pgn(stages: &[Stage; 3]) -> Option<String> {
+    use std::fmt::Write as _;
+    let active = |s: &Stage| s.kind != 5 && (s.initial > 0 || s.increment > 0 || (s.moves > 0 && s.moves != 1000));
+    let n_active = stages.iter().take_while(|s| active(s)).count();
+    let count = if n_active == 0 {
+        return None;
+    } else if n_active == 2 && stages[1].kind == 1 && stages[2].kind == 0 {
+        3
+    } else {
+        n_active
+    };
+    let mut out = String::new();
+    for (i, s) in stages[..count].iter().enumerate() {
+        if i > 0 {
+            out.push(':');
+        }
+        let init_s = (s.initial.max(0) as u64) / 100;
+        let inc_s = (s.increment.max(0) as u64) / 100;
+        if s.kind == 1 && s.moves > 0 && s.moves != 1000 {
+            let _ = write!(out, "{}/{}", s.moves, init_s);
+        } else {
+            let _ = write!(out, "{init_s}");
+        }
+        if inc_s > 0 {
+            let _ = write!(out, "+{inc_s}");
+        }
+    }
+    Some(out)
+}
+
+/// Video stream timestamp in milliseconds (opcode `0x25`, BE classic, LE 2CBH).
+#[inline]
+pub fn video_stream_time_ms(data: &[u8], classic: bool) -> Option<u32> {
+    super::details::u32_payload(data, classic)
 }
 
 #[cfg(test)]
@@ -226,8 +293,16 @@ mod tests {
         assert_eq!(evaluation_pair(&[0xeb, 0xff, 0, 0, 0x10, 0]), Some((-21, 16)));
         assert_eq!(evaluation_pair(&[0, 0, 1, 0, 0, 0]), Some((-32767, 0)));
         assert!(evaluation_pair(&[0; 5]).is_none());
-        // Still undecoded: the classic time control, and the 2CBH score as
-        // a `Score` (the classic reading is `evaluation_pair`).
+        let classic_tc = [
+            0x00, 0x0d, 0xbb, 0xa0, 0, 0, 0, 0, 0x00, 0x26, 0x01, 0x00, 0x05, 0x7e, 0x40, 0, 0, 0, 0, 0x00, 0x14, 0x01,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        let stages = time_control(&classic_tc, true).expect("classic time control");
+        assert_eq!(stages[0], Stage { initial: 900_000, increment: 0, moves: 38, kind: 1 });
+        assert_eq!(stages[1], Stage { initial: 360_000, increment: 0, moves: 20, kind: 1 });
+        assert_eq!(clock_hms(clock_time_cs(&[0x01, 0x12, 0xa8, 0x80], true).unwrap()), (50, 0, 0));
+        assert_eq!(clock_hms(clock_time_cs(&[0xa0, 0xbb, 0x0d, 0x00], false).unwrap()), (2, 30, 0));
+        assert_eq!(video_stream_time_ms(&[0x00, 0x00, 0xf2, 0xe6], true), Some(0xf2e6));
         assert!(time_control(&[0; 38], true).is_none());
         assert!(engine_evaluation(&[0; 6], true).is_none());
     }

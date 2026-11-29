@@ -19,6 +19,7 @@ pub mod annotations;
 pub mod batch;
 
 pub mod bytes;
+pub mod cbj;
 pub mod entities;
 pub mod flags;
 pub mod moves;

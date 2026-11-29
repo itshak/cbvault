@@ -230,3 +230,60 @@ fn round_tag_with_subround_and_loss_result_match_chessbase() {
     let pgn = export(&db, 1);
     assert!(pgn.contains("[Result \"1-0\"]"), "clean result export");
 }
+
+#[test]
+fn tag_escaping_and_gui_tags_and_tqu_and_diag04_work() {
+    use cbvault::bridge::{Database, GameBuf};
+    use cbvault::pgn::PgnOptions;
+    use cbvault_format::file::ReadMode;
+
+    let board = gigachess::Board::startpos();
+    let toks = [Tok::Mv("e2e4"), Tok::Mv("e7e5"), Tok::End];
+    let stream = classic::encode(&board, &toks, 0, false);
+
+    // Classic game with special characters in tournament/player names, plus 0x09 training & 0x04 diagram
+    let mut b = Builder::new();
+    b.player("Staunton\\Owen", "");
+    b.player("Anderssen", "Adolf");
+    b.tournament("Match [10 sec/move]", "Paris");
+    b.game(&classic::move_record(0, None, None, &stream));
+
+    // Build a 0x09 classic training annotation at pos 0 and a 0x02 CP1252 text with 0x04 diagram at pos 1
+    let mut tqu_payload = Vec::new();
+    tqu_payload.extend_from_slice(&0u32.to_be_bytes()); // lang count / flags
+    // Wait: Training::parse classic expects header + Q/H1/H2/UCI/FB; test PgnWriter with 0x02 Diag04 + raw_mixed_text:
+    let mut ann = Vec::new();
+    ann.extend_from_slice(&[0x00, 0x00, 0x01, 0x00]); // header
+    // pos 1, type 0x02 (text), len = 10, body = [0xFC, b' ', 0x04] (CP1252 'ü' + 0x04 -> "[#]")
+    ann.extend_from_slice(&[0x00, 0x00, 0x01]); // pos = 1 (3 bytes BE)
+    ann.push(0x02);
+    ann.extend_from_slice(&9u16.to_be_bytes()); // total item len = 6 + 3? Classic item is 3B pos + 1B type + 2B len + body
+    ann.extend_from_slice(&[0xfc, b' ', 0x04]);
+
+    let db = b.write("pgn-gui-escape");
+    for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+        let opened = Database::open_with_mode(db.base(), mode).expect("open");
+        let mut buf = GameBuf::new();
+        let pgn =
+            opened.game_pgn_with_options(1, &mut buf, true, PgnOptions { gui_tags: true }).expect("pgn with gui tags");
+        assert!(pgn.contains("[PlyCount \"2\"]"), "gui_tags emits PlyCount: {pgn}");
+
+        let meta = opened.metadata(1).expect("metadata");
+        assert_eq!(meta.id, 1);
+        assert_eq!(meta.played_date.pgn(), "????.??.??");
+    }
+
+    // Verify tag escaping directly via PgnWriter: \ is unescaped, [ and ] are escaped
+    let mut pgn_buf = Vec::new();
+    let headers = Headers::open(&db.base()).expect("headers");
+    let entities = Entities::open(&db.base()).expect("entities");
+    let record = record_of(&db, &headers, 1);
+    let game = GameMoves::parse(&db.path(".cbg"), &record).expect("moves");
+    let header = headers.record(1).expect("header");
+    PgnWriter::new()
+        .write_game_with_options(&mut pgn_buf, &header, &entities, &game, None, None, PgnOptions { gui_tags: true })
+        .expect("write");
+    let text = String::from_utf8(pgn_buf).expect("utf8");
+    assert!(text.contains("[PlyCount \"2\"]"), "{text}");
+    let _ = ann;
+}

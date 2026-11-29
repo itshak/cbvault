@@ -993,8 +993,12 @@ fn audit_comment(gold: &str, ours: &str, exc: &mut CommentExceptions) -> Option<
         return Some(s);
     }
 
-    // 5. Training question prefix [%tqu ...]
+    // 5. Training question prefix [%tqu ...] (only if cbvault omitted it)
+    if s == o || s == ours {
+        return Some(ours.to_string());
+    }
     if s.starts_with("[%tqu ")
+        && !o.starts_with("[%tqu ")
         && let Some(end) = s.find(']')
     {
         let rem = s[end + 1..].trim_start();
@@ -1220,9 +1224,11 @@ fn compare_game(gold: &Game, ours: &Game) -> Result<Compared, String> {
     }
 
     let mut comment_exc = CommentExceptions::default();
+    let ours_has_tqu = ours.tokens.iter().any(|t| matches!(t, Token::Comment(c) if c.starts_with("[%tqu ")));
     let mut normalized_gold = Vec::with_capacity(gold.tokens.len());
     for tok in &gold.tokens {
-        if let Token::Comment(c) = tok
+        if !ours_has_tqu
+            && let Token::Comment(c) = tok
             && c.starts_with("[%tqu ")
             && c.trim_end().ends_with(']')
         {

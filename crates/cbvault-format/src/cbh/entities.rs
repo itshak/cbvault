@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use super::bytes::{NameBuf, le_i32, text};
 use crate::error::{Error, Result};
 use crate::file::DbFile;
-use crate::game::{Date, Player, Tournament};
+use crate::game::{Date, Player, Source, Team, Tournament, format_team_name};
 
 /// The fixed value at 0x08 of every entity file header.
 const MAGIC: i32 = 1_234_567_890;
@@ -98,10 +98,10 @@ impl EntityFile {
         }
         let at = self.header + u64::from(id) * self.record;
         let len = 9 + n;
-        if len > self.record as usize || len > 83 {
+        if len > self.record as usize || len > 128 {
             return Err(Error::corrupt(self.file.path(), at, "invalid entity prefix"));
         }
-        let mut scratch = [0u8; 83];
+        let mut scratch = [0u8; 128];
         let bytes = if let Some(b) = self.file.slice_at(at, len) {
             b
         } else {
@@ -110,6 +110,11 @@ impl EntityFile {
             b
         };
         Ok(callback(if le_i32(bytes, 0) == DELETED { None } else { Some(&bytes[9..]) }))
+    }
+
+    fn with_clamped_prefix<T>(&self, id: u32, max_n: usize, callback: impl FnOnce(Option<&[u8]>) -> T) -> Result<T> {
+        let data_cap = (self.record as usize).saturating_sub(9);
+        self.with_prefix(id, max_n.min(data_cap), callback)
     }
 
     fn visit(&self, mut each: impl FnMut(u32, &[u8]) -> Result<()>) -> Result<()> {
@@ -303,9 +308,11 @@ impl Entities {
     /// The player of `id`; `None` for an id past the file or a deleted record.
     /// A blank record decodes to empty strings, not an error.
     pub fn player(&self, id: u32) -> Result<Option<Player>> {
-        Ok(self
-            .player_into(id, &mut NameBuf::new(), &mut NameBuf::new())?
-            .map(|(last, first)| Player { last: last.to_owned(), first: first.to_owned() }))
+        Ok(self.player_into(id, &mut NameBuf::new(), &mut NameBuf::new())?.map(|(last, first)| Player {
+            last: last.to_owned(),
+            first: first.to_owned(),
+            fide_id: 0,
+        }))
     }
 
     /// The player of `id` decoded into the caller's buffers: `(last, first)`
@@ -333,12 +340,30 @@ impl Entities {
     /// The tournament of `id`.
     pub fn tournament(&self, id: u32) -> Result<Option<Tournament>> {
         let (mut title, mut place) = (NameBuf::new(), NameBuf::new());
-        Ok(self.tournament_into(id, &mut title, &mut place)?.map(|(start, title, place)| Tournament {
-            title: title.to_owned(),
-            place: place.to_owned(),
-            start,
-            event_type: 0,
-        }))
+        self.tournaments.with_clamped_prefix(id, 0x52, |data| {
+            data.map(|data| {
+                title.set(&data[..40]);
+                place.set(&data[40..70]);
+                let start = Date(le_i32(data, 0x46));
+                let event_type = data.get(0x4a).copied().unwrap_or(0);
+                let is_team = data.get(0x4b).copied().unwrap_or(0) & 1 != 0;
+                let country = data.get(0x4c).copied().unwrap_or(0);
+                let event_category = data.get(0x4e).copied().unwrap_or(0);
+                let rounds = data.get(0x50..0x52).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+                Tournament {
+                    title: title.as_str().to_owned(),
+                    place: place.as_str().to_owned(),
+                    start,
+                    event_type,
+                    is_team,
+                    country,
+                    event_category,
+                    rounds,
+                    latitude: None,
+                    longitude: None,
+                }
+            })
+        })
     }
 
     /// The tournament of `id` decoded into the caller's buffers: its start date
@@ -370,11 +395,58 @@ impl Entities {
         self.sources.with_prefix(id, 25, |data| data.map(text))
     }
 
-    /// The team or club name of `id`; the name is the record's first 50
-    /// bytes, as the local Mega Database 2025 shows.
+    /// The full `.cbs` source metadata for `id`.
+    pub fn source_info(&self, id: u32) -> Result<Option<Source>> {
+        self.sources.with_clamped_prefix(id, 52, |data| {
+            data.map(|data| {
+                let title = text(&data[..data.len().min(25)]);
+                let publisher = if data.len() >= 41 { text(&data[25..41]) } else { String::new() };
+                let date = if data.len() >= 45 { Date(le_i32(data, 41)) } else { Date(0) };
+                let version_date = if data.len() >= 49 { Date(le_i32(data, 45)) } else { Date(0) };
+                let version = data.get(49).copied().map_or(0, u16::from);
+                let quality = data.get(50).copied().map_or(0, u16::from);
+                Source { title, publisher, date, version_date, version, quality }
+            })
+        })
+    }
+
+    /// Full `.cbe` team record (`name`, `number`, `has_year`, `year`, `country`) of `id`.
+    pub fn team_info(&self, id: u32) -> Result<Option<Team>> {
+        match &self.teams {
+            Some(teams) => teams.with_clamped_prefix(id, 55, |data| {
+                data.map(|data| {
+                    let has_structured_tail = data.len() >= 55 && data[46..49] == [0, 0, 0];
+                    let name_width = if has_structured_tail { 45 } else { data.len().min(50) };
+                    let name = text(&data[..name_width]);
+                    if has_structured_tail {
+                        Team {
+                            name,
+                            number: data[45],
+                            has_year: data[49] & 1 != 0,
+                            year: u16::from_le_bytes([data[50], data[51]]),
+                            country: data[54],
+                        }
+                    } else {
+                        Team { name, number: 0, has_year: false, year: 0, country: 0 }
+                    }
+                })
+            }),
+            None => Ok(None),
+        }
+    }
+
+    /// The team or club display name of `id` (with Roman suffix when `number >= 2`).
     pub fn team(&self, id: u32) -> Result<Option<String>> {
         match &self.teams {
-            Some(teams) => teams.with_prefix(id, 50, |data| data.map(text)),
+            Some(teams) => teams.with_clamped_prefix(id, 50, |data| {
+                data.map(|data| {
+                    let has_structured_tail = data.len() >= 50 && data[46..49] == [0, 0, 0];
+                    let name_width = if has_structured_tail { 45 } else { data.len().min(50) };
+                    let name = text(&data[..name_width]);
+                    let number = if has_structured_tail { data[45] } else { 0 };
+                    format_team_name(&name, number)
+                })
+            }),
             None => Ok(None),
         }
     }

@@ -85,6 +85,30 @@ impl<'a> GameAnnotations<'a> {
     /// position names a move of the game is checked against the game by
     /// [`GameAnnotations::check_positions`].
     pub fn parse(path: &'a Path, record: &'a [u8], id: u32) -> Result<GameAnnotations<'a>> {
+        let (anns, err) = Self::parse_prefix(path, record, id, true)?;
+        if let Some(e) = err {
+            return Err(e);
+        }
+        Ok(anns)
+    }
+
+    /// Parses as many valid leading annotations of game `id` as are intact,
+    /// returning the recoverable prefix together with the first item/count
+    /// corruption error if any. Frame-header damage still returns `Err`.
+    pub fn parse_recoverable(
+        path: &'a Path,
+        record: &'a [u8],
+        id: u32,
+    ) -> Result<(GameAnnotations<'a>, Option<Error>)> {
+        Self::parse_prefix(path, record, id, false)
+    }
+
+    fn parse_prefix(
+        path: &'a Path,
+        record: &'a [u8],
+        id: u32,
+        fail_fast: bool,
+    ) -> Result<(GameAnnotations<'a>, Option<Error>)> {
         if record.len() < HEAD {
             return Err(Error::corrupt(path, 0, "the record is shorter than its head"));
         }
@@ -100,14 +124,27 @@ impl<'a> GameAnnotations<'a> {
         let mut count = 0u32;
         let mut at = HEAD;
         while at < record.len() {
-            let (_, _, next) = item_at(path, record, at as u32)?;
-            at = next as usize;
-            count += 1;
+            match item_at(path, record, at as u32) {
+                Ok((_, _, next)) => {
+                    at = next as usize;
+                    count += 1;
+                }
+                Err(e) => {
+                    if fail_fast {
+                        return Err(e);
+                    }
+                    return Ok((GameAnnotations { path, record: &record[..at], count }, Some(e)));
+                }
+            }
         }
         if be_u24(record, 7) != count + 1 {
-            return Err(Error::corrupt(path, 7, "the annotation count disagrees with the record"));
+            let err = Error::corrupt(path, 7, "the annotation count disagrees with the record");
+            if fail_fast {
+                return Err(err);
+            }
+            return Ok((GameAnnotations { path, record, count }, Some(err)));
         }
-        Ok(GameAnnotations { path, record, count })
+        Ok((GameAnnotations { path, record, count }, None))
     }
 
     /// The file the record came from, for diagnostics.
@@ -240,7 +277,7 @@ fn annotation<'a>(path: &Path, at: u64, t: u8, d: &'a [u8]) -> Result<Annotation
             let [_, nation, text @ ..] = d else {
                 return Err(Error::corrupt(path, at, "a text without its language"));
             };
-            Annotation::Text { before: t == 0x82, language: language_of(*nation), text }
+            Annotation::Text { before: t == 0x82, language: language::from_nation(*nation), text }
         }
         0x03 => {
             if d.is_empty() || d.len() > 3 {
@@ -278,27 +315,6 @@ fn square(path: &Path, at: u64, n: u8) -> Result<()> {
     match n {
         1..=64 => Ok(()),
         _ => Err(Error::corrupt(path, at, format!("square {n} out of range"))),
-    }
-}
-
-/// The 2CBH language number for a text's nation code: the seven languages
-/// ChessBase writes, Polish and Greek by their nations, and 0 as any
-/// language. Other nations keep a number of their own above those, so that
-/// they never pass for a preferred language.
-#[inline]
-pub fn language_of(nation: u8) -> u16 {
-    match nation {
-        0 => language::ANY,
-        42 => language::ENGLISH,
-        53 => language::GERMAN,
-        49 => language::FRENCH,
-        43 => language::SPANISH,
-        70 => language::ITALIAN,
-        103 => language::DUTCH,
-        117 => language::PORTUGUESE,
-        116 => language::POLISH,
-        55 => language::GREEK,
-        n => 0x100 + u16::from(n),
     }
 }
 
@@ -361,6 +377,27 @@ impl Annotations {
         self.record_of(header.id(), header.moves_offset(), header.annotations_offset(), wide, scratch)
     }
 
+    /// Reads `header`'s annotations, preserving valid leading items when a
+    /// trailing item is corrupted (returning `Some(Error)` alongside the prefix).
+    pub fn of_recoverable<'b>(
+        &'b self,
+        header: &GameHeader,
+        wide: Option<&Wide>,
+        scratch: &'b mut Vec<u8>,
+    ) -> Result<(GameAnnotations<'b>, Option<Error>)> {
+        self.record_of_inner(header.id(), header.moves_offset(), header.annotations_offset(), wide, scratch, false)
+    }
+
+    /// [`Annotations::of_recoverable`] for a borrowed [`GameHeaderRef`].
+    pub fn of_ref_recoverable<'b>(
+        &'b self,
+        header: &GameHeaderRef<'_>,
+        wide: Option<&Wide>,
+        scratch: &'b mut Vec<u8>,
+    ) -> Result<(GameAnnotations<'b>, Option<Error>)> {
+        self.record_of_inner(header.id(), header.moves_offset(), header.annotations_offset(), wide, scratch, false)
+    }
+
     fn record_of<'b>(
         &'b self,
         id: u32,
@@ -369,13 +406,29 @@ impl Annotations {
         wide: Option<&Wide>,
         scratch: &'b mut Vec<u8>,
     ) -> Result<GameAnnotations<'b>> {
+        let (anns, err) = self.record_of_inner(id, moves_offset, annotations_offset, wide, scratch, true)?;
+        if let Some(e) = err {
+            return Err(e);
+        }
+        Ok(anns)
+    }
+
+    fn record_of_inner<'b>(
+        &'b self,
+        id: u32,
+        moves_offset: u32,
+        annotations_offset: u32,
+        wide: Option<&Wide>,
+        scratch: &'b mut Vec<u8>,
+        fail_fast: bool,
+    ) -> Result<(GameAnnotations<'b>, Option<Error>)> {
         // A zero short offset names no record, and the wide table's entry
         // agrees with it in its low 32 bits by construction (`Wide::offsets`
         // checks that), so the check comes first: it saves the table read and
         // its validation for every record without annotations, which is 10.8 of
         // the 11.1 million records of the reference database.
         if annotations_offset == 0 {
-            return Ok(GameAnnotations::empty(self.path()));
+            return Ok((GameAnnotations::empty(self.path()), None));
         }
         let short = (moves_offset, annotations_offset);
         let at = match wide {
@@ -383,7 +436,7 @@ impl Annotations {
             None => u64::from(annotations_offset),
         };
         if at == 0 {
-            return Ok(GameAnnotations::empty(self.path()));
+            return Ok((GameAnnotations::empty(self.path()), None));
         }
         let bad = |what: &str| Error::corrupt(self.path(), at, what);
         // The whole record in one memory-map borrow when the file is mapped.
@@ -402,7 +455,7 @@ impl Annotations {
             if start + size > slice.len() {
                 return Err(bad("annotation record runs past end of file"));
             }
-            return GameAnnotations::parse(self.path(), &slice[start..start + size], id);
+            return GameAnnotations::parse_prefix(self.path(), &slice[start..start + size], id, fail_fast);
         }
 
         // Otherwise: the head, then the record into `scratch`.
@@ -423,6 +476,33 @@ impl Annotations {
             return Err(bad("annotation record runs past end of file"));
         }
         *scratch = self.file.read(at, size)?;
-        GameAnnotations::parse(self.path(), scratch.as_slice(), id)
+        GameAnnotations::parse_prefix(self.path(), scratch.as_slice(), id, fail_fast)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_recoverable_keeps_valid_prefix_before_corrupt_item() {
+        let mut rec = Vec::new();
+        rec.extend_from_slice(&1u32.to_be_bytes()[1..]); // id = 1 (3 bytes)
+        rec.extend_from_slice(&MARK);
+        rec.extend_from_slice(&3u32.to_be_bytes()[1..]); // claimed count + 1 = 3 (2 items)
+        rec.extend_from_slice(&[0; 4]); // size filled below
+        // Item 1: position 0, type 0x03 (Symbols), size 7, payload [1]
+        rec.extend_from_slice(&[0, 0, 0, 0x03, 0, 7, 1]);
+        // Item 2 (damaged): position 1, type 0x06, claimed size 99 (> remaining)
+        rec.extend_from_slice(&[0, 0, 1, 0x06, 0, 99, 0x06, 0x06]);
+        let total = rec.len() as u32;
+        rec[10..14].copy_from_slice(&total.to_be_bytes());
+
+        assert!(GameAnnotations::parse(Path::new("x.cba"), &rec, 1).is_err());
+        let (anns, err) = GameAnnotations::parse_recoverable(Path::new("x.cba"), &rec, 1).expect("prefix recovers");
+        assert!(err.is_some());
+        let items: Vec<_> = anns.iter().collect::<Result<_>>().expect("prefix iterates cleanly");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].annotation, Annotation::Symbols { on_move: 1, on_position: 0, prefix: 0 });
     }
 }

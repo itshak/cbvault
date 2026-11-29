@@ -10,7 +10,8 @@ use std::path::Path;
 use super::bytes::{be_i32, be_i64, le_i32, le_i64};
 use crate::error::{Error, Result};
 use crate::file::DbFile;
-use crate::game::{Date, Player, Tournament};
+use crate::game::annotations::language;
+use crate::game::{Date, GameTagEntry, Player, Source, Team, Tournament, format_team_name};
 
 /// Largest container size accepted; real ones are at most 1,120 bytes.
 const MAX_CONTAINER: i32 = 1 << 20;
@@ -388,9 +389,34 @@ impl Entities {
         Ok(None)
     }
 
+    /// Decodes all localized game-tag entries for `id`.
+    pub fn game_tags(&self, id: i64) -> Result<Vec<GameTagEntry>> {
+        let Some(r) = self.raw_cow_within(GAME_TAG, id, usize::MAX)? else { return Ok(Vec::new()) };
+        let mut c = Cursor(&r, 0);
+        let Some(count) = c.i32() else { return Ok(Vec::new()) };
+        let mut out = Vec::new();
+        for _ in 0..count.max(0) {
+            let Some(raw_language) = c.u32() else { break };
+            let Some(text) = c.string() else { break };
+            let lang = u8::try_from(raw_language).map_or(language::ANY, language::from_nation);
+            out.push(GameTagEntry { raw_language, language: lang, text });
+        }
+        Ok(out)
+    }
+
     /// Decodes source title entity `id`.
     pub fn source(&self, id: i64) -> Result<Option<String>> {
         self.source_within(id, usize::MAX)
+    }
+
+    /// Decodes full source metadata (`title`, `publisher`, dates, `version`, `quality`) for `id`.
+    pub fn source_info(&self, id: i64) -> Result<Option<Source>> {
+        self.source_info_within(id, usize::MAX)
+    }
+
+    /// Decodes full source metadata within `limit` bytes.
+    pub fn source_info_within(&self, id: i64, limit: usize) -> Result<Option<Source>> {
+        Ok(self.raw_cow_within(SOURCE, id, limit)?.and_then(|r| source_of(&r)))
     }
 
     /// Decodes source title entity `id`, borrowing valid UTF-8 from mapped data.
@@ -403,20 +429,51 @@ impl Entities {
         Ok(self.single_string_borrowed(SOURCE, id, limit, true)?.map(Cow::into_owned))
     }
 
-    /// Decodes team name entity `id`. Empty team names yield `None`.
+    /// Decodes full team metadata (`name`, `number`, `has_year`, `year`, `country`) for `id`.
+    pub fn team_info(&self, id: i64) -> Result<Option<Team>> {
+        self.team_info_within(id, usize::MAX)
+    }
+
+    /// Decodes full team metadata within `limit` bytes.
+    pub fn team_info_within(&self, id: i64, limit: usize) -> Result<Option<Team>> {
+        Ok(self.raw_cow_within(TEAM, id, limit)?.and_then(|r| team_of(&r)))
+    }
+
+    /// Decodes team display name entity `id` (with Roman suffix when `number >= 2`).
+    /// Empty team names yield `None`.
     pub fn team(&self, id: i64) -> Result<Option<String>> {
         self.team_within(id, usize::MAX)
     }
 
-    /// Decodes team name entity `id`, borrowing valid UTF-8 from mapped data.
-    /// Empty team names yield `None`.
+    /// Decodes team display name entity `id`, borrowing valid UTF-8 from mapped data
+    /// when no Roman suffix is needed. Empty team names yield `None`.
     pub fn team_name(&self, id: i64) -> Result<Option<Cow<'_, str>>> {
-        self.single_string_borrowed(TEAM, id, usize::MAX, false)
+        self.team_cow_within(id, usize::MAX)
     }
 
-    /// Decodes team name entity `id` within `limit` bytes. Empty team names yield `None`.
+    /// Decodes team display name entity `id` within `limit` bytes. Empty team names yield `None`.
     pub fn team_within(&self, id: i64, limit: usize) -> Result<Option<String>> {
-        Ok(self.single_string_borrowed(TEAM, id, limit, false)?.map(Cow::into_owned))
+        Ok(self.team_cow_within(id, limit)?.map(Cow::into_owned))
+    }
+
+    fn team_cow_within(&self, id: i64, limit: usize) -> Result<Option<Cow<'_, str>>> {
+        Ok(match self.raw_cow_within(TEAM, id, limit)? {
+            Some(Cow::Borrowed(raw)) => {
+                let mut c = Cursor(raw, 0);
+                c.text().filter(|s| !s.is_empty()).map(|name| {
+                    let num = c.u8().unwrap_or(0);
+                    if num >= 2 { Cow::Owned(format_team_name(&name, num)) } else { name }
+                })
+            }
+            Some(Cow::Owned(raw)) => {
+                let mut c = Cursor(&raw, 0);
+                c.string().filter(|s| !s.is_empty()).map(|name| {
+                    let num = c.u8().unwrap_or(0);
+                    Cow::Owned(format_team_name(&name, num))
+                })
+            }
+            None => None,
+        })
     }
 
     fn single_string_borrowed(
@@ -449,7 +506,10 @@ fn payload_slice(block: &[u8], limit: usize) -> Option<&[u8]> {
 
 fn player_of(r: &[u8]) -> Option<Player> {
     let mut c = Cursor(r, 0);
-    Some(Player { last: c.string()?, first: c.string()? })
+    let last = c.string()?;
+    let first = c.string()?;
+    let fide_id = c.take(16).and_then(|_| c.u32()).unwrap_or(0);
+    Some(Player { last, first, fide_id })
 }
 
 fn tournament_of(r: &[u8]) -> Option<Tournament> {
@@ -457,8 +517,41 @@ fn tournament_of(r: &[u8]) -> Option<Tournament> {
     let place = c.string()?;
     let title = c.string()?;
     let start = Date(c.i32()?);
-    let event_type = c.take(1).map_or(0, |b| b[0]);
-    Some(Tournament { title, place, start, event_type })
+    let event_type = c.u8().unwrap_or(0);
+    let is_team = c.u8().unwrap_or(0) & 1 != 0;
+    let country = c.u8().unwrap_or(0);
+    let _reserved0 = c.u8();
+    let event_category = c.u8().unwrap_or(0);
+    let _reserved1 = c.u8();
+    let rounds = c.u16().unwrap_or(0);
+    let (latitude, longitude) = match (c.f32(), c.f32()) {
+        (Some(lat), Some(lon)) if (lat != 0.0 || lon != 0.0) && lat.is_finite() && lon.is_finite() => {
+            (Some(lat), Some(lon))
+        }
+        _ => (None, None),
+    };
+    Some(Tournament { title, place, start, event_type, is_team, country, event_category, rounds, latitude, longitude })
+}
+
+fn source_of(r: &[u8]) -> Option<Source> {
+    let mut c = Cursor(r, 0);
+    let title = c.string()?;
+    let publisher = c.string().unwrap_or_default();
+    let date = Date(c.i32().unwrap_or(0));
+    let version_date = Date(c.i32().unwrap_or(0));
+    let version = c.u16().unwrap_or(0);
+    let quality = c.u16().unwrap_or(0);
+    Some(Source { title, publisher, date, version_date, version, quality })
+}
+
+fn team_of(r: &[u8]) -> Option<Team> {
+    let mut c = Cursor(r, 0);
+    let name = c.string().filter(|s| !s.is_empty())?;
+    let number = c.u8().unwrap_or(0);
+    let has_year = c.u8().unwrap_or(0) & 1 != 0;
+    let year = c.u16().unwrap_or(0);
+    let country = c.u8().unwrap_or(0);
+    Some(Team { name, number, has_year, year, country })
 }
 
 struct Cursor<'a>(&'a [u8], usize);
@@ -469,8 +562,20 @@ impl<'a> Cursor<'a> {
         self.1 += n;
         Some(v)
     }
+    fn u8(&mut self) -> Option<u8> {
+        self.take(1).map(|b| b[0])
+    }
+    fn u16(&mut self) -> Option<u16> {
+        self.take(2).map(|v| u16::from_le_bytes([v[0], v[1]]))
+    }
+    fn u32(&mut self) -> Option<u32> {
+        self.take(4).map(|v| u32::from_le_bytes(v.try_into().unwrap()))
+    }
     fn i32(&mut self) -> Option<i32> {
         self.take(4).map(|v| i32::from_le_bytes(v.try_into().unwrap()))
+    }
+    fn f32(&mut self) -> Option<f32> {
+        self.take(4).map(|v| f32::from_le_bytes(v.try_into().unwrap()))
     }
     fn text(&mut self) -> Option<Cow<'a, str>> {
         let n = usize::try_from(self.i32()?).ok()?;

@@ -25,6 +25,8 @@ pub trait Head: Copy + Send + Sync {
     fn tournament(&self) -> i64;
     /// A game's annotator's entity id.
     fn annotator(&self) -> i64;
+    /// A game's source's entity id.
+    fn source(&self) -> i64;
     /// For a record that is not a game, its title's key and its author; -1
     /// where it has none. Guiding texts and analyses have header layouts of
     /// their own.

@@ -56,3 +56,14 @@ Measured paired on Apple M1 Max with warm OS page cache, custom `System` countin
   - Warm lookup allocations matched `3721705` (`1` allocation per non-empty query inside `cbvault`), with exact-match queries requiring `0` sorting and `0` deduplication. Prefix queries return sorted `Vec<i64>` (`EntityIdSet`) vs `3721705`'s unsorted `Vec<u32>`.
   - Classic `Mega 2025` cold `Player` index builds in `~31.5–35.0 ms` (vs `17.6–19.2 ms` raw-byte `3721705`, reflecting UTF-8/Windows-1252 normalization required by the v0.3 contract); `warm` `1,200`-query Player lookup is `~1.88–2.89 ms` (`p50 = 792–1,500 ns`, matching `3721705`'s `834–1,291 ns`).
   - Native 2CBH `Mega 2026` builds `479,292` players in `~174–191 ms` (warm OS cache; first cold `.2lid` page-cache population over `2.03 GB` takes `~3.0 s` mapped) and `70,873` teams in `~13–27 ms`.
+
+## Complete CBH & 2CBH Format Fidelity Validation
+
+- **Classic CBH (`Mega Database 2025` — `419,385` reference games, `53,179` annotated)**:
+  - `gold_pgn` decode errors: `0`; annotation read errors: `0`; `movetext: other` diffs: `0` (down from `204`).
+  - `407,396` exact matches; `11,980` ChessBase SAN over-disambiguation-only diffs; `9` annotation-only diffs (3 legacy CP1252 `§¬¤¦` vs PUA figurine, 1 mixed Cyrillic/PUA `0xF7`, 1 literal `\u{0004}` vs `[#]`, 3 bilingual text-order diffs, 1 whitespace/PUA).
+- **Native 2CBH (`Mega Database 2026` — `3,410,497` reference games)**:
+  - `strict_gold_2cbh`: `0` unexplained mismatches on the first `500,000` games, `2` in the first `1,600,000` games, and `72` across all `3,410,497` games (`99.9979%` strict canonical parity), with `verified_training=0` after implementing `0x09` `[%tqu ...]` export.
+- **Metadata & Companion Coverage**:
+  - `.cbj` reader (`cbh::cbj::Cbj`) exposes classic team IDs, 64-bit offsets, and 64-bit `GameId`.
+  - Extended `Player` (`fide_id`), `Tournament` (`is_team`, `country`, `event_category`, `rounds`, `latitude`, `longitude`), `Source`, `Team` (Roman suffixes `II..XXX`, `has_year`), `GameTagEntry`, `GuidingText` (`v1`/`v3`/`v5`), `Database::metadata`, `Database::guiding_text`, `PgnOptions { gui_tags }`, and `cbvault meta` / `cbvault text` / `cbvault pgn --gui-tags` CLI subcommands.

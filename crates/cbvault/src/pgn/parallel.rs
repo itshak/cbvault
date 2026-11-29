@@ -107,7 +107,22 @@ pub fn export_span(
     first: u32,
     last: u32,
 ) -> Result<ExportStats> {
-    Ok(export_span_report(base, out, threads, batch_size, failure_limit, first, last)?.0)
+    export_span_with_options(base, out, threads, batch_size, failure_limit, first, last, super::PgnOptions::default())
+}
+
+/// [`export_span`] with explicit [`super::PgnOptions`].
+#[allow(clippy::too_many_arguments)]
+pub fn export_span_with_options(
+    base: &Path,
+    out: &mut impl Write,
+    threads: usize,
+    batch_size: u32,
+    failure_limit: usize,
+    first: u32,
+    last: u32,
+    options: super::PgnOptions,
+) -> Result<ExportStats> {
+    Ok(export_span_report_with_options(base, out, threads, batch_size, failure_limit, first, last, options)?.0)
 }
 
 /// [`export_span`], additionally returning the failure messages (up to
@@ -121,6 +136,30 @@ pub fn export_span_report(
     failure_limit: usize,
     first: u32,
     last: u32,
+) -> Result<(ExportStats, Vec<String>)> {
+    export_span_report_with_options(
+        base,
+        out,
+        threads,
+        batch_size,
+        failure_limit,
+        first,
+        last,
+        super::PgnOptions::default(),
+    )
+}
+
+/// [`export_span_report`] with explicit [`super::PgnOptions`].
+#[allow(clippy::too_many_arguments)]
+pub fn export_span_report_with_options(
+    base: &Path,
+    out: &mut impl Write,
+    threads: usize,
+    batch_size: u32,
+    failure_limit: usize,
+    first: u32,
+    last: u32,
+    options: super::PgnOptions,
 ) -> Result<(ExportStats, Vec<String>)> {
     // Keep the original explicit member extension while choosing a generation.
     // A bare stem shared by classic and v2 is ambiguous, not implicitly v2.
@@ -138,13 +177,14 @@ pub fn export_span_report(
         ));
     }
     if generation == crate::bridge::Generation::TwoCbh {
-        return export_span_report_v2(base, out, threads, batch_size, failure_limit, first, last);
+        return export_span_report_v2(base, out, threads, batch_size, failure_limit, first, last, options);
     }
     let headers = Headers::open(base)?;
     let entities = Entities::open(base)?;
     let annotations = Annotations::open(base)?;
     // See `Database::open`: skip the `.cbj` below 4 GiB; `CBVAULT_WIDE=on` forces it.
     let wide = Wide::open_auto(base);
+    let cbj = if options.gui_tags { cbvault_format::cbh::cbj::Cbj::open(base).ok() } else { None };
     let cbg_path = base.with_extension("cbg");
     let cbg = DbFile::open(cbg_path)?;
     let total = headers.records();
@@ -193,11 +233,13 @@ pub fn export_span_report(
                 &entities,
                 &annotations,
                 wide.as_ref(),
+                cbj.as_ref(),
                 &cbg,
                 first,
                 last,
                 &mut bytes,
                 &failures,
+                options,
             );
             (first, bytes, s)
         };
@@ -254,11 +296,13 @@ fn render_chunk(
     entities: &Entities,
     annotations: &Annotations,
     wide: Option<&Wide>,
+    cbj: Option<&cbvault_format::cbh::cbj::Cbj>,
     cbg: &DbFile,
     first: u32,
     last: u32,
     bytes: &mut Vec<u8>,
     failures: &crate::failures::FailureLog,
+    options: super::PgnOptions,
 ) -> ExportStats {
     let mut stats = ExportStats::default();
     let mut writer = PgnWriter::new();
@@ -309,7 +353,16 @@ fn render_chunk(
         // stream (seven such games on the reference set, all also rejected by
         // the ancestor). An unreadable annotation block alone keeps the game —
         // the failure above already named it — since the moves are intact.
-        match writer.write_game(bytes, &header, entities, &game, anns.as_ref()) {
+        let cbj_entry = if options.gui_tags { cbj.and_then(|c| c.entry(id).ok().flatten()) } else { None };
+        match writer.write_game_with_options(
+            bytes,
+            &header,
+            entities,
+            &game,
+            anns.as_ref(),
+            cbj_entry.as_ref(),
+            options,
+        ) {
             Ok(()) => stats.games += 1,
             Err(e) => {
                 failures.record(id, 2, || format!("game {id}: {e}"));
@@ -326,6 +379,7 @@ fn render_chunk(
 }
 
 /// Exports 2CBH databases in parallel.
+#[allow(clippy::too_many_arguments)]
 fn export_span_report_v2(
     base: &Path,
     out: &mut impl Write,
@@ -334,6 +388,7 @@ fn export_span_report_v2(
     failure_limit: usize,
     first: u32,
     last: u32,
+    options: super::PgnOptions,
 ) -> Result<(ExportStats, Vec<String>)> {
     let headers = cbvault_format::twocbh::Headers::open(base)?;
     let lid_path = cbvault_format::twocbh::sibling(base, ".2lid");
@@ -476,7 +531,14 @@ fn export_span_report_v2(
             };
             let anns = anns_rec.as_ref().map(|r| cbvault_format::twocbh::Annotations::from_record(r.record()));
 
-            match chunk.writer.write_game_v2(&mut chunk.bytes, &header, &entities, &moves, anns.as_ref()) {
+            match chunk.writer.write_game_v2_with_options(
+                &mut chunk.bytes,
+                &header,
+                &entities,
+                &moves,
+                anns.as_ref(),
+                options,
+            ) {
                 Ok(()) => local_stats.games += 1,
                 Err(e) => {
                     local_stats.failures += 1;

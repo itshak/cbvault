@@ -178,6 +178,9 @@ impl Head for GameHeader {
     fn annotator(&self) -> i64 {
         i64::from(GameHeader::annotator(self))
     }
+    fn source(&self) -> i64 {
+        i64::from(GameHeader::source(self))
+    }
     fn other(&self) -> Option<(i64, i64)> {
         match GameHeader::kind(self) {
             RecordKind::Game => None,
@@ -394,6 +397,9 @@ impl<'a> Head for GameHeaderRef<'a> {
     }
     fn annotator(&self) -> i64 {
         i64::from(GameHeaderRef::annotator(self))
+    }
+    fn source(&self) -> i64 {
+        i64::from(GameHeaderRef::source(self))
     }
     fn other(&self) -> Option<(i64, i64)> {
         match GameHeaderRef::kind(self) {

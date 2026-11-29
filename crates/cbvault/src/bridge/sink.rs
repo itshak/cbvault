@@ -270,6 +270,13 @@ impl<'a> Head for GameHeaderRef<'a> {
     fn annotator(&self) -> i64 {
         self.annotator()
     }
+    fn source(&self) -> i64 {
+        match &self.0 {
+            HeaderStorage::Classic(h) => i64::from(h.source()),
+            HeaderStorage::ClassicOwned(h) => Head::source(h),
+            HeaderStorage::TwoCbh(h) => h.source(),
+        }
+    }
     fn other(&self) -> Option<(i64, i64)> {
         match &self.0 {
             HeaderStorage::Classic(h) => h.other(),

@@ -343,7 +343,7 @@ impl<R: BufRead> GoldReader<R> {
                 }
             };
 
-            let line_str = cbvault_format::codepage::decode_auto(&self.byte_buf);
+            let line_str = decode_mixed_utf8_cp1252(&self.byte_buf);
             let mut line = line_str.trim_end_matches(&['\r', '\n'][..]);
             if self.first_line {
                 self.first_line = false;
@@ -372,6 +372,20 @@ impl<R: BufRead> GoldReader<R> {
 
         if tags.is_empty() && tokens.is_empty() { None } else { Some(GoldGame { tags, tokens }) }
     }
+}
+
+fn decode_mixed_utf8_cp1252(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return std::borrow::Cow::Borrowed(s);
+    }
+    let mut out = String::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        out.push_str(chunk.valid());
+        for &b in chunk.invalid() {
+            out.push(cbvault_format::codepage::CodePage::WESTERN.char(b));
+        }
+    }
+    std::borrow::Cow::Owned(out)
 }
 
 /// Parses gold games streaming: tag lines grouped with the movetext that follows.
@@ -783,13 +797,18 @@ fn compare_game(report: &mut Report, rid: u32, g: &GoldGame, ours: &GoldGame, pr
             }
         }
         let over = movetext_over_disambiguated(&want_moves, &got_moves);
-        let annotation_diff = at.is_some_and(|i| {
-            let annotation = |t: &str| t.starts_with('{') || t.starts_with('$') || t == "(" || t == ")";
-            annotation(want_moves[i]) || annotation(got_moves[i])
-        });
+        let annotation = |t: &str| t.starts_with('{') || t.starts_with('$') || t == "(" || t == ")";
+        let over_and_annotation = !over
+            && want_moves.len() == got_moves.len()
+            && want_moves
+                .iter()
+                .zip(&got_moves)
+                .all(|(a, b)| a == b || redundant_qualifier(a, b) || (annotation(a) && annotation(b)))
+            && want_moves.iter().zip(&got_moves).any(|(a, b)| a != b && (annotation(a) || annotation(b)));
+        let annotation_diff = at.is_some_and(|i| annotation(want_moves[i]) || annotation(got_moves[i]));
         let category = if over {
             "movetext: ChessBase over-disambiguation only".to_owned()
-        } else if annotation_diff {
+        } else if annotation_diff || over_and_annotation {
             "movetext: annotation".to_owned()
         } else {
             "movetext: other".to_owned()

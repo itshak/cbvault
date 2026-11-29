@@ -41,8 +41,11 @@ fn the_generated_sets_namebases_resolve_by_id() {
     let entities = Entities::open(&db.base()).unwrap();
 
     assert_eq!(entities.counts(), [2, 1, 1, 1], "players, tournaments, annotators, sources");
-    assert_eq!(entities.player(0).unwrap(), Some(Player { last: "Morphy".into(), first: String::new() }));
-    assert_eq!(entities.player(1).unwrap(), Some(Player { last: "Anderssen".into(), first: String::new() }));
+    assert_eq!(entities.player(0).unwrap(), Some(Player { last: "Morphy".into(), first: String::new(), fide_id: 0 }));
+    assert_eq!(
+        entities.player(1).unwrap(),
+        Some(Player { last: "Anderssen".into(), first: String::new(), fide_id: 0 })
+    );
     let tournament = entities.tournament(0).unwrap().unwrap();
     assert_eq!(tournament.title, "Paris");
     assert_eq!(tournament.place, "");
@@ -72,7 +75,7 @@ fn deleted_records_and_placeholders_resolve_to_nothing_and_empty() {
     let entities = Entities::open(&db.base()).unwrap();
     assert_eq!(entities.counts()[0], 2, "the deleted record still occupies its id");
     assert_eq!(entities.player(0).unwrap(), None, "a deleted record has no entity");
-    assert_eq!(entities.player(1).unwrap(), Some(Player { last: "Kept".into(), first: "K".into() }));
+    assert_eq!(entities.player(1).unwrap(), Some(Player { last: "Kept".into(), first: "K".into(), fide_id: 0 }));
 }
 
 #[test]
