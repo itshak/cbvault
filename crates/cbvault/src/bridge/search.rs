@@ -1413,6 +1413,10 @@ impl MoveSink for PositionSink<'_> {
     fn stopped(&self) -> bool {
         self.stopped
     }
+    fn wants_variation_caches(&self) -> bool {
+        false
+    }
+
     fn wants_zobrist(&self) -> bool {
         true
     }

@@ -158,3 +158,45 @@ fn annotation_delivery_rejects_bad_frame_checksum_and_preserves_order() {
     assert_eq!(parallel.games, serial.games);
     assert_eq!(parallel.failed, serial.failed);
 }
+
+#[test]
+fn sequential_header_windows_preserve_range_and_error_order() {
+    use cbvault::bridge::{ReadMode, for_each_range};
+    let temp = TempDb::create("v2_sequential_header_windows");
+    let mut b = Builder::new();
+    let at = b.moves(1, &words(&mut Board::startpos(), "e2e4 e7e5"));
+    for id in 1..=1050 {
+        if id == 512 || id == 1024 {
+            b.game(i64::MAX);
+        } else if id == 513 {
+            b.deleted_game(at);
+        } else {
+            b.game(at);
+        }
+    }
+    b.write_to(&temp);
+    for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+        let db = Database::open_with_mode(temp.base(), mode).unwrap();
+        let mut serial = Collector::default();
+        let s = for_each_range(&db, 1, 1050, &mut serial).unwrap();
+        assert_eq!(s.records, 1050);
+        assert_eq!(s.games, 1047);
+        assert_eq!(s.skipped, 1);
+        assert_eq!(serial.failed, vec![512, 1024]);
+        let mut parallel = Collector::default();
+        let p = convert_parallel(&db, &mut parallel, 4, 127).unwrap();
+        assert_eq!(p.games, s.games);
+        assert_eq!(parallel.games, serial.games);
+        assert_eq!(parallel.failed, serial.failed);
+        let mut partial = Collector::default();
+        let r = for_each_range(&db, 510, 515, &mut partial).unwrap();
+        assert_eq!(r.records, 6);
+        assert_eq!(partial.failed, vec![512]);
+        assert_eq!(partial.games.iter().map(|g| g.id).collect::<Vec<_>>(), vec![510, 511, 514, 515]);
+        let mut cancelled = StopAfterFirst::default();
+        let r = for_each_range(&db, 511, 1050, &mut cancelled).unwrap();
+        assert_eq!(r.records, 1);
+        assert!(!r.complete);
+        assert_eq!(cancelled.seen, vec![511]);
+    }
+}

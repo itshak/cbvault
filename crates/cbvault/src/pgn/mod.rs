@@ -535,7 +535,9 @@ fn write_tags_v2(
         // event, and the export never copies it into the tags.
         ("?", "?")
     } else if header.tournament() >= 0 {
-        if let Some((title, place)) = entities.tournament_name(header.tournament())? {
+        if let Some((title, place)) =
+            entities.tournament_name_into(header.tournament(), &mut names.native_entity_scratch)?
+        {
             names.title.set(title.as_bytes());
             names.place.set(place.as_bytes());
             (
@@ -557,7 +559,7 @@ fn write_tags_v2(
         (None, None)
     } else {
         let white = if header.white() >= 0 {
-            if let Some((last, first)) = entities.player_name(header.white())? {
+            if let Some((last, first)) = entities.player_name_into(header.white(), &mut names.native_entity_scratch)? {
                 names.white_last.set(last.as_bytes());
                 names.white_first.set(first.as_bytes());
                 Some((names.white_last.as_str(), names.white_first.as_str()))
@@ -568,7 +570,7 @@ fn write_tags_v2(
             None
         };
         let black = if header.black() >= 0 {
-            if let Some((last, first)) = entities.player_name(header.black())? {
+            if let Some((last, first)) = entities.player_name_into(header.black(), &mut names.native_entity_scratch)? {
                 names.black_last.set(last.as_bytes());
                 names.black_first.set(first.as_bytes());
                 Some((names.black_last.as_str(), names.black_first.as_str()))
@@ -774,6 +776,7 @@ fn push_timing_gui_tags(out: &mut String, anns: Option<comments::AnnotationsRef<
 /// game to game: one name at a time, so a game's tags cost no allocation.
 #[derive(Debug, Default)]
 struct Names {
+    native_entity_scratch: Vec<u8>,
     white_last: NameBuf,
     white_first: NameBuf,
     black_last: NameBuf,
@@ -995,6 +998,7 @@ impl PgnWriter {
             + self.evp.capacity()
             + self.parts.capacity()
             + std::mem::size_of::<Names>()
+            + self.names.native_entity_scratch.capacity()
             + self.starts.len() * std::mem::size_of::<(Start, Board)>()
     }
 

@@ -165,9 +165,20 @@ impl Segment {
     /// buffer per record. The returned frame cannot outlive that buffer.
     /// The same header, bounds, size and trailer checks as record_at apply.
     pub fn record_into<'a>(&'a self, offset: u64, scratch: &'a mut Vec<u8>) -> Result<SegmentRecord<'a>> {
+        SegmentRecord::parse(&self.path, offset, self.record_bytes_into(offset, scratch)?)
+    }
+
+    /// Validate and borrow the frame directly from the mapping or reusable
+    /// scratch. Unlike an owned SegmentRecord, the returned Record can borrow
+    /// the caller's storage without retaining a separate frame wrapper.
+    pub fn record_view_into<'a>(&'a self, offset: u64, scratch: &'a mut Vec<u8>) -> Result<Record<'a>> {
+        Record::parse(&self.path, offset, self.record_bytes_into(offset, scratch)?)
+    }
+
+    fn record_bytes_into<'a>(&'a self, offset: u64, scratch: &'a mut Vec<u8>) -> Result<&'a [u8]> {
         let total = self.checked_record_len(offset)?;
         if let Some(bytes) = self.file.slice_at(offset, total) {
-            return SegmentRecord::parse(&self.path, offset, bytes);
+            return Ok(bytes);
         }
         if total > scratch.len() {
             scratch
@@ -176,7 +187,7 @@ impl Segment {
         }
         scratch.resize(total, 0);
         self.file.read_into(offset, scratch)?;
-        SegmentRecord::parse(&self.path, offset, scratch.as_slice())
+        Ok(scratch)
     }
 }
 
