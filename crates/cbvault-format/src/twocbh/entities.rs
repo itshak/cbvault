@@ -237,7 +237,21 @@ impl Entities {
     /// reads use bounded windows; mapped reads borrow them. The callback
     /// borrows the current fields only, including any lossy UTF-8 replacement.
     /// Empty, deleted, or malformed slots do not yield a name.
-    pub fn visit_names(&self, typ: usize, mut visit: impl FnMut(i64, &str, &str) -> Result<()>) -> Result<()> {
+    pub fn visit_names(&self, typ: usize, visit: impl FnMut(i64, &str, &str) -> Result<()>) -> Result<()> {
+        self.visit_names_until(typ, || false, visit).map(|_| ())
+    }
+
+    /// Visit canonical names, stopping between bounded read windows.
+    /// A cancelled enumeration never reports itself as complete.
+    pub fn visit_names_until(
+        &self,
+        typ: usize,
+        cancelled: impl Fn() -> bool,
+        mut visit: impl FnMut(i64, &str, &str) -> Result<()>,
+    ) -> Result<bool> {
+        if cancelled() {
+            return Ok(false);
+        }
         if !matches!(typ, PLAYER | TOURNAMENT | SOURCE | TEAM | GAME_TAG) {
             return Err(Error::corrupt(
                 self.file.path(),
@@ -249,6 +263,9 @@ impl Entities {
         let mut scratch = vec![0; 256 * 1024];
         let mut id = 0;
         while id < end {
+            if cancelled() {
+                return Ok(false);
+            }
             let n = self.read_within(typ, id..end, &mut scratch, usize::MAX, &mut |raw| {
                 if let Some(raw) = raw {
                     let mut c = Cursor(raw, 0);
@@ -299,7 +316,7 @@ impl Entities {
                 break;
             }
         }
-        Ok(())
+        Ok(!cancelled())
     }
 
     /// Reads consecutive records in batches.

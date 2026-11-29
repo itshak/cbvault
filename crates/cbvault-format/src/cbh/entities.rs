@@ -117,13 +117,16 @@ impl EntityFile {
         self.with_prefix(id, max_n.min(data_cap), callback)
     }
 
-    fn visit(&self, mut each: impl FnMut(u32, &[u8]) -> Result<()>) -> Result<()> {
+    fn visit(&self, cancelled: impl Fn() -> bool, mut each: impl FnMut(u32, &[u8]) -> Result<()>) -> Result<bool> {
         let stride = self.record as usize;
         let per_batch = (64 * 1024 / stride).max(1) as u64;
         let mut scratch = Vec::new();
         let mut first = 0;
         let end = self.count.min(u64::from(u32::MAX) + 1);
         while first < end {
+            if cancelled() {
+                return Ok(false);
+            }
             let n = (end - first).min(per_batch);
             let at = self.header + first * self.record;
             let len = n as usize * stride;
@@ -135,13 +138,16 @@ impl EntityFile {
                 &scratch
             };
             for (i, record) in bytes.chunks_exact(stride).enumerate() {
+                if i.is_multiple_of(256) && cancelled() {
+                    return Ok(false);
+                }
                 if le_i32(record, 0) != DELETED {
                     each((first + i as u64) as u32, &record[9..])?;
                 }
             }
             first += n;
         }
-        Ok(())
+        Ok(!cancelled())
     }
 
     /// Records in the file, deleted ones included.
@@ -284,9 +290,23 @@ impl Entities {
 
     /// Enumerate nonblank live names in physical order, using bounded windows
     /// for positioned files. Raw bytes are valid for the callback only.
-    pub fn visit_names(&self, entity: Entity, mut each: impl FnMut(u32, &[u8], &[u8]) -> Result<()>) -> Result<()> {
-        let Some(f) = self.of(entity) else { return Ok(()) };
-        f.visit(|id, data| {
+    pub fn visit_names(&self, entity: Entity, each: impl FnMut(u32, &[u8], &[u8]) -> Result<()>) -> Result<()> {
+        self.visit_names_until(entity, || false, each).map(|_| ())
+    }
+
+    /// Enumerate names with cancellation between bounded reads and record groups.
+    /// Returns false if interrupted; errors retain their original meaning.
+    pub fn visit_names_until(
+        &self,
+        entity: Entity,
+        cancelled: impl Fn() -> bool,
+        mut each: impl FnMut(u32, &[u8], &[u8]) -> Result<()>,
+    ) -> Result<bool> {
+        if cancelled() {
+            return Ok(false);
+        }
+        let Some(f) = self.of(entity) else { return Ok(true) };
+        f.visit(cancelled, |id, data| {
             if let Some((a, b)) = name_fields(entity, data) {
                 each(id, a, b)?;
             }

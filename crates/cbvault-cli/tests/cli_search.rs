@@ -100,3 +100,29 @@ fn search_cannot_overwrite_database_members() {
     assert!(!search(&temp, &["--pgn", member.to_str().unwrap()]).0);
     assert_eq!(std::fs::read(&member).unwrap(), bytes);
 }
+
+#[test]
+fn invalid_combinations_and_bounded_listing() {
+    let temp = db("cli_search_bounds");
+    for args in
+        [&["--elo-mode", "both"][..], &["--elo-diff-min", "10", "--elo-diff-max", "30"], &["--from", "3", "--to", "1"]]
+    {
+        assert!(!search(&temp, args).0);
+    }
+    let (ok, json) = search(&temp, &["--limit", "1", "--json"]);
+    assert!(ok);
+    assert!(json.starts_with("{\"matches\":3,"), "{json}");
+    assert_eq!(json.matches("\"id\":").count(), 1);
+}
+
+#[test]
+fn id_only_export_is_ordered_and_has_exact_count() {
+    let temp = db("cli_search_ids");
+    let (ok, text) = search(&temp, &["--ids-only", "--limit", "0"]);
+    assert!(ok);
+    assert_eq!(text, "1\n2\n3\n");
+    let (ok, json) = search(&temp, &["--ids-only", "--limit", "1", "--json"]);
+    assert!(ok);
+    assert!(json.starts_with("{\"matches\":3,"));
+    assert!(json.contains("\"ids\":[1]"));
+}

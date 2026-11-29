@@ -30,78 +30,128 @@ pub(crate) enum Table {
 /// Bytes read per batch from `.2lid`.
 const BATCH_BYTES: usize = 256 << 10;
 
-/// The ids of `table` whose two folded fields satisfy `keep`. A one-field
-/// table hands an empty second field.
-pub(crate) fn ids_where(db: &Database, table: Table, mut keep: impl FnMut(&str, &str) -> bool) -> Result<EntityIdSet> {
-    let [ids] = ids_where_each(db, table, |a, b| [keep(a, b)])?;
+/// Lazily built compact, folded field cache. A cancelled build is never
+/// published. No mutex is held while reading the source, so independent
+/// queries can cancel without waiting for another query's build.
+#[derive(Debug, Default)]
+pub(crate) struct NameCache {
+    tables: [std::sync::OnceLock<FoldedTable>; 4],
+}
+
+#[derive(Debug, Default)]
+struct FoldedTable {
+    text: String,
+    // ID, first-field start, second-field start, end. No per-name heap allocation.
+    rows: Vec<(i64, usize, usize, usize)>,
+}
+
+impl FoldedTable {
+    fn push(&mut self, id: i64, a: &str, b: &str) {
+        let start = self.text.len();
+        fold_into(a, &mut self.text);
+        let mid = self.text.len();
+        fold_into(b, &mut self.text);
+        self.rows.push((id, start, mid, self.text.len()));
+    }
+}
+
+fn cached<'a>(db: &'a Database, table: Table, cancelled: &impl Fn() -> bool) -> super::QueryResult<&'a FoldedTable> {
+    let table =
+        if table == Table::Annotator && db.entity_source().as_twocbh().is_some() { Table::Player } else { table };
+    let slot = &db.query_names.tables[table as usize];
+    if cancelled() {
+        return Err(super::QueryError::Cancelled);
+    }
+    if let Some(value) = slot.get() {
+        return Ok(value);
+    }
+    let mut data = FoldedTable::default();
+    let complete = if let Some(entities) = db.entity_source().as_twocbh() {
+        let typ = match table {
+            Table::Player | Table::Annotator => twocbh::entities::PLAYER,
+            Table::Tournament => twocbh::entities::TOURNAMENT,
+            Table::Source => twocbh::entities::SOURCE,
+        };
+        entities.visit_names_until(typ, cancelled, |id, a, b| {
+            data.push(id, a, b);
+            Ok(())
+        })?
+    } else {
+        let entity = match table {
+            Table::Player => Entity::Player,
+            Table::Tournament => Entity::Tournament,
+            Table::Annotator => Entity::Annotator,
+            Table::Source => Entity::Source,
+        };
+        let (mut a, mut b) = (NameBuf::new(), NameBuf::new());
+        db.entity_source()
+            .as_classic()
+            .ok_or_else(|| Error::corrupt(db.base(), 0, "missing classic entity store"))?
+            .wire()
+            .visit_names_until(entity, cancelled, |id, last, first| {
+                a.set(last);
+                b.set(first);
+                data.push(i64::from(id), a.as_str(), b.as_str());
+                Ok(())
+            })?
+    };
+    if !complete || cancelled() {
+        return Err(super::QueryError::Cancelled);
+    }
+    let _ = slot.set(data);
+    Ok(slot.get().expect("cache initialized"))
+}
+
+/// The IDs whose folded fields satisfy a predicate.
+pub(crate) fn ids_where(
+    db: &Database,
+    table: Table,
+    cancelled: &impl Fn() -> bool,
+    mut keep: impl FnMut(&str, &str) -> bool,
+) -> super::QueryResult<EntityIdSet> {
+    let [ids] = ids_where_each(db, table, cancelled, |a, b| [keep(a, b)])?;
     Ok(ids)
 }
 
-/// [`ids_where`] for `N` criteria at once, in one pass over the namebase: a
-/// `.2lid` interleaves every table, so a pass over its players reads the
-/// whole file, and the White line, the Black line and "any text" share it.
+/// Evaluate several criteria in one pass over the cached fields.
 pub(crate) fn ids_where_each<const N: usize>(
     db: &Database,
     table: Table,
+    cancelled: &impl Fn() -> bool,
     mut keep: impl FnMut(&str, &str) -> [bool; N],
-) -> Result<[EntityIdSet; N]> {
+) -> super::QueryResult<[EntityIdSet; N]> {
+    let data = cached(db, table, cancelled)?;
     let mut ids: [Vec<i64>; N] = std::array::from_fn(|_| Vec::new());
-    let mut last = String::new();
-    let mut first = String::new();
-    let mut test = |id: i64, a: &str, b: &str| {
-        last.clear();
-        first.clear();
-        fold_into(a, &mut last);
-        fold_into(b, &mut first);
-        for (set, hit) in ids.iter_mut().zip(keep(&last, &first)) {
+    for (i, &(id, start, mid, end)) in data.rows.iter().enumerate() {
+        if i.is_multiple_of(256) && cancelled() {
+            return Err(super::QueryError::Cancelled);
+        }
+        for (set, hit) in ids.iter_mut().zip(keep(&data.text[start..mid], &data.text[mid..end])) {
             if hit {
                 set.push(id);
             }
         }
-    };
-    match db.entity_source().as_twocbh() {
-        Some(entities) => each_twocbh(entities, table, &mut test)?,
-        None => {
-            let entity = match table {
-                Table::Player => Entity::Player,
-                Table::Tournament => Entity::Tournament,
-                Table::Annotator => Entity::Annotator,
-                Table::Source => Entity::Source,
-            };
-            let (mut a, mut b) = (NameBuf::new(), NameBuf::new());
-            db.entity_source()
-                .as_classic()
-                .ok_or_else(|| Error::corrupt(db.base(), 0, "missing classic entity store"))?
-                .for_each(entity, |id, name| {
-                    let last = name.decode_last(&mut a);
-                    let first = name.decode_first(&mut b);
-                    test(i64::from(id), last, first);
-                })?;
-        }
+    }
+    if cancelled() {
+        return Err(super::QueryError::Cancelled);
     }
     Ok(ids.map(EntityIdSet::from_ids))
-}
-
-/// Use the canonical reader, including sparse/deleted slots and signed IDs.
-fn each_twocbh(entities: &twocbh::Entities, table: Table, f: &mut impl FnMut(i64, &str, &str)) -> Result<()> {
-    let typ = match table {
-        Table::Player | Table::Annotator => twocbh::entities::PLAYER,
-        Table::Tournament => twocbh::entities::TOURNAMENT,
-        Table::Source => twocbh::entities::SOURCE,
-    };
-    entities.visit_names(typ, |id, a, b| {
-        f(id, a, b);
-        Ok(())
-    })
 }
 
 /// Runs `read` over `0..count` in batches until it stops advancing. `read`
 /// gets the ids still wanted, a scratch buffer, and the id of the next record
 /// it hands its callback, which the callback advances.
-fn batched(count: i64, mut read: impl FnMut(std::ops::Range<i64>, &mut [u8], &mut i64) -> Result<u64>) -> Result<()> {
+fn batched(
+    count: i64,
+    cancelled: &impl Fn() -> bool,
+    mut read: impl FnMut(std::ops::Range<i64>, &mut [u8], &mut i64) -> Result<u64>,
+) -> super::QueryResult<()> {
     let mut buf = vec![0u8; BATCH_BYTES];
     let mut at = 0i64;
     while at < count {
+        if cancelled() {
+            return Err(super::QueryError::Cancelled);
+        }
         let mut next = at;
         let n = read(at..count, &mut buf, &mut next)?;
         if n == 0 {
@@ -115,11 +165,15 @@ fn batched(count: i64, mut read: impl FnMut(std::ops::Range<i64>, &mut [u8], &mu
 /// The ids of the tournaments whose time control is `want`, from the event
 /// type byte. Only 2CBH decodes that byte; the classic `.cbt` keeps a type
 /// byte this reader does not yet know, so a classic database answers `None`.
-pub(crate) fn tournaments_with(db: &Database, want: super::TimeControl) -> Result<Option<EntityIdSet>> {
+pub(crate) fn tournaments_with(
+    db: &Database,
+    want: super::TimeControl,
+    cancelled: &impl Fn() -> bool,
+) -> super::QueryResult<Option<EntityIdSet>> {
     let Some(entities) = db.entity_source().as_twocbh() else { return Ok(None) };
     let count = entities.stored_count(twocbh::entities::TOURNAMENT);
     let mut ids = Vec::new();
-    batched(count, |range, buf, at| {
+    batched(count, cancelled, |range, buf, at| {
         entities.read_tournaments_within(range, buf, usize::MAX, &mut |t: Option<Tournament>| {
             if let Some(t) = t
                 && want.matches(&t)

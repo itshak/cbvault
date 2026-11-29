@@ -24,7 +24,7 @@
 
 mod ending;
 mod header;
-mod names;
+pub(crate) mod names;
 mod parse;
 mod scan;
 mod text;

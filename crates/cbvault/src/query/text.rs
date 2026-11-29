@@ -49,7 +49,14 @@ pub(crate) fn fold_into(text: &str, out: &mut String) {
         out.extend(text.bytes().map(|b| char::from(b.to_ascii_lowercase())));
         return;
     }
+    let mut latin = false;
     for c in text.chars() {
+        // Canonically decomposed Latin accents must agree with the existing
+        // precomposed Latin fold. Preserve marks on non-Latin scripts.
+        if latin && matches!(c, '\u{0300}'..='\u{036f}') {
+            continue;
+        }
+        latin = c.is_ascii_alphabetic() || base_letter(c).is_some();
         match base_letter(c) {
             Some(base) => out.push_str(base),
             None => out.extend(c.to_lowercase()),
@@ -77,7 +84,7 @@ fn base_letter(c: char) -> Option<&'static str> {
         'Œ' | 'œ' => "oe",
         'Ŕ' | 'ŕ' | 'Ŗ' | 'ŗ' | 'Ř' | 'ř' => "r",
         'Ś' | 'ś' | 'Ŝ' | 'ŝ' | 'Ş' | 'ş' | 'Š' | 'š' => "s",
-        'ß' => "ss",
+        'ß' | 'ẞ' => "ss",
         'Ţ' | 'ţ' | 'Ť' | 'ť' | 'Ŧ' | 'ŧ' => "t",
         'Ù'..='Ü' | 'ù'..='ü' | 'Ũ' | 'ũ' | 'Ū' | 'ū' | 'Ŭ' | 'ŭ' | 'Ů' | 'ů' | 'Ű' | 'ű' | 'Ų' | 'ų' => {
             "u"
@@ -106,6 +113,10 @@ mod tests {
         assert_eq!(folded("Ljubojević"), "ljubojevic");
         assert_eq!(folded("Øystein Dannevig"), "oystein dannevig");
         assert_eq!(folded("Großmeister"), "grossmeister");
+        assert_eq!(folded("GONZA\u{301}LEZ"), "gonzalez");
+        assert_eq!(folded("GROẞMEISTER"), "grossmeister");
+        assert_eq!(folded("И\u{306}"), "и\u{306}");
+        assert_eq!(folded("ΚΑΣΠΑΡΟΒ"), "κασπαροβ");
     }
 
     #[test]

@@ -447,6 +447,7 @@ pub struct Database {
     members: Members,
     backend: Backend,
     read_mode: ReadMode,
+    pub(crate) query_names: crate::query::names::NameCache,
 }
 
 impl Database {
@@ -508,6 +509,7 @@ impl Database {
         Ok(Database {
             base: stem,
             read_mode,
+            query_names: Default::default(),
             generation: Generation::Classic,
             members,
             backend: Backend::Classic(ClassicBackend {
@@ -550,6 +552,7 @@ impl Database {
         Ok(Database {
             base: stem,
             read_mode,
+            query_names: Default::default(),
             generation: Generation::TwoCbh,
             members,
             backend: Backend::TwoCbh(TwoCbhBackend {

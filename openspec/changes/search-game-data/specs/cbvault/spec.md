@@ -7,8 +7,7 @@ ChessBase's search dialog over a classic or a 2CBH database: two player lines
 with "ignore colours" and "wins only", tournament, annotator, a date range, an
 ECO range, a move-count range, an Elo range with its mode and a rating
 difference, the result boxes, mate, stalemate and check, guiding texts, "any
-text" with "not", and the time control. Every field SHALL be optional, every
-field given SHALL hold, and an empty query SHALL match every game.
+text" with "not", and the time control. Every supported field SHALL be optional, compatible criteria SHALL hold, and an empty query SHALL match every game. Unsupported combinations SHALL return an explicit error.
 
 The search SHALL return the matching game numbers in ascending order, and the
 same numbers at any thread count.
@@ -35,7 +34,7 @@ same numbers at any thread count.
 #### Scenario: Elo modes
 - **WHEN** an Elo range is given in the mode one, both or average
 - **THEN** a game matches when one rating, both ratings, or their average is inside it
-- **AND** the average and the rating difference need both ratings known.
+- **AND** missing ratings do not satisfy numeric ranges, and both, average and rating difference need both ratings known.
 
 #### Scenario: Header-only queries never read the moves file
 - **WHEN** a query sets no ending (mate, stalemate or check)
@@ -44,7 +43,7 @@ same numbers at any thread count.
 #### Scenario: Endings replay only the kept games
 - **WHEN** a query asks for mate, stalemate or check
 - **THEN** only the games every other criterion kept are replayed, and the final position of the main line decides
-- **AND** a Chess960 game is replayed from the start its header's number builds
+- **AND** a Chess960 game is replayed from its actual native start, including custom setups
 - **AND** a game that cannot be replayed is counted and never matched.
 
 #### Scenario: What the format does not tell is refused
@@ -54,8 +53,8 @@ same numbers at any thread count.
 ### Requirement: Names resolve in both generations
 
 The query SHALL resolve player, tournament, annotator and source texts to
-entity-id sets in classic and 2CBH databases alike, in one pass per namebase,
-before the header scan. In a 2CBH database an annotator SHALL be looked up in
+entity-id sets in classic and 2CBH databases alike, using cached canonical fields
+and shared name passes before the header scan. In a 2CBH database an annotator SHALL be looked up in
 the player table, which the header's annotator id indexes.
 
 #### Scenario: A 2CBH database is searched by name

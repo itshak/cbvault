@@ -5,7 +5,7 @@ use super::header::Compiled;
 use super::{GameDataQuery, QueryError, QueryResult, ending};
 use crate::bridge::{
     Database, SearchContext,
-    search::{ranges_of, visit_query_ids},
+    search::{ranges_of, ranges_sized, visit_matching_ids, visit_query_ids},
 };
 use cbvault_chess::start::StartCache;
 use cbvault_format::error::Error;
@@ -66,7 +66,11 @@ pub fn search_with_context(
     if cancelled() {
         return Ok(Found::default());
     }
-    let plan = QueryPlan::new(db, query)?;
+    let plan = match QueryPlan::new_until(db, query, &cancelled) {
+        Ok(plan) => plan,
+        Err(QueryError::Cancelled) => return Ok(Found::default()),
+        Err(e) => return Err(e),
+    };
     plan.execute(context, options)
 }
 
@@ -79,11 +83,40 @@ pub struct QueryPlan<'db> {
 impl<'db> QueryPlan<'db> {
     /// Resolve names once; subsequent runs reuse resolved criteria.
     pub fn new(db: &'db Database, query: &GameDataQuery) -> QueryResult<Self> {
-        Ok(Self { db, compiled: Compiled::new(db, query)? })
+        Self::new_until(db, query, &|| false)
+    }
+
+    /// Compile a plan with cancellation during name resolution.
+    pub fn new_until(db: &'db Database, query: &GameDataQuery, cancelled: &impl Fn() -> bool) -> QueryResult<Self> {
+        Ok(Self { db, compiled: Compiled::new_until(db, query, cancelled)? })
     }
 
     /// Run with ordered, verified matches and bounded speculative chunks.
     pub fn execute(&self, context: &SearchContext, options: SearchOptions<'_>) -> QueryResult<Found> {
+        if options.cancelled.is_none() {
+            let ranges = ranges_of(self.db, options.first, options.last);
+            let mut total = Found { complete: true, ..Found::default() };
+            // Bound speculative match buffers, but amortize pool scheduling.
+            for wave in ranges.chunks(context.threads().saturating_mul(4)) {
+                let parts = context.collect_ranges(self.db, wave, |&(first, last)| {
+                    let mut ids = Vec::new();
+                    let mut stats = self.chunk(first, last, None, |id| ids.push(id))?;
+                    stats.ids = ids;
+                    Ok(stats)
+                })?;
+                for mut part in parts {
+                    total.records += part.records;
+                    total.replayed += part.replayed;
+                    total.failed += part.failed;
+                    if total.ids.is_empty() {
+                        total.ids = part.ids;
+                    } else {
+                        total.ids.append(&mut part.ids);
+                    }
+                }
+            }
+            return Ok(total);
+        }
         let mut out = Found { complete: true, ..Found::default() };
         let complete = self.visit(context, options, |id| {
             out.ids.push(id);
@@ -117,7 +150,7 @@ impl<'db> QueryPlan<'db> {
             }
             let parts = context.collect_ranges(self.db, wave, |&(first, last)| {
                 let mut out = Found::default();
-                let stats = self.chunk(first, last, &cancelled, |id| out.ids.push(id))?;
+                let stats = self.chunk(first, last, options.cancelled, |id| out.ids.push(id))?;
                 out.records = stats.records;
                 out.replayed = stats.replayed;
                 out.failed = stats.failed;
@@ -150,13 +183,33 @@ impl<'db> QueryPlan<'db> {
         &self,
         first: u32,
         last: u32,
-        cancelled: &impl Fn() -> bool,
+        cancel: Option<&(dyn Fn() -> bool + Sync)>,
         mut visit: impl FnMut(u32),
     ) -> Result<Found, Error> {
         let mut out = Found::default();
+        let endings = self.compiled.endings;
+        if cancel.is_none() {
+            if endings.is_set() {
+                let mut scratch = Vec::new();
+                let mut cache = StartCache::new();
+                visit_matching_ids(self.db, first, last, &self.compiled, |id| {
+                    out.replayed += 1;
+                    match ending::ending(self.db, id, &mut scratch, &mut cache) {
+                        Some(end) if endings.accepts(end) => visit(id),
+                        Some(_) => {}
+                        None => out.failed += 1,
+                    }
+                })?;
+            } else {
+                visit_matching_ids(self.db, first, last, &self.compiled, visit)?;
+            }
+            out.records = u64::from(last - first) + 1;
+            out.complete = true;
+            return Ok(out);
+        }
+        let cancelled = || cancel.is_some_and(|f| f());
         let mut scratch = Vec::new();
         let mut cache = StartCache::new();
-        let endings = self.compiled.endings;
         let (records, complete) = visit_query_ids(self.db, first, last, &self.compiled, cancelled, |id| {
             if endings.is_set() {
                 if cancelled() {
@@ -182,17 +235,21 @@ impl<'db> QueryPlan<'db> {
     /// Reuse this plan for bounded pages, with only selected chunks revisited.
     pub fn prepare_pages(self, context: &SearchContext, options: SearchOptions<'_>) -> QueryResult<QueryPagePlan<'db>> {
         let cancelled = || options.cancelled.is_some_and(|f| f());
-        let ranges = ranges_of(self.db, options.first, options.last);
+        // Keep concurrent positioned-read windows below 768 KiB even
+        // when mmap falls back. The mapped path benefits from bounded pages too.
+        let bytes_per_header = if self.db.generation() == crate::bridge::Generation::Classic { 46 } else { 192 };
+        let batch = (768 * 1024 / context.threads().saturating_mul(bytes_per_header)).clamp(1, 8192) as u32;
+        let ranges = ranges_sized(self.db, options.first, options.last, batch);
         let mut ends = Vec::with_capacity(ranges.len());
         let mut stats = Found { complete: true, ..Found::default() };
         let mut count = 0;
-        for wave in ranges.chunks(context.threads()) {
+        for wave in ranges.chunks(context.threads().saturating_mul(if options.cancelled.is_none() { 8 } else { 1 })) {
             if cancelled() {
                 return Err(QueryError::Cancelled);
             }
             let parts = context.collect_ranges(self.db, wave, |&(first, last)| {
                 let mut n = 0u64;
-                let stats = self.chunk(first, last, &cancelled, |_| n += 1)?;
+                let stats = self.chunk(first, last, options.cancelled, |_| n += 1)?;
                 Ok((n, stats))
             })?;
             for (n, part) in parts {
@@ -248,7 +305,7 @@ impl QueryPagePlan<'_> {
             }
             if chunk_end > prefix {
                 let mut rank = prefix;
-                self.plan.chunk(a, b, &|| false, |id| {
+                self.plan.chunk(a, b, None, |id| {
                     if rank >= offset && rank < end {
                         ids.push(id);
                     }

@@ -915,25 +915,40 @@ pub(crate) trait HeaderPredicate: Sync {
 }
 
 impl HeaderPredicate for Filter {
-    #[inline]
+    #[inline(always)]
     fn accepts<H: SearchHeader>(&self, id: u32, header: &H) -> bool {
         header.kind() == RecordKind::Game && !header.is_deleted() && self.matches(id, header)
     }
 }
 
-// Counting does not allocate a vector of matching IDs.
-fn visit_matching_ids(db: &Database, first: u32, last: u32, filter: &Filter, mut visit: impl FnMut(u32)) -> Result<()> {
-    visit_query_ids(
-        db,
-        first,
-        last,
-        filter,
-        || false,
-        |id| {
-            visit(id);
-            true
-        },
-    )?;
+// The uncancellable fast path retains the original v0.3 loop shape and
+// shares the same predicate interface with GameDataQuery.
+pub(crate) fn visit_matching_ids(
+    db: &Database,
+    first: u32,
+    last: u32,
+    predicate: &impl HeaderPredicate,
+    mut visit: impl FnMut(u32),
+) -> Result<()> {
+    match db.header_source() {
+        super::HeaderSource::Classic(_) => {
+            for header in db.record_batch(first, last)? {
+                if predicate.accepts(header.id(), &header) {
+                    visit(header.id());
+                }
+            }
+        }
+        super::HeaderSource::TwoCbh(_) => {
+            let mut scratch = Vec::new();
+            let window = db.v2_header_window(first, last, &mut scratch)?;
+            for id in first..=last {
+                let header = GameHeaderRef::from(window.get(id).ok_or(Error::NoSuchGame { id })?);
+                if predicate.accepts(id, &header) {
+                    visit(id);
+                }
+            }
+        }
+    }
     Ok(())
 }
 
@@ -1180,11 +1195,16 @@ pub(super) fn count_games(db: &Database) -> Result<u64> {
 
 /// The chunk boundaries of `first..=last`, or of the whole database.
 pub(crate) fn ranges_of(db: &Database, first: u32, last: u32) -> Vec<(u32, u32)> {
+    ranges_sized(db, first, last, SCAN_BATCH)
+}
+
+/// Bounded ranges for a consumer with a tighter temporary read budget.
+pub(crate) fn ranges_sized(db: &Database, first: u32, last: u32, batch: u32) -> Vec<(u32, u32)> {
     let last = if last == 0 { db.records() } else { last.min(db.records()) };
     let mut out = Vec::new();
     let mut at = first.max(1);
     while at <= last {
-        let end = at.saturating_add(SCAN_BATCH - 1).min(last);
+        let end = at.saturating_add(batch.max(1) - 1).min(last);
         out.push((at, end));
         if end == last {
             break;

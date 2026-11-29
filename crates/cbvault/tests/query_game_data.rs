@@ -163,6 +163,7 @@ fn shared_checks(db: &Database) {
     assert_eq!(ids(db, &GameDataQuery { ignore_colours: true, wins_only: true, ..white("Morphy") }), [1, 2]);
     assert_eq!(ids(db, &GameDataQuery { wins_only: true, ..white("Morphy") }), [1]);
     assert_eq!(ids(db, &white("gonzalez")), [3], "case and accents fold away");
+    assert_eq!(ids(db, &white("Gonza\u{301}lez")), [3]);
     assert_eq!(ids(db, &GameDataQuery { ignore_colours: true, ..white("GONZ") }), [3, 4]);
     assert_eq!(ids(db, &white(", Magnus")), [4], "a forename alone");
     assert!(ids(db, &white("arlsen")).is_empty(), "names match from their start by default");
@@ -194,6 +195,8 @@ fn shared_checks(db: &Database) {
     let elo = |low, high, mode| GameDataQuery { elo: Some(EloQuery { range: Range::new(low, high), mode }), ..q() };
     assert_eq!(ids(db, &elo(2550, 2650, EloMode::One)), [1, 2]);
     assert_eq!(ids(db, &elo(2600, 2900, EloMode::Both)), [3]);
+    assert!(ids(db, &elo(0, 100, EloMode::One)).is_empty(), "missing Elo is not zero Elo");
+    assert!(ids(db, &elo(0, 3000, EloMode::Both)).iter().all(|id| *id <= 3));
     assert_eq!(ids(db, &elo(2700, 2800, EloMode::Average)), [3]);
     let diff = |d| GameDataQuery { elo_difference: Some(d), ..q() };
     assert_eq!(ids(db, &diff(EloDifference::AtMost(100))), [1, 2], "both ratings must be known");
@@ -325,4 +328,156 @@ fn cancelled_ending_query_never_returns_header_candidates() {
             assert_eq!(got.ids, expected);
         }
     }
+}
+
+#[test]
+fn plans_stream_and_page_in_both_read_modes() {
+    use cbvault::bridge::{ReadMode, SearchContext};
+    use cbvault::query::{QueryPlan, SearchOptions};
+    for (temp, native) in [(classic_db("query-page-classic"), false), (twocbh_db("query-page-native"), true)] {
+        let path = temp.base().with_extension(if native { "2cbh" } else { "cbh" });
+        for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+            let db = Database::open_with_mode(&path, mode).unwrap();
+            let mut mate = GameDataQuery::default();
+            mate.endings.mate = true;
+            for query in [GameDataQuery::default(), white("Morphy"), mate] {
+                let opts = SearchOptions { first: 2, last: 5, ..Default::default() };
+                let expected = cbvault::query::search_with(&db, &query, opts).unwrap();
+                for workers in [1, 2, 4] {
+                    let context = SearchContext::new(workers).unwrap();
+                    let plan = QueryPlan::new(&db, &query).unwrap();
+                    let mut streamed = Vec::new();
+                    let stats = plan.visit(&context, opts, |id| streamed.push(id)).unwrap();
+                    assert_eq!(streamed, expected.ids);
+                    assert_eq!(stats.records, expected.records);
+                    let pages = plan.prepare_pages(&context, opts).unwrap();
+                    assert_eq!(pages.count(), expected.ids.len() as u64);
+                    assert_eq!(pages.stats().replayed, expected.replayed);
+                    let mut actual = Vec::new();
+                    for offset in 0..pages.count() {
+                        actual.extend(pages.page(offset, 1).unwrap());
+                    }
+                    assert_eq!(actual, expected.ids);
+                    assert!(pages.page(pages.count(), 100).unwrap().is_empty());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn cancelled_name_compilation_never_publishes_partial_cache() {
+    use cbvault::query::{QueryPlan, SearchOptions, search_with};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    for (temp, native) in [(classic_db("query-cache-classic"), false), (twocbh_db("query-cache-native"), true)] {
+        let path = temp.base().with_extension(if native { "2cbh" } else { "cbh" });
+        for limit in 0..24 {
+            let db = Database::open(&path).unwrap();
+            let calls = AtomicUsize::new(0);
+            let cancel = || calls.fetch_add(1, Ordering::Relaxed) >= limit;
+            let query = white("Morphy");
+            let found =
+                search_with(&db, &query, SearchOptions { cancelled: Some(&cancel), ..Default::default() }).unwrap();
+            assert!(found.ids.iter().all(|id| [1, 5].contains(id)));
+            if found.complete {
+                assert_eq!(found.ids, [1, 5]);
+            }
+            assert_eq!(search(&db, &query, 2).unwrap().ids, [1, 5]);
+            assert_eq!(search(&db, &white("Carlsen"), 2).unwrap().ids, [4]);
+            assert!(matches!(QueryPlan::new_until(&db, &query, &|| true), Err(QueryError::Cancelled)));
+        }
+    }
+}
+
+#[test]
+fn native_sources_are_not_game_tags_and_text_is_searchable() {
+    let mut b = twocbh::Builder::new();
+    let player = b.player("Name", "First");
+    let source = b.source("Actual Source");
+    let tag = b.tag("Unrelated Tag");
+    assert_eq!(source, tag, "deliberately colliding table IDs");
+    let moves = b.moves(1, &twocbh::words(&mut Board::startpos(), "e2e4"));
+    for src in [source, -1, i64::from(u32::MAX) + 1] {
+        let h = b.game(moves);
+        twocbh::set_entities(h, player, player, -1);
+        twocbh::set_annotator(h, -1);
+        twocbh::set_source(h, src);
+    }
+    let text = b.text(tag, player, 0);
+    text[0xbc..0xc0].copy_from_slice(&packed(2026, 1, 1).to_le_bytes());
+    let temp = cbvault_fixtures::TempDb::create("query-native-source");
+    b.write_to(&temp);
+    let db = Database::open(temp.base()).unwrap();
+    let any =
+        |s: &str| GameDataQuery { any_text: Some(AnyText { text: s.into(), negate: false }), ..Default::default() };
+    assert_eq!(ids(&db, &any("Actual Source")), [1]);
+    assert!(ids(&db, &any("Unrelated Tag")).is_empty());
+    assert_eq!(ids(&db, &GameDataQuery { text_records: true, ..Default::default() }), [4]);
+    assert_eq!(
+        ids(&db, &GameDataQuery { text_records: true, date: "2026".parse().unwrap(), ..Default::default() }),
+        [4]
+    );
+    let set = cbvault::bridge::EntityIdSet::from_ids([-1, 0, 1, i64::from(u32::MAX) + 1]);
+    assert!(set.contains(i64::from(u32::MAX) + 1) && set.contains(0) && !set.contains(-1));
+}
+
+#[test]
+fn native_custom_chess960_endings_use_actual_setup() {
+    use cbvault_chess::movetable::{self, Color as C, Piece as P};
+    let mut b = twocbh::Builder::new();
+    // Black to move; three distinct final positions. Mark the header Chess960
+    // #518 deliberately: reconstructing that start would misclassify all three.
+    for pieces in [
+        [(C::Black, P::King, 56), (C::White, P::King, 42), (C::White, P::Queen, 41)], // stalemate
+        [(C::Black, P::King, 56), (C::White, P::King, 42), (C::White, P::Queen, 49)], // mate
+        [(C::Black, P::King, 56), (C::White, P::King, 7), (C::White, P::Rook, 0)],    // check
+    ] {
+        let mut words = vec![0xfffbu16, 1000, 1, 1, 0];
+        words.extend(pieces.into_iter().map(|(c, p, sq)| movetable::encode_piece_word(c, p, sq).unwrap()));
+        words.extend([0xfffc, 0xffff]);
+        let bytes: Vec<_> = words.into_iter().flat_map(u16::to_le_bytes).collect();
+        let offset = b.move_frame_raw(&twocbh::framed(2, &bytes));
+        let h = b.game(offset);
+        h[0x80..0x82].copy_from_slice(&(64576u16 + 518).to_le_bytes());
+    }
+    // Unreadable record: excluded from results, counted as failure.
+    b.game(i64::MAX);
+    let temp = cbvault_fixtures::TempDb::create("query-native-setup");
+    b.write_to(&temp);
+    let db = Database::open(temp.base()).unwrap();
+    for (id, endings) in [
+        (1, cbvault::query::Endings { stalemate: true, ..Default::default() }),
+        (2, cbvault::query::Endings { mate: true, ..Default::default() }),
+        (3, cbvault::query::Endings { check: true, ..Default::default() }),
+    ] {
+        let query = GameDataQuery { endings, ..Default::default() };
+        let found = search(&db, &query, 4).unwrap();
+        assert_eq!(found.ids, [id], "{endings:?}");
+        assert_eq!(found.failed, 1);
+        assert_eq!(found.replayed, 4);
+    }
+}
+
+#[test]
+fn concurrent_cancellation_does_not_cancel_another_query() {
+    use cbvault::bridge::SearchContext;
+    use cbvault::query::{SearchOptions, search_with_context};
+    let temp = twocbh_db("query-concurrent");
+    let db = Database::open(temp.base()).unwrap();
+    let ctx = SearchContext::new(4).unwrap();
+    std::thread::scope(|scope| {
+        let cancelled = scope.spawn(|| {
+            search_with_context(
+                &db,
+                &white("Morphy"),
+                &ctx,
+                SearchOptions { cancelled: Some(&|| true), ..Default::default() },
+            )
+            .unwrap()
+        });
+        let normal =
+            scope.spawn(|| search_with_context(&db, &white("Carlsen"), &ctx, SearchOptions::default()).unwrap());
+        assert!(!cancelled.join().unwrap().complete);
+        assert_eq!(normal.join().unwrap().ids, [4]);
+    });
 }

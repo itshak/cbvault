@@ -1,6 +1,6 @@
 # Searching a database: the "Game data" page
 
-`cbvault::query` answers every field of the **Game data** page of ChessBase's
+`cbvault::query` answers the supported fields of the **Game data** page of ChessBase's
 search dialog, combined, over a raw classic (`.cbh`) or 2CBH (`.2cbh`)
 database. `cbvault search` is the same query from the command line.
 
@@ -29,8 +29,7 @@ cbvault search "Mega Database 2026.2cbh" --white "Carlsen, Magnus" --black Carua
 
 ## The fields
 
-Every field is optional and every field given must hold; an empty query is
-every game.
+Every supported criterion is optional; an empty query matches every live game. Score selections are OR within the score group, final-position selections OR within the ending group, and the two groups combine with AND. This preserves the contributor's Rust behavior; independent ChessBase verification of mixed groups remains pending.
 
 | Dialog | `GameDataQuery` | `cbvault search` | Meaning |
 |---|---|---|---|
@@ -42,36 +41,41 @@ every game.
 | Year | `date` (`DateRange`) | `--year 2020-2026.11` | `year`, `year.month` or `year.month.day` at either end; an upper bound without a month keeps the whole year. A game without a date is outside every range |
 | ECO | `eco` (`EcoRange`) | `--eco A00-E99/99` | Codes with optional sub-codes; an upper bound without a sub-code keeps them all. A game without an ECO code (or a Chess960 game) is outside every range |
 | Moves | `moves` | `--moves 0-22` | The header's move count; the classic format caps it at 255 |
-| Elo + mode | `elo` (`EloQuery { range, mode }`) | `--elo 2500-3500 --elo-mode one\|both\|avg` | One rating, both, or their average in the range ("None" is no `elo`). The average needs both ratings |
+| Elo + mode | `elo` (`EloQuery { range, mode }`) | `--elo 2500-3500 --elo-mode one\|both\|avg` | One rating, both, or their average in the range ("None" is no `elo`). Missing ratings never satisfy numeric ranges; both/average need both ratings; average uses the exact half-point value |
 | Difference | `elo_difference` | `--elo-diff-max N`, `--elo-diff-min N` | The gap between the ratings, both of which must be known |
 | 1-0, 0-1, ½, 0-0 | `results` | `--result 1-0,0-1,1/2,0-0` | Any ticked result; a forfeit counts with the result it gave |
 | Mate, Stalemate, Check | `endings` | `--result mate,stalemate,check` | The final position of the main line (see below) |
-| Text | `text_records` | `--text` | Guiding texts instead of games |
+| Text | `text_records` | `--text` | Guiding texts instead of games; only date and extra Filter are supported, other criteria are rejected |
 | Any text + Not | `any_text` (`AnyText { text, negate }`) | `--any-text T [--not]` | The text in a player, the tournament (title or place), the annotator or the source; "Not" keeps the games where it appears nowhere |
 | Time control | `time_control` | `--time-control classical\|rapid\|blitz\|correspondence` | From the tournament's type byte: **2CBH only**. A classic database answers `QueryError::Unsupported` (its `.cbt` type byte is not decoded) |
 
 Texts are compared case-insensitively and with the accents of Latin letters
-removed, so `gonzalez` finds `González`.
+removed, so `gonzalez` finds `González` and the decomposed Latin spelling. Full non-Latin canonical normalization is not yet claimed.
 
 A bridge `Filter` can be added as one more criterion with
 `GameDataQuery::extra`.
 
 ## How it runs
 
-1. **Names become id sets once.** Each text is matched against its namebase in
-   one pass (ADR-007 §2), and the White line, the Black line and "any text"
-   share the pass over the players. The scan then compares integers.
-2. **The header scan** runs in parallel over chunks of 8,192 records and returns
-   the ids in ascending order at any thread count. It never opens the moves
-   file (`tests/query_game_data.rs` hides `.cbg` to prove it).
-3. **The ending stage** runs only when mate, stalemate or check is ticked, and
-   only on the games the scan kept: each main line is replayed with
-   `Board::play`, which keeps the checkers cache, and the final position is
-   classified. A Chess960 game starts from the board its header's start number
-   builds. A game that cannot be replayed is counted in `Found::failed`, never
-   matched.
+1. **Name fields are cached lazily.** Canonical readers populate compact folded fields once per database/name table. Both player lines, annotator (native) and any text share the player scan. Cancelled builds are not published; no lock is held during I/O.
+2. **Header scan and worker pool are shared** with the bridge. The native positioned reader uses bounded header windows. A reusable `SearchContext` and compiled `QueryPlan` avoid pool and query compilation on repeated runs. Header-only queries never read move files.
+3. **Native ending evaluation** reads the actual record start, including custom Chess960 setups, and uses GigaChess move-walk callbacks to classify the final mainline board without materialized names, annotations, FEN or a second move replay. Unreadable records are counted, not matched.
+4. **Ordered streaming and bounded pages**: `QueryPlan::visit` delivers confirmed IDs; `prepare_pages` stores cumulative chunk counts and re-reads only intersecting chunks. A page plan assumes immutable inputs. Replay pages re-evaluate those chunks. Cancellation is incomplete, not an exact count.
+5. **CLI**: `--no-mmap` uses positioned I/O. Ordinary limited listing prepares a bounded page; `--limit 0` and PGN export request all IDs. PGN destination must not exist, protecting read-only source files; failed export is nonzero. JSON includes a record kind. `--ids-only --limit 0` emits ordered IDs without resolving metadata and JSON statistics on stderr (or a single JSON object with `--json`).
 
-## Measured
+```rust,no_run
+use cbvault::bridge::{Database, SearchContext};
+use cbvault::query::{GameDataQuery, QueryPlan, SearchOptions};
+let db = Database::open("reference.2cbh")?;
+let context = SearchContext::new(4)?;
+let plan = QueryPlan::new(&db, &GameDataQuery::default())?;
+let pages = plan.prepare_pages(&context, SearchOptions::default())?;
+let first = pages.page(0, 100)?;
+let next = pages.page(100, 100)?;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+## Original contributor measurements (PR #9; not v0.3 acceptance)
 
 Mega Database 2026 (2CBH, 11,740,862 records), warm,
 `CBVAULT_QUERY_REPORT=1 cargo bench -p cbvault --bench query`:
@@ -86,7 +90,7 @@ Mega Database 2026 (2CBH, 11,740,862 records), warm,
 | ECO B20–B99, moves ≤ 22 | 259,667 | 0.434 s | 0.072 s |
 | Mate, games from 2025 on (replays 487,297 games) | 58,391 | 6.482 s | 0.904 s |
 
-The name queries pay one pass over the `.2lid`, which interleaves every
+The original name queries paid one pass over the `.2lid`, which interleaves every
 entity table (2.0 GB on this database).
 
 On the 20,000-game fixture (`cargo bench -p cbvault --bench query`), one
@@ -94,6 +98,10 @@ thread: the bridge's `scan` with `EloAtLeast(1)` 6.34 ms, the same criterion as
 a query 0.44 ms, and a query setting every header field 0.48 ms. The two scans
 do not do the same work: `scan` resolves the names of every match it returns,
 the query returns ids.
+
+## Integrated benchmark evidence
+
+Run `scripts/query-paired-bench.py --report /absolute/private/report.json` for the synthetic A/B/C subset. It pairs equivalent ID-only work and checks exact generated expected IDs. Diagnostic runs are not release gates; the private real-source and remaining memory, latency and reader gates are required by the OpenSpec.
 
 ## Not yet established
 
@@ -107,5 +115,27 @@ the query returns ids.
   `Caruana` with ignored colours (212), White `Gonzalez` without the accent
   (22,438) and Annotator `Kasparov` (67). Still to compare: "wins only", the
   Elo modes with a missing rating, whether "Difference" is an upper or a lower
-  bound, whether "Check" includes mate, and a tournament text in the middle of
-  a title.
+  bound, whether "Check" includes mate, a tournament text in the middle of
+  a title, mixed score/ending selections, and missing/unknown time-control flags.
+
+## Local reference manifest (private only)
+
+The private membership gate requires `CBVAULT_QUERY_GOLD_MANIFEST`, an absolute
+JSON path on the licensed database host. Do not commit it. Schema 1 has
+`oracle: "independent-chessbase"` and a `datasets` array with roles classic,
+native and special. Each dataset has `db` (absolute header path), `records`,
+`reference_revision`, `id_mapping` (description of how reference game IDs were
+mapped to physical 1-based CBVault records), `members` (all member paths and
+SHA-256 hashes), and `cases`. Each case contains a unique `name`, `covers`
+(array of coverage labels enforced by the script), `args` (search criteria,
+no execution options), `ids_file` (relative to the manifest, one sorted
+physical game ID per line), `ids_sha256`, `expected_count`, and optional
+`expected_failed` (default zero; independently adjudicated).
+
+Generate reference IDs from ChessBase or another approved independent oracle
+with a verified identity mapping; never generate them from the candidate.
+Use the same licensed main databases as existing private gold tests. The
+script checks source and reference fingerprints, exact ordered membership,
+counts and failure diagnostics across mapped/positioned reads and 1/4/10
+workers (bounded by available hardware). This is a correctness gate, not a
+substitute for private paired performance and resource acceptance.

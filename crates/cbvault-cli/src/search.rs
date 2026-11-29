@@ -15,7 +15,7 @@ use cbvault::query::{
 use crate::json_str;
 
 pub(crate) const USAGE: &str = "usage:
-  cbvault search <db> [criteria] [--from ID] [--to ID] [--threads N] [--limit N] [--pgn OUT] [--json] [--no-mmap]
+  cbvault search <db> [criteria] [--from ID] [--to ID] [--threads N] [--limit N] [--pgn OUT] [--json] [--ids-only] [--no-mmap]
 
 criteria (the \"Game data\" page of ChessBase's search dialog; all must hold):
   --white \"Last, First\"   --black \"Last, First\"   --ignore-colours   --wins-only
@@ -24,12 +24,13 @@ criteria (the \"Game data\" page of ChessBase's search dialog; all must hold):
   --texts prefix|contains|exact        how those three match (default contains)
   --year 2020-2026.11   --eco A00-E99/99   --moves 0-22
   --elo 2500-3500 [--elo-mode one|both|avg]   --elo-diff-max N   --elo-diff-min N
-  --result 1-0,0-1,1/2,0-0,mate,stalemate,check   (ticked boxes; any of them)
+  --result 1-0,0-1,1/2,0-0,mate,stalemate,check   (OR within score or ending groups; AND across groups)
   --text                                search guiding texts instead of games
   --time-control classical|rapid|blitz|correspondence
 
 The count and timings go to stderr; the matches (or --json) to stdout. --limit
-caps the listed matches (default 50, 0 = all); --pgn writes every match as PGN.";
+caps the listed matches (default 50, 0 = all); --pgn writes every match as PGN.
+--ids-only omits metadata; text output is one ID per line with JSON statistics on stderr.";
 
 /// Runs `cbvault search`.
 pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::error::Error>> {
@@ -42,8 +43,9 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
     let mut limit = 50usize;
     let mut pgn: Option<String> = None;
     let mut json = false;
+    let mut ids_only = false;
     let mut read_mode = ReadMode::from_environment();
-    let mut elo_mode = EloMode::One;
+    let mut elo_mode = None;
 
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} requires a value"));
@@ -69,15 +71,24 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             "--moves" => query.moves = Some(parse_range(&value("--moves")?)?),
             "--elo" => query.elo = Some(EloQuery { range: parse_range(&value("--elo")?)?, mode: EloMode::One }),
             "--elo-mode" => {
-                elo_mode = match value("--elo-mode")?.as_str() {
+                elo_mode = Some(match value("--elo-mode")?.as_str() {
                     "one" => EloMode::One,
                     "both" => EloMode::Both,
                     "avg" | "average" => EloMode::Average,
                     other => return Err(format!("unknown --elo-mode {other:?}").into()),
-                }
+                });
             }
-            "--elo-diff-max" => query.elo_difference = Some(EloDifference::AtMost(value("--elo-diff-max")?.parse()?)),
-            "--elo-diff-min" => query.elo_difference = Some(EloDifference::AtLeast(value("--elo-diff-min")?.parse()?)),
+            "--elo-diff-max" | "--elo-diff-min" => {
+                if query.elo_difference.is_some() {
+                    return Err("only one Elo difference bound is supported".into());
+                }
+                let bound = value(&arg)?.parse()?;
+                query.elo_difference = Some(if arg == "--elo-diff-max" {
+                    EloDifference::AtMost(bound)
+                } else {
+                    EloDifference::AtLeast(bound)
+                });
+            }
             "--result" => results(&value("--result")?, &mut query)?,
             "--text" => query.text_records = true,
             "--time-control" => {
@@ -95,22 +106,39 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             "--limit" => limit = value("--limit")?.parse()?,
             "--pgn" => pgn = Some(value("--pgn")?),
             "--json" => json = true,
+            "--ids-only" => ids_only = true,
             "--no-mmap" => read_mode = ReadMode::Positioned,
             other if other.starts_with('-') => return Err(format!("unknown option {other:?}\n\n{USAGE}").into()),
             other if db_path.is_none() => db_path = Some(other.to_owned()),
             _ => return Err(USAGE.into()),
         }
     }
-    if let Some(elo) = &mut query.elo {
-        elo.mode = elo_mode;
+    if let Some(mode) = elo_mode {
+        query.elo.as_mut().ok_or("--elo-mode requires --elo")?.mode = mode;
+    }
+    if options.last != 0 && options.first > options.last {
+        return Err("--from must not exceed --to".into());
     }
     if query.any_text.as_ref().is_some_and(|a| a.text.trim().is_empty()) {
         return Err("--not needs --any-text".into());
     }
 
+    if ids_only && pgn.is_some() {
+        return Err("--ids-only cannot be combined with --pgn".into());
+    }
     let db = Database::open_with_mode(db_path.ok_or(USAGE)?, read_mode)?;
     let t0 = Instant::now();
-    let found = cbvault::query::search_with(&db, &query, options)?;
+    let (found, count) = if pgn.is_none() && limit != 0 {
+        let context = cbvault::bridge::SearchContext::new(options.threads)?;
+        let pages = cbvault::query::QueryPlan::new(&db, &query)?.prepare_pages(&context, options)?;
+        let mut found = pages.stats().clone();
+        found.ids = pages.page(0, limit)?;
+        (found, pages.count())
+    } else {
+        let found = cbvault::query::search_with(&db, &query, options)?;
+        let count = found.ids.len() as u64;
+        (found, count)
+    };
     let seconds = t0.elapsed().as_secs_f64();
 
     let mut export_ok = true;
@@ -134,12 +162,36 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
     }
 
     let shown = if limit == 0 { found.ids.len() } else { limit.min(found.ids.len()) };
+    if ids_only {
+        let stats = format!(
+            "{{\"matches\":{count},\"records\":{},\"replayed\":{},\"failed\":{},\"complete\":{},\"seconds\":{seconds:.6}}}",
+            found.records, found.replayed, found.failed, found.complete
+        );
+        let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+        if json {
+            write!(out, "{},\"ids\":[", &stats[..stats.len() - 1])?;
+            for (i, id) in found.ids[..shown].iter().enumerate() {
+                if i != 0 {
+                    write!(out, ",")?;
+                }
+                write!(out, "{id}")?;
+            }
+            writeln!(out, "]}}")?;
+        } else {
+            for id in &found.ids[..shown] {
+                writeln!(out, "{id}")?;
+            }
+            eprintln!("{stats}");
+        }
+        out.flush()?;
+        return Ok(found.complete);
+    }
     let rows: Vec<Row> = found.ids[..shown].iter().map(|&id| row(&db, id)).collect::<Result<_, _>>()?;
     if json {
         let items: Vec<String> = rows.iter().map(Row::json).collect();
         println!(
             "{{\"matches\":{},\"records\":{},\"replayed\":{},\"failed\":{},\"complete\":{},\"seconds\":{seconds:.3},\"games\":[{}]}}",
-            found.ids.len(),
+            count,
             found.records,
             found.replayed,
             found.failed,
@@ -152,13 +204,13 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
         }
         eprintln!(
             "{} matches in {} records ({:.3} s){}{}",
-            found.ids.len(),
+            count,
             found.records,
             seconds,
             if found.replayed > 0 { format!(", {} replayed", found.replayed) } else { String::new() },
             if found.failed > 0 { format!(", {} unreadable", found.failed) } else { String::new() },
         );
-        if shown < found.ids.len() {
+        if (shown as u64) < count {
             eprintln!("(listed the first {shown}; --limit 0 lists all)");
         }
     }

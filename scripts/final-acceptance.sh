@@ -23,6 +23,7 @@ if [[ "$private" != --private ]]; then exit 0; fi
 : "${CBVAULT_TEST_DB:?Set the private classic database stem/path}"
 : "${CBVAULT_TEST_DB_2CBH:?Set the private native database stem/path}"
 : "${CBVAULT_2CBH_GOLD_PGN:?Set the independent native gold PGN path}"
+: "${CBVAULT_QUERY_GOLD_MANIFEST:?Set the absolute independent private ChessBase query manifest path}"
 export CBVAULT_STRICT_GOLD_EXPECTED_GAMES=3410497
 export CBVAULT_CLASSIC_GOLD_EXPECTED_GAMES=419385
 run real cargo test --locked --release --workspace --all-features real
@@ -51,5 +52,6 @@ run classic-gold cargo run --locked --release -p cbvault --example gold_pgn -- -
 export CBVAULT_STRICT_GOLD_DUMP_DIR="$report/native-diffs"
 mkdir -p "$CBVAULT_STRICT_GOLD_DUMP_DIR"
 run native-gold cargo run --locked --release -p cbvault --example strict_gold_2cbh || fail=1
-echo "Inspect classic-gold.txt and verification JSON; private acceptance requires explicit review."
+run query-membership python3 scripts/query-private-acceptance.py --manifest "$CBVAULT_QUERY_GOLD_MANIFEST" --cli "$cli" --report "$report/query-membership.json" || fail=1
+echo "Inspect classic-gold.txt and verification JSON; private acceptance requires explicit review. Query performance/resource acceptance remains a separate required gate."
 exit "$fail"

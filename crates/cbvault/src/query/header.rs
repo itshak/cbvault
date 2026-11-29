@@ -48,6 +48,17 @@ pub(crate) struct Compiled {
 impl Compiled {
     /// Resolves `query`'s names in `db` and checks it can be answered.
     pub(crate) fn new(db: &Database, query: &GameDataQuery) -> QueryResult<Compiled> {
+        Self::new_until(db, query, &|| false)
+    }
+
+    pub(crate) fn new_until(
+        db: &Database,
+        query: &GameDataQuery,
+        cancelled: &impl Fn() -> bool,
+    ) -> QueryResult<Compiled> {
+        if cancelled() {
+            return Err(QueryError::Cancelled);
+        }
         query.validate()?;
         let how = query.texts_match.0;
         let any_needle = query.any_text.as_ref().and_then(|any| Needle::new(&any.text, how));
@@ -66,7 +77,7 @@ impl Compiled {
             || annotator_in_players
         {
             let mut joined = String::new();
-            let [w, b, a, n] = names::ids_where_each(db, Table::Player, |last, first| {
+            let [w, b, a, n] = names::ids_where_each(db, Table::Player, cancelled, |last, first| {
                 let any = any_needle.as_ref().is_some_and(|needle| {
                     joined.clear();
                     joined.push_str(last);
@@ -97,7 +108,9 @@ impl Compiled {
         }
         let titled = |table: Table, text: &Option<String>| -> QueryResult<Option<EntityIdSet>> {
             let Some(needle) = text.as_deref().and_then(|t| Needle::new(t, how)) else { return Ok(None) };
-            Ok(Some(names::ids_where(db, table, |a, b| needle.matches_folded(a) || needle.matches_folded(b))?))
+            Ok(Some(names::ids_where(db, table, cancelled, |a, b| {
+                needle.matches_folded(a) || needle.matches_folded(b)
+            })?))
         };
         let tournament = titled(Table::Tournament, &query.tournament)?;
         let annotator = match annotator_players {
@@ -107,20 +120,23 @@ impl Compiled {
         let any_text = match (&query.any_text, &any_needle) {
             (Some(any), Some(needle)) => {
                 let either = |a: &str, b: &str| needle.matches_folded(a) || needle.matches_folded(b);
-                let annotators =
-                    if twocbh { any_players.clone() } else { names::ids_where(db, Table::Annotator, either)? };
+                let annotators = if twocbh {
+                    any_players.clone()
+                } else {
+                    names::ids_where(db, Table::Annotator, cancelled, either)?
+                };
                 Some(AnyIds {
                     players: any_players,
-                    tournaments: names::ids_where(db, Table::Tournament, either)?,
+                    tournaments: names::ids_where(db, Table::Tournament, cancelled, either)?,
                     annotators,
-                    sources: names::ids_where(db, Table::Source, either)?,
+                    sources: names::ids_where(db, Table::Source, cancelled, either)?,
                     negate: any.negate,
                 })
             }
             _ => None,
         };
         let time_control = match query.time_control {
-            Some(want) => Some(names::tournaments_with(db, want)?.ok_or(QueryError::Unsupported(
+            Some(want) => Some(names::tournaments_with(db, want, cancelled)?.ok_or(QueryError::Unsupported(
                 "the time control of a classic database: its tournament type byte is not decoded yet",
             ))?),
             None => None,
@@ -130,6 +146,9 @@ impl Compiled {
             (from, to) => Some((from.map_or(i32::MIN, |d| d.low()), to.map_or(i32::MAX, |d| d.high()))),
         };
         let eco = query.eco.map(|r| (eco_field(r.from, 0), eco_field(r.to, 127)));
+        if cancelled() {
+            return Err(QueryError::Cancelled);
+        }
         Ok(Compiled {
             white,
             black,
@@ -161,6 +180,7 @@ impl Compiled {
     /// Whether the record passes every criterion the header can answer.
     /// [`Compiled::extra`] is tested by the caller, which knows the record's
     /// concrete type.
+    #[inline]
     pub(crate) fn matches<H: SearchHeader>(&self, header: &H) -> bool {
         if self.text_records {
             return self.date_ok(header);
@@ -173,7 +193,7 @@ impl Compiled {
             && self.eco_ok(header)
             && self.moves.is_none_or(|r| r.contains(header.move_count()))
             && self.elo_ok(header)
-            && self.result_ok(header.result())
+            && (self.results.is_any() || self.result_ok(header.result()))
             && self.any_text_ok(header)
     }
 
@@ -208,18 +228,32 @@ impl Compiled {
         }
     }
 
+    #[inline]
     fn elo_ok<H: SearchHeader>(&self, header: &H) -> bool {
+        if self.elo.is_none() && self.elo_difference.is_none() {
+            return true;
+        }
         let (w, b) = header.elo();
         let range_ok = match self.elo {
             None => true,
-            Some(EloQuery { range, mode: EloMode::One }) => range.contains(w) || range.contains(b),
-            Some(EloQuery { range, mode: EloMode::Both }) => range.contains(w) && range.contains(b),
-            Some(EloQuery { range, mode: EloMode::Average }) => w > 0 && b > 0 && range.contains((w + b) / 2),
+            Some(EloQuery { range, mode: EloMode::One }) => {
+                (w > 0 && range.contains(w)) || (b > 0 && range.contains(b))
+            }
+            Some(EloQuery { range, mode: EloMode::Both }) => w > 0 && b > 0 && range.contains(w) && range.contains(b),
+            Some(EloQuery { range, mode: EloMode::Average }) => {
+                let sum = i64::from(w) + i64::from(b);
+                w > 0
+                    && b > 0
+                    && range.from.is_none_or(|lo| sum >= 2 * i64::from(lo))
+                    && range.to.is_none_or(|hi| sum <= 2 * i64::from(hi))
+            }
         };
         let difference_ok = match self.elo_difference {
             None => true,
-            Some(EloDifference::AtMost(gap)) => w > 0 && b > 0 && (w - b).abs() <= gap,
-            Some(EloDifference::AtLeast(gap)) => w > 0 && b > 0 && (w - b).abs() >= gap,
+            Some(EloDifference::AtMost(gap)) => w > 0 && b > 0 && (i64::from(w) - i64::from(b)).abs() <= i64::from(gap),
+            Some(EloDifference::AtLeast(gap)) => {
+                w > 0 && b > 0 && (i64::from(w) - i64::from(b)).abs() >= i64::from(gap)
+            }
         };
         range_ok && difference_ok
     }
@@ -294,7 +328,7 @@ fn contains(set: &EntityIdSet, id: i64) -> bool {
 }
 
 impl HeaderPredicate for Compiled {
-    #[inline]
+    #[inline(always)]
     fn accepts<H: SearchHeader>(&self, id: u32, header: &H) -> bool {
         !header.is_deleted()
             && self.wants(header.kind())
