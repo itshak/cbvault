@@ -1067,6 +1067,80 @@ pub(crate) fn visit_query_ids(
     Ok((records, !cancelled()))
 }
 
+pub(crate) fn visit_matching_records(
+    db: &Database,
+    first: u32,
+    last: u32,
+    predicate: &impl HeaderPredicate,
+    mut visit: impl FnMut(GameHeaderRef<'_>),
+) -> Result<()> {
+    match db.header_source() {
+        super::HeaderSource::Classic(_) => {
+            for header in db.record_batch(first, last)? {
+                if predicate.accepts(header.id(), &header) {
+                    visit(GameHeaderRef::from(header));
+                }
+            }
+        }
+        super::HeaderSource::TwoCbh(_) => {
+            let mut scratch = Vec::new();
+            let window = db.v2_header_window(first, last, &mut scratch)?;
+            for id in first..=last {
+                let header = window.get(id).ok_or(Error::NoSuchGame { id })?;
+                if predicate.accepts(id, &header) {
+                    visit(GameHeaderRef::from(header));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Scan one header chunk, counting actual records visited. A false visitor
+/// response or cancellation stops at a confirmed prefix.
+pub(crate) fn visit_query_records(
+    db: &Database,
+    first: u32,
+    last: u32,
+    predicate: &impl HeaderPredicate,
+    cancelled: impl Fn() -> bool,
+    mut visit: impl FnMut(GameHeaderRef<'_>) -> bool,
+) -> Result<(u64, bool)> {
+    let mut records = 0u64;
+    match db.header_source() {
+        super::HeaderSource::Classic(_) => {
+            for header in db.record_batch(first, last)? {
+                // Keep the classic concrete predicate fast (no header wrapping).
+                if records.is_multiple_of(256) && cancelled() {
+                    return Ok((records, false));
+                }
+                records += 1;
+                if predicate.accepts(header.id(), &header) && !visit(GameHeaderRef::from(header)) {
+                    return Ok((records, false));
+                }
+            }
+        }
+        super::HeaderSource::TwoCbh(_) => {
+            let mut one = |id: u32, header: &cbvault_format::twocbh::GameHeader| {
+                if records.is_multiple_of(256) && cancelled() {
+                    return false;
+                }
+                records += 1;
+                !predicate.accepts(id, header) || visit(GameHeaderRef::from(*header))
+            };
+            let mut scratch = Vec::new();
+            let window = db.v2_header_window(first, last, &mut scratch)?;
+            for id in first..=last {
+                let header = window.get(id).ok_or(Error::NoSuchGame { id })?;
+                if !one(id, &header) {
+                    return Ok((records, false));
+                }
+            }
+        }
+    }
+    Ok((records, !cancelled()))
+}
+
 /// A bounded page of matching IDs and the exact total count. No names or
 /// moves are resolved. The source must remain immutable during the two passes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1781,32 +1855,43 @@ fn replay_ranges(
 /// Walk a selected record using the same native start and move readers as
 /// position search. The caller can classify the final mainline without
 /// materializing a game, resolving its names, or reconstructing from FEN.
-pub(crate) fn walk_selected(
-    db: &Database,
-    id: u32,
-    scratch: &mut Vec<u8>,
-    cache: &mut StartCache,
-    sink: &mut impl MoveSink,
-) -> Result<Board> {
-    let header = db.header_ref(id)?;
-    let at = db.move_offset(&header)?;
-    let what = Walked::at(id, at);
-    if db.generation() == super::Generation::TwoCbh {
-        let moves = db.moves_segment()?;
-        let frame = moves.record_view_into(at, scratch)?;
-        let game = cbvault_format::twocbh::moves::GameMoves::from_record(moves.path(), frame)?;
-        let start = cbvault_chess::v2::decode_v2_start(&game)?;
-        let initial = start_board_cached(&start, cache)?;
-        cbvault_chess::v2::walk_v2_from(what, &game, &start, sink)?;
-        Ok(initial)
-    } else {
-        let moves = db.moves()?;
-        let bytes = super::convert::move_record(moves, at, scratch)?;
-        let game = cbvault_format::cbh::moves::GameMoves::parse(&db.members().moves, bytes)?;
-        let start = start_as_played(what, &game)?;
-        let initial = start_board_cached(&start, cache)?;
-        walk_from(what, &game, &start, sink)?;
-        Ok(initial)
+pub(crate) struct SelectedReplay<'db> {
+    db: &'db Database,
+    scratch: Vec<u8>,
+    cache: StartCache,
+    native: Option<cbvault_format::twocbh::segment::SegmentReader<'db>>,
+}
+
+impl<'db> SelectedReplay<'db> {
+    pub(crate) fn new(db: &'db Database) -> Self {
+        Self { db, scratch: Vec::new(), cache: StartCache::new(), native: None }
+    }
+
+    pub(crate) fn walk(&mut self, header: GameHeaderRef<'_>, sink: &mut impl MoveSink) -> Result<Board> {
+        let db = self.db;
+        let id = header.id();
+        let at = db.move_offset(&header)?;
+        let what = Walked::at(id, at);
+        if db.generation() == super::Generation::TwoCbh {
+            let moves = db.moves_segment()?;
+            let reader = self
+                .native
+                .get_or_insert_with(|| cbvault_format::twocbh::segment::SegmentReader::new(moves, 64 * 1024));
+            let frame = reader.record(at)?;
+            let game = cbvault_format::twocbh::moves::GameMoves::from_record(moves.path(), frame.record())?;
+            let start = cbvault_chess::v2::decode_v2_start(&game)?;
+            let initial = start_board_cached(&start, &mut self.cache)?;
+            cbvault_chess::v2::walk_v2_from(what, &game, &start, sink)?;
+            Ok(initial)
+        } else {
+            let moves = db.moves()?;
+            let bytes = super::convert::move_record(moves, at, &mut self.scratch)?;
+            let game = cbvault_format::cbh::moves::GameMoves::parse(&db.members().moves, bytes)?;
+            let start = start_as_played(what, &game)?;
+            let initial = start_board_cached(&start, &mut self.cache)?;
+            walk_from(what, &game, &start, sink)?;
+            Ok(initial)
+        }
     }
 }
 

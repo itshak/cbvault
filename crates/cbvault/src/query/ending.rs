@@ -1,9 +1,8 @@
 //! The final position of a game: mate, stalemate, check, or none of them.
 
 use super::Endings;
-use crate::bridge::{Database, search::walk_selected};
+use crate::bridge::{GameHeaderRef, search::SelectedReplay};
 use cbvault_chess::decode::MoveSink;
-use cbvault_chess::start::StartCache;
 use gigachess::Board;
 
 /// How a game's main line ends.
@@ -51,10 +50,8 @@ impl MoveSink for FinalBoard<'_> {
 
 /// Classify the actual native start or final mainline board once.
 pub(crate) fn matches_ending(
-    db: &Database,
-    id: u32,
-    scratch: &mut Vec<u8>,
-    cache: &mut StartCache,
+    replay: &mut SelectedReplay<'_>,
+    header: GameHeaderRef<'_>,
     cancelled: Option<&(dyn Fn() -> bool + Sync)>,
     wanted: Endings,
 ) -> Result<Option<bool>, super::QueryError> {
@@ -62,7 +59,7 @@ pub(crate) fn matches_ending(
     if sink.stopped() {
         return Err(super::QueryError::Cancelled);
     }
-    let initial = walk_selected(db, id, scratch, cache, &mut sink);
+    let initial = replay.walk(header, &mut sink);
     if sink.stopped() {
         return Err(super::QueryError::Cancelled);
     }

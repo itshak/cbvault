@@ -5,9 +5,11 @@ use super::header::Compiled;
 use super::{GameDataQuery, QueryError, QueryResult, ending};
 use crate::bridge::{
     Database, EntityIdSet, SearchContext,
-    search::{HeaderPredicate, ranges_of, ranges_sized, visit_filter_ids, visit_matching_ids, visit_query_ids},
+    search::{
+        HeaderPredicate, SelectedReplay, ranges_of, ranges_sized, visit_filter_ids, visit_matching_ids,
+        visit_matching_records, visit_query_ids, visit_query_records,
+    },
 };
-use cbvault_chess::start::StartCache;
 use cbvault_format::error::Error;
 use cbvault_format::game::{Head, RecordKind};
 
@@ -240,11 +242,11 @@ impl<'db> QueryPlan<'db> {
         let endings = self.compiled.endings;
         if cancel.is_none() {
             if endings.is_set() {
-                let mut scratch = Vec::new();
-                let mut cache = StartCache::new();
-                visit_matching_ids(self.db, first, last, &self.compiled, |id| {
+                let mut replay = SelectedReplay::new(self.db);
+                visit_matching_records(self.db, first, last, &self.compiled, |header| {
+                    let id = header.id();
                     out.replayed += 1;
-                    match ending::matches_ending(self.db, id, &mut scratch, &mut cache, None, endings) {
+                    match ending::matches_ending(&mut replay, header, None, endings) {
                         Ok(Some(true)) => visit(id),
                         Ok(Some(false)) => {}
                         Ok(None) => out.failed += 1,
@@ -272,25 +274,28 @@ impl<'db> QueryPlan<'db> {
             return Ok(out);
         }
         let cancelled = || cancel.is_some_and(|f| f());
-        let mut scratch = Vec::new();
-        let mut cache = StartCache::new();
-        let (records, complete) = visit_query_ids(self.db, first, last, &self.compiled, cancelled, |id| {
-            if endings.is_set() {
+        let mut replay = SelectedReplay::new(self.db);
+        let (records, complete) = if !endings.is_set() {
+            visit_query_ids(self.db, first, last, &self.compiled, cancelled, |id| {
+                visit(id);
+                true
+            })?
+        } else {
+            visit_query_records(self.db, first, last, &self.compiled, cancelled, |header| {
+                let id = header.id();
                 if cancelled() {
                     return false;
                 }
                 out.replayed += 1;
-                match ending::matches_ending(self.db, id, &mut scratch, &mut cache, cancel, endings) {
+                match ending::matches_ending(&mut replay, header, cancel, endings) {
                     Ok(Some(true)) => visit(id),
                     Ok(Some(false)) => {}
                     Ok(None) => out.failed += 1,
                     Err(_) => return false,
                 }
-            } else {
-                visit(id);
-            }
-            true
-        })?;
+                true
+            })?
+        };
         out.records = records;
         out.complete = complete;
         Ok(out)
