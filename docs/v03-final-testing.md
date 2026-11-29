@@ -124,3 +124,13 @@ newly changed comments.
    - `scripts/final-acceptance.sh` continues to run `cbvault verify` unmodified
      and checks that any nonzero classic `verify` exit contains strictly these
      5 known source-damaged record IDs.
+
+
+## Board96 dependency qualification
+
+The next candidate starts from private-validation commit cb71216, upgrading
+GigaChess 0.2.0 to the published 0.3.0 (same production source as 0.2.1).
+The previously passed private gold reports apply to cb71216, not this
+dependency upgrade. Repeat the acceptance script with the same private
+databases and independent exports. Public paired workflows compare directly
+against cb71216, including the same training rendering fixes.

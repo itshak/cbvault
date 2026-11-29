@@ -209,3 +209,20 @@ Board ABI and do not need re-encoding. Checked play now rejects malformed
 promotion aliases; cbvault continues to validate untrusted moves.
 The corpus generator deliberately remains pinned to its original 0.1.10
 version to preserve independent reproducible benchmark inputs.
+
+
+## GigaChess 0.3.0 / shared Board96
+
+The published 0.2.1 and 0.3.0 packages have identical production source and
+build script as inspected on 2026-11-29. CBVault targets the newer 0.3.0
+release to share the Board96 contract with downstream applications.
+Use GigaChess 0.3 in consumers exchanging native Board or Move values.
+The Board remains 96 bytes, aligned to 32. For portable snapshots use
+the upstream checked `to_board96`, `encode_board96_into` and
+`from_board96` APIs; never transmute a Rust Board to bytes.
+Existing ChessBase physical records and moves2 streams retain their own
+encodings. CBVault keeps the validated FEN setup path for this migration:
+direct logical field import is available upstream but is not needed for
+layout consistency and must not change historical setup interpretation
+without private corpus evidence. Board96 serialization requires current
+hash/checker caches, so it is not inserted into fast replay hot paths.
