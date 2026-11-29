@@ -119,9 +119,10 @@ impl<'db> Walker<'db> {
     /// A game that cannot be decoded is never a panic and never ends the walk:
     /// the sink's `failed` is called with the typed error and the next record
     /// is read, which is what a damaged 1.25 GB `.cbg` needs.
-    fn one(&mut self, id: u32, at: u64, sink: &mut impl GameSink) -> Result<bool> {
+    fn one(&mut self, header: GameHeaderRef<'_>, at: u64, sink: &mut impl GameSink) -> Result<bool> {
+        let id = header.id();
         if self.db.generation() == Generation::TwoCbh {
-            return self.one_v2(id, at, sink);
+            return self.one_v2(header, at, sink);
         }
         let record = match move_record(self.db.moves()?, at, &mut self.record) {
             Ok(record) => record,
@@ -134,10 +135,6 @@ impl<'db> Walker<'db> {
         if let Err(e) = self.buf.walk(id, at, &game) {
             return self.failed(id, e, sink);
         }
-        let header = match self.db.header_ref(id) {
-            Ok(header) => header,
-            Err(e) => return self.failed(id, e, sink),
-        };
         walk::resolve_names(&header, self.db.require_classic_entities()?, &mut self.buf)?;
         let view = match self.buf.view(id, header, self.db, self.want_annotations) {
             Ok(view) => view,
@@ -149,7 +146,8 @@ impl<'db> Walker<'db> {
         Ok(true)
     }
 
-    fn one_v2(&mut self, id: u32, at: u64, sink: &mut impl GameSink) -> Result<bool> {
+    fn one_v2(&mut self, header: GameHeaderRef<'_>, at: u64, sink: &mut impl GameSink) -> Result<bool> {
+        let id = header.id();
         if self.native_frames.is_none() {
             match self.db.moves_segment() {
                 Ok(seg) => {
@@ -170,10 +168,6 @@ impl<'db> Walker<'db> {
         if let Err(e) = self.buf.walk_v2(id, at, &game) {
             return self.failed(id, e, sink);
         }
-        let header = match self.db.header_ref(id) {
-            Ok(header) => header,
-            Err(e) => return self.failed(id, e, sink),
-        };
         if let Some(entities_v2) = self.db.entity_source().as_twocbh()
             && let Err(e) = walk::resolve_names_v2(&header, entities_v2, &mut self.buf)
         {
@@ -246,39 +240,61 @@ fn for_each_record(
     walker: &mut Walker<'_>,
     stats: &mut ConvertStats,
 ) -> Result<()> {
-    for id in first..=last {
-        if sink.cancelled() {
-            stats.complete = false;
-            return Ok(());
-        }
-        stats.records += 1;
-        let header = match db.header_ref(id) {
-            Ok(header) => header,
-            Err(e) => {
-                sink.failed(id, &e);
-                stats.failures += 1;
+    let native = db.generation() == Generation::TwoCbh;
+    let mut scratch = Vec::new();
+    let mut first = first;
+    while first <= last {
+        let end = first.saturating_add(511).min(last);
+        let mut window = None;
+        for id in first..=end {
+            if sink.cancelled() {
+                stats.complete = false;
+                return Ok(());
+            }
+            stats.records += 1;
+            // Read at most 512 headers ahead, and only after cancellation
+            // has been checked. A failed speculative read falls back to
+            // individual headers, preserving record-level error delivery.
+            if id == first && native {
+                window = db.v2_header_window(first, end, &mut scratch).ok();
+            }
+            let header = match window
+                .as_ref()
+                .and_then(|w| w.get(id))
+                .map(GameHeaderRef::from)
+                .map_or_else(|| db.header_ref(id), Ok)
+            {
+                Ok(header) => header,
+                Err(e) => {
+                    sink.failed(id, &e);
+                    stats.failures += 1;
+                    continue;
+                }
+            };
+            if !matches!(header.kind(), RecordKind::Game) || header.is_deleted() {
+                stats.skipped += 1;
                 continue;
             }
-        };
-        if !matches!(header.kind(), RecordKind::Game) || header.is_deleted() {
-            stats.skipped += 1;
-            continue;
-        }
-        let at = match db.move_offset(&header) {
-            Ok(at) => at,
-            Err(e) => {
-                sink.failed(id, &e);
+            let at = match db.move_offset(&header) {
+                Ok(at) => at,
+                Err(e) => {
+                    sink.failed(id, &e);
+                    stats.failures += 1;
+                    continue;
+                }
+            };
+            if walker.one(header, at, sink)? {
+                stats.games += 1;
+                stats.plies += walker.buf.moves().len() as u64;
+                stats.keys += walker.buf.keys().len() as u64;
+            } else {
                 stats.failures += 1;
-                continue;
             }
-        };
-        if walker.one(id, at, sink)? {
-            stats.games += 1;
-            stats.plies += walker.buf.moves().len() as u64;
-            stats.keys += walker.buf.keys().len() as u64;
-        } else {
-            stats.failures += 1;
         }
+        if end == last {
+            break;
+        }
+        first = end + 1;
     }
     Ok(())
 }
