@@ -1,6 +1,6 @@
 # v0.3 final testing handoff
 
-The single candidate is `integration/api-v03-combined-candidate`.
+The latest review branch is `integration/api-v03-release-review`, based on the local validation commit `503416c` (GigaChess 0.2.0).
 Use the exact frozen commit recorded by the test runner, not a floating
 branch while tests are in progress. No release or main merge is authorized
 by this document.
@@ -60,3 +60,29 @@ the fidelity work, with corrections for full-length native Unicode names,
 4 GiB annotation offsets, fail-closed classic conversion, game-level and
 trailing training/comment placement, and impossible zero-move annotation
 positions. The synthetic regressions do not replace the private gold tests.
+
+## Local validation report (503416c)
+
+The local agent reported a complete 3,410,497-game native strict gold
+comparison with zero unexplained games and zero training-omission exceptions.
+The full 11,743,083-record native database also verified with zero failures
+in all four mapped/positioned and 1/4-worker configurations. Its raw gold
+export was reported byte-identical to the pre-upgrade export with the same
+training fixes. The private data and raw reports remain on the Mac; these
+are reported results, not independently reproduced on aiserver.
+
+Classic verification retained the five previously reported failures.
+The classic 419,385-game comparison reported 407,396 exact matches, 11,980
+SAN over-disambiguation-only differences and nine annotation-only differences,
+with no decode or annotation-read errors and no other movetext differences.
+The acceptance script returned nonzero; no independent source-corruption
+evidence or legal-tree adjudication for all classic exceptions accompanied
+the report. Do not waive these gates based solely on repeated counts.
+
+The public engine-upgrade comparison on 2e107a2 is recorded in
+[the GigaChess upgrade results](v03-gigachess-020-results.md). The review
+branch adds documentation and CI selection only to 503416c; it does not
+change the validated implementation. Final cross-platform CI is required
+on this review tree. The public PGN digest comparisons preceded the
+local training-renderer fixes and are not evidence of parity for those
+newly changed comments.

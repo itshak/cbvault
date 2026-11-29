@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ "main", "integration/verified-reader-optimizations", "integration/native-readers-and-ctg", "integration/ctg-v4-acceptance", "integration/api-v03", "integration/api-v03-fidelity-review", "integration/api-v03-performance-candidate", "integration/api-v03-combined-candidate", "integration/api-v03-gigachess-020" ]
+    branches: [ "main", "integration/verified-reader-optimizations", "integration/native-readers-and-ctg", "integration/ctg-v4-acceptance", "integration/api-v03", "integration/api-v03-fidelity-review", "integration/api-v03-performance-candidate", "integration/api-v03-combined-candidate", "integration/api-v03-gigachess-020", "integration/api-v03-release-review" ]
   pull_request:
     branches: [ "main" ]
 
