@@ -292,13 +292,20 @@ fn verify_parallel_v2(
     }
 
     let failures = crate::failures::FailureLog::new(failure_limit);
+    // Experimental verifier setting only; zero retains the previous I/O path.
+    let read_ahead = std::env::var("CBVAULT_EXPERIMENT_READAHEAD_KIB")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(0)
+        .min(4096)
+        * 1024;
 
     let run_chunk = |(first, last): (u32, u32)| -> ReplayStats {
         let mut stats = ReplayStats::default();
         let mut counting = MoveCounter::default();
 
         use cbvault_format::twocbh::{GameHeader, RECORD_SIZE};
-        let mut frame_scratch = Vec::new();
+        let mut frames = cbvault_format::twocbh::segment::SegmentReader::new(&cbg, read_ahead);
         let mut header_scratch = Vec::new();
         let count = last - first + 1;
         let offset = u64::from(first) * RECORD_SIZE as u64;
@@ -349,7 +356,7 @@ fn verify_parallel_v2(
             }
 
             let at = header.moves_offset();
-            let seg_rec = match cbg.record_into(at, &mut frame_scratch) {
+            let seg_rec = match frames.record(at) {
                 Ok(r) => r,
                 Err(e) => {
                     stats.failures += 1;

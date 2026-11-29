@@ -112,6 +112,10 @@ impl Segment {
         }
         let mut head = [0u8; 16];
         self.file.read_into(offset, &mut head)?;
+        self.total_from_head(offset, &head)
+    }
+
+    fn total_from_head(&self, offset: u64, head: &[u8]) -> Result<u64> {
         if head[..8] != RECORD_MAGIC {
             return Err(Error::corrupt(&self.path, offset, "2CBH segment: no record magic here"));
         }
@@ -173,6 +177,83 @@ impl Segment {
         scratch.resize(total, 0);
         self.file.read_into(offset, scratch)?;
         SegmentRecord::parse(&self.path, offset, scratch.as_slice())
+    }
+}
+
+/// A reader tied to one immutable segment, with a bounded positioned
+/// read-ahead window and reusable fallback storage. Mapping remains zero-copy.
+/// A record that does not fit the window is read independently; no
+/// speculative read error is allowed to hide a readable individual record.
+pub struct SegmentReader<'a> {
+    segment: &'a Segment,
+    window_bytes: usize,
+    start: u64,
+    window: Vec<u8>,
+    scratch: Vec<u8>,
+}
+
+impl<'a> SegmentReader<'a> {
+    /// Set the read-ahead budget (zero disables it; capped at 4 MiB).
+    pub fn new(segment: &'a Segment, window_bytes: usize) -> Self {
+        Self {
+            segment,
+            window_bytes: window_bytes.min(4 * 1024 * 1024),
+            start: 0,
+            window: Vec::new(),
+            scratch: Vec::new(),
+        }
+    }
+
+    fn range(&self, offset: u64, len: usize) -> Option<std::ops::Range<usize>> {
+        let start = usize::try_from(offset.checked_sub(self.start)?).ok()?;
+        let end = start.checked_add(len)?;
+        (end <= self.window.len()).then_some(start..end)
+    }
+
+    fn refill(&mut self, offset: u64) -> bool {
+        // Invalidate before attempting I/O, including allocation failures.
+        self.window.clear();
+        let len = self.segment.len.saturating_sub(offset).min(self.window_bytes as u64) as usize;
+        if self.window.try_reserve(len).is_err() {
+            return false;
+        }
+        self.window.resize(len, 0);
+        if self.segment.file.read_into(offset, &mut self.window).is_err() {
+            self.window.clear();
+            return false;
+        }
+        self.start = offset;
+        true
+    }
+
+    /// Read and validate the referenced record, borrowing until the next call.
+    pub fn record(&mut self, offset: u64) -> Result<SegmentRecord<'_>> {
+        let segment = self.segment;
+        if self.window_bytes < 16
+            || segment.file.as_slice().is_some()
+            || offset < segment.first
+            || offset.checked_add(16).is_none_or(|end| end > segment.len)
+        {
+            return segment.record_into(offset, &mut self.scratch);
+        }
+        if self.range(offset, 16).is_none() && !self.refill(offset) {
+            return segment.record_into(offset, &mut self.scratch);
+        }
+        let Some(head) = self.range(offset, 16) else {
+            return segment.record_into(offset, &mut self.scratch);
+        };
+        let total = segment.total_from_head(offset, &self.window[head])? as usize;
+        if total > self.window_bytes || offset.checked_add(total as u64).is_none_or(|end| end > segment.len) {
+            return segment.record_into(offset, &mut self.scratch);
+        }
+        if self.range(offset, total).is_none() && !self.refill(offset) {
+            return segment.record_into(offset, &mut self.scratch);
+        }
+        if let Some(range) = self.range(offset, total) {
+            SegmentRecord::parse(&segment.path, offset, &self.window[range])
+        } else {
+            segment.record_into(offset, &mut self.scratch)
+        }
     }
 }
 
