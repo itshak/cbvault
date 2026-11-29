@@ -138,9 +138,10 @@ impl<'db> Walker<'db> {
         walk::resolve_names(&header, self.db.require_classic_entities()?, &mut self.buf)?;
         let view = match self.buf.view(id, header, self.db, self.want_annotations) {
             Ok(view) => view,
-            // A record that will not read costs the annotations, not the game:
-            // the tags and the moves are already decoded by then.
-            Err(_) => self.buf.view(id, header, self.db, false)?,
+            Err(e) => {
+                sink.failed(id, &e);
+                return Ok(false);
+            }
         };
         sink.game(view);
         Ok(true)
@@ -813,7 +814,7 @@ impl Chunk {
             self.fens.push_str(fen);
             row.fen.1 = self.fens.len() as u32 - row.fen.0;
         }
-        row.annotated = want_annotations && header.annotations_offset() != 0;
+        row.annotated = want_annotations && db.annotation_offset(&header)? != 0;
         let slot = self.headers.len() - 46;
         if let Some(bytes) = self.headers.get_mut(slot..slot + 46) {
             bytes.copy_from_slice(header.bytes());
@@ -1052,7 +1053,14 @@ impl Writer<'_> {
             let header_ref = GameHeaderRef::from(header);
             walk::resolve_names(&header_ref, self.db.require_classic_entities()?, &mut self.buf)?;
             let annotations = if row.annotated && want_annotations {
-                annotations_of(self.db, &header, &mut self.scratch).ok().flatten()
+                match annotations_of(self.db, &header, &mut self.scratch) {
+                    Ok(a) => a,
+                    Err(e) => {
+                        sink.failed(id, &e);
+                        self.stats.failures += 1;
+                        continue;
+                    }
+                }
             } else {
                 None
             };

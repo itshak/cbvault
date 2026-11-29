@@ -462,7 +462,7 @@ impl GameBuf {
         db: &'a Database,
         want_annotations: bool,
     ) -> Result<GameRef<'a>> {
-        let (annotations, twocbh_annotations) = if want_annotations && header.annotations_offset() != 0 {
+        let (annotations, twocbh_annotations) = if want_annotations && db.annotation_offset(&header)? != 0 {
             if let Some(h) = header.as_classic() {
                 (Some(db.annotations()?.of_ref(&h, db.wide(), &mut self.annotation)?), None)
             } else {

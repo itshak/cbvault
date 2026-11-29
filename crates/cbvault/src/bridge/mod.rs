@@ -1180,6 +1180,17 @@ impl Database {
         }
     }
 
+    /// Resolved annotation byte offset, including a zero low word in a
+    /// classic wide record. Zero means no annotation only after resolution.
+    pub fn annotation_offset(&self, header: &GameHeaderRef<'_>) -> Result<u64> {
+        if let Some(h) = header.as_classic()
+            && let Some(wide) = self.wide()
+        {
+            return Ok(wide.offsets(h.id(), (h.moves_offset(), h.annotations_offset()))?.1);
+        }
+        Ok(header.annotations_offset())
+    }
+
     /// The byte offset of a game whose record holds the 32-bit offsets `short`.
     ///
     /// A set whose `.cbg` passes 4 GiB keeps the real offsets in `.cbj`, and a
@@ -1317,7 +1328,7 @@ impl Database {
             Backend::Classic(_) => {
                 let bytes = convert::move_record(self.moves()?, at, &mut buf.move_scratch)?;
                 let game = GameMoves::parse(&self.members.moves, bytes)?;
-                let anns = if want_annotations && header.annotations_offset() != 0 {
+                let anns = if want_annotations && self.annotation_offset(&header)? != 0 {
                     let h_ref = header.as_classic().expect("classic header");
                     Some(self.annotations()?.of_ref(&h_ref, self.wide(), &mut buf.annotation)?)
                 } else {
@@ -1389,7 +1400,7 @@ impl Database {
         let Some(h_ref) = header.as_classic() else {
             return Ok((None, None));
         };
-        if header.annotations_offset() == 0 {
+        if self.annotation_offset(&header)? == 0 {
             return Ok((None, None));
         }
         let (anns, err) = self.annotations()?.of_ref_recoverable(&h_ref, self.wide(), scratch)?;

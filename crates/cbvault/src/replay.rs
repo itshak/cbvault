@@ -217,7 +217,18 @@ pub fn verify_parallel(
             if game.is_chess960() {
                 stats.chess960 += 1;
             }
-            let at = u64::from(header.moves_offset());
+            let (at, annotation_at) = if let Some(w) = wide.as_ref() {
+                match w.offsets(rec_id, (header.moves_offset(), header.annotations_offset())) {
+                    Ok(offsets) => offsets,
+                    Err(e) => {
+                        stats.failures += 1;
+                        failures.record(rec_id, 0, || format!("game {rec_id}: {e}"));
+                        continue;
+                    }
+                }
+            } else {
+                (u64::from(header.moves_offset()), u64::from(header.annotations_offset()))
+            };
             let what = GameRef::at(rec_id, at);
             let is_setup = game.start_position().is_some();
             let start = if is_setup {
@@ -248,7 +259,7 @@ pub fn verify_parallel(
             };
             stats.main_plies += u64::from(tree_stats.main_line_plies);
             stats.total_plies += u64::from(tree_stats.total_plies);
-            if header.annotations_offset() != 0 {
+            if annotation_at != 0 {
                 stats.annotated += 1;
             }
         }

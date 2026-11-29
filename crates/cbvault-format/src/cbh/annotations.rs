@@ -422,14 +422,8 @@ impl Annotations {
         scratch: &'b mut Vec<u8>,
         fail_fast: bool,
     ) -> Result<(GameAnnotations<'b>, Option<Error>)> {
-        // A zero short offset names no record, and the wide table's entry
-        // agrees with it in its low 32 bits by construction (`Wide::offsets`
-        // checks that), so the check comes first: it saves the table read and
-        // its validation for every record without annotations, which is 10.8 of
-        // the 11.1 million records of the reference database.
-        if annotations_offset == 0 {
-            return Ok((GameAnnotations::empty(self.path()), None));
-        }
+        // A zero low word can still name an annotation at 4 GiB or a
+        // multiple thereof. Only the resolved 64-bit offset is authoritative.
         let short = (moves_offset, annotations_offset);
         let at = match wide {
             Some(w) => w.offsets(id, short)?.1,
