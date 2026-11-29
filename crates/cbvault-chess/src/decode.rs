@@ -201,7 +201,7 @@ impl<S: MoveSink> Walker<'_, S> {
     #[inline(always)]
     fn play(&mut self, mv: u16, code: u16) -> Result<()> {
         // `if`, not `bool::then_some`: the tuple is built eagerly, and building
-        // it copies a 144B `Board` plus the piece lists — 883M times over the
+        // it copies a `Board` plus the piece lists — 883M times over the
         // reference database, all but a handful discarded. A variation opens on
         // far less than one ply in a hundred (`pgn-export-sota-performance`
         // task 6.3).

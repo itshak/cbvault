@@ -196,3 +196,16 @@ offset vector, or any offset scan for mapped files. Throughput is
 essentially unchanged; retain the smaller implementation, not a speed
 claim. Random game scratch reuse remains experimental: allocation counts
 improve, but the measured whole-operation times are inconsistent.
+
+
+## GigaChess 0.2.0
+
+Use the same GigaChess 0.2 dependency in consumers that exchange `Board`
+or `Move` values with cbvault. The upstream Board is now 96 bytes with
+32-byte alignment (measured on Linux x86_64; previous 144/8).
+Do not persist its native memory representation. cbvault's physical
+ChessBase readers, FEN/moves2 interchange and position keys are not a
+Board ABI and do not need re-encoding. Checked play now rejects malformed
+promotion aliases; cbvault continues to validate untrusted moves.
+The corpus generator deliberately remains pinned to its original 0.1.10
+version to preserve independent reproducible benchmark inputs.

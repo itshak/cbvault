@@ -36,6 +36,11 @@ The project is pre-1.0.
 
 ### Added and fixed
 
+- Upgrade the sole chess engine to GigaChess 0.2.0. Its compact 96-byte
+  aligned Board replaces the old 144-byte layout in replay, variation
+  stacks, PGN, search and CTG. No native Board memory images are stored;
+  existing valid moves2 words and Polyglot keys need no migration.
+
 - Adaptive default verifier task sizing for small parallel workloads;
   explicit batch sizes remain exact.
 - Bounded native read-ahead in keyed conversion, preserving ordered

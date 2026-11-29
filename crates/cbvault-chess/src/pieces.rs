@@ -289,6 +289,14 @@ mod tests {
     }
 
     #[test]
+    fn uses_compact_gigachess_board() {
+        // Detect a layout regression without imposing an ABI or persisting
+        // native memory images. All replay paths use the upstream Board.
+        assert_eq!(std::mem::size_of::<Board>(), gigachess::board::BOARD_SIZE);
+        assert!(std::mem::size_of::<Board>() <= 96);
+    }
+
+    #[test]
     fn the_variation_stack_stays_small() {
         // An open variation keeps a board and the piece lists.
         let entry = std::mem::size_of::<(Board, Pieces)>();

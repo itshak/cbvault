@@ -278,7 +278,7 @@ pub struct StartCache {
 }
 
 /// The standard board, built once per process: `Board` is `Copy`, so handing
-/// out a copy costs a 128-byte move, while `gigachess`'s `Board::startpos()`
+/// out a copy uses GigaChess’s current compact board layout, while `gigachess`'s `Board::startpos()`
 /// parses a FEN string on every call.
 static STANDARD: std::sync::OnceLock<Board> = std::sync::OnceLock::new();
 
