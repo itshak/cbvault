@@ -28,3 +28,5 @@
 - [x] Benchmark native sequential read-ahead and Unicode index prefix sorting; retain validated configurations.
 
 - [x] Validate bounded native read-ahead in position search and PGN export across public rich, standard and scale corpora.
+
+- [x] Validate adaptive verifier granularity, native conversion read-ahead, and allocation-free classic span planning.

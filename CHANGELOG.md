@@ -36,6 +36,12 @@ The project is pre-1.0.
 
 ### Added and fixed
 
+- Adaptive default verifier task sizing for small parallel workloads;
+  explicit batch sizes remain exact.
+- Bounded native read-ahead in keyed conversion, preserving ordered
+  delivery and cancellation.
+- Remove redundant classic batch offset allocations and mapped span scans.
+
 - Bounded native move and annotation read-ahead for sequential search and
   export: scale positioned search 1.16x, PGN export 1.07–1.08x.
 

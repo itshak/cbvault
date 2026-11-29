@@ -173,3 +173,26 @@ improved 47.532 -> 43.920 s and 19.343 -> 18.048 s, respectively.
 All ordered hit fingerprints and golden PGN hashes matched; mapped
 performance stayed within 1.2% of baseline. Four-worker positioned search
 RSS fell from 7,148 to 6,416 KiB; export RSS rose from 59,020 to 59,868 KiB.
+
+
+### Adaptive verification, native conversion, and classic span planning
+
+Run 46213548267 confirms adaptive automatic batch sizing, keeping explicit
+nonzero sizes unchanged. On the extreme 10K-game corpus with four workers,
+speedups are 1.555x/1.720x for mapped/positioned classic and 1.675x/1.638x
+for native. Positioned classic peak RSS falls from 17,920 to 7,360 KiB.
+Standard corpus throughput stays within about 1.1%. Batch-level diagnostics
+on malformed classic files may reflect the chosen task boundaries.
+
+Run 46213673045 confirms native keyed conversion read-ahead with exact
+ordered fingerprints: positioned scale 23.841 -> 22.118 s (one worker),
+9.071 -> 8.280 s (four workers). Mapped full conversion varies by at most
+3.1% across these tiers. Short cancellation wall-clock results are noisy;
+exact delivery prefix and cancellation semantics are retained. Continue
+monitoring cancellation tail latency.
+
+Run 46214781862 validates classic batch planning without an intermediate
+offset vector, or any offset scan for mapped files. Throughput is
+essentially unchanged; retain the smaller implementation, not a speed
+claim. Random game scratch reuse remains experimental: allocation counts
+improve, but the measured whole-operation times are inconsistent.
