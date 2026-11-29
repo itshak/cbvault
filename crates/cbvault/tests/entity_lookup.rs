@@ -1,5 +1,5 @@
 //! The same decoded entity search contract in both native database generations.
-use cbvault::bridge::{Database, Filter, NameMatch, PlayerSide, ReadMode, scan_ids};
+use cbvault::bridge::{Database, Filter, GameBuf, NameMatch, PlayerSide, ReadMode, scan_ids};
 use cbvault_fixtures::{TempDb, classic, twocbh};
 use cbvault_format::cbh::Entity;
 use gigachess::Board;
@@ -24,8 +24,11 @@ fn unicode_duplicate_names_and_concurrent_cold_lookup() {
     let ct2 = c.tournament("Café", "Lyon");
     let vt2 = v.tournament("Café", "Lyon", 20260102);
     let ca2 = c.annotator("Commentator");
-    let va2 = v.tag("Commentator");
+    let va2 = v.player("Commentator", "Alice");
     let vs = v.source("Journal");
+    let vteam1 = v.team("SC Bayern", 2025, 53);
+    let vteam2 = v.team("SC Werder", 2024, 53);
+    let _vtag = v.tag("GameTagShouldNotShadowSourceOrAnnotator");
     let record = classic::move_record(
         0,
         None,
@@ -39,8 +42,14 @@ fn unicode_duplicate_names_and_concurrent_cold_lookup() {
         h[0x0c..0x0f].copy_from_slice(&b.to_be_bytes()[1..]);
         h[0x0f..0x12].copy_from_slice(&t.to_be_bytes()[1..]);
     }
-    for (w, b, t) in [(va, vc, vt), (vb, vc, vt2), (vc, vc, vt)] {
-        twocbh::set_entities(v.game(at), w, b, t);
+    for (idx, (w, b, t)) in [(va, vc, vt), (vb, vc, vt2), (vc, vc, vt)].into_iter().enumerate() {
+        let h = v.game(at);
+        twocbh::set_entities(h, w, b, t);
+        if idx == 0 {
+            twocbh::set_annotator(h, va2);
+            twocbh::set_source(h, vs);
+            twocbh::set_teams(h, vteam1, vteam2);
+        }
     }
     let classic = c.write("unified-classic-names");
     let path = classic.base().with_extension("cbp");
@@ -52,15 +61,16 @@ fn unicode_duplicate_names_and_concurrent_cold_lookup() {
     std::fs::write(&path, bytes).unwrap();
     let native = TempDb::create("unified-native-names");
     v.write_to(&native);
-    for (path, players, tours, annotator, source) in [
+    for (path, players, tours, annotator, source, teams) in [
         (
             classic.base().with_extension("cbh"),
             [i64::from(ca), i64::from(cb), i64::from(cc)],
             [i64::from(ct), i64::from(ct2)],
             i64::from(ca2),
             None,
+            None,
         ),
-        (native.base().with_extension("2cbh"), [va, vb, vc], [vt, vt2], va2, Some(vs)),
+        (native.base().with_extension("2cbh"), [va, vb, vc], [vt, vt2], va2, Some(vs), Some(([vteam1, vteam2], va2))),
     ] {
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
             let db = Database::open_with_mode(&path, mode).unwrap();
@@ -77,11 +87,21 @@ fn unicode_duplicate_names_and_concurrent_cold_lookup() {
                             entities.find(Entity::Annotator, "Commentator", NameMatch::Exact).unwrap().ids(),
                             &[annotator]
                         );
+                        assert!(entities.find(Entity::Annotator, "GameTag", NameMatch::Prefix).unwrap().is_empty());
                         if let Some(id) = source {
                             assert_eq!(
                                 entities.find(Entity::Source, "Journal", NameMatch::Exact).unwrap().ids(),
                                 &[id]
                             );
+                        }
+                        if let Some((team_ids, ann_id)) = teams {
+                            assert_eq!(
+                                entities.find(Entity::Team, "SC Bayern", NameMatch::Exact).unwrap().ids(),
+                                &[team_ids[0]]
+                            );
+                            assert_eq!(entities.find(Entity::Team, "SC ", NameMatch::Prefix).unwrap().ids(), &team_ids);
+                            assert_eq!(entities.name(Entity::Team, team_ids[0]).unwrap().last_text(), "SC Bayern");
+                            assert_eq!(entities.name(Entity::Annotator, ann_id).unwrap().first_text(), "Alice");
                         }
                         for absent in ["", "éRIC", "Nobody"] {
                             assert!(entities.find(Entity::Player, absent, NameMatch::Prefix).unwrap().is_empty());
@@ -95,6 +115,14 @@ fn unicode_duplicate_names_and_concurrent_cold_lookup() {
             let ids = db.entity_source().find(Entity::Player, "Éric", NameMatch::Exact).unwrap();
             let filter = Filter::Players { side: PlayerSide::Either, ids };
             assert_eq!(scan_ids(&db, &filter, 4).unwrap().ids(), &[1, 2]);
+            if teams.is_some() {
+                let mut gbuf = GameBuf::new();
+                let game = db.game(1, &mut gbuf).unwrap();
+                assert_eq!(game.annotator, "Commentator, Alice");
+                assert_eq!(game.source, "Journal");
+                assert_eq!(game.header.as_twocbh().unwrap().white_team(), vteam1);
+                assert_eq!(game.header.as_twocbh().unwrap().black_team(), vteam2);
+            }
         }
     }
 }

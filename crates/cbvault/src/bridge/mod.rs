@@ -317,7 +317,7 @@ impl<'a> EntitySource<'a> {
     }
 
     /// Resolve a display name across generations and I/O modes.
-    /// Missing or unsupported entity kinds (2CBH teams) return a blank name.
+    /// Missing entities return a blank name.
     pub fn name(&self, entity: Entity, id: i64) -> Result<EntityName<'a>> {
         match &self.db.backend {
             Backend::Classic(c) => match u32::try_from(id) {
@@ -327,11 +327,10 @@ impl<'a> EntitySource<'a> {
             Backend::TwoCbh(t) => {
                 let e = &t.entities;
                 let (last, first) = match entity {
-                    Entity::Player => e.player_name(id)?.unwrap_or_default(),
+                    Entity::Player | Entity::Annotator => e.player_name(id)?.unwrap_or_default(),
                     Entity::Tournament => e.tournament_name(id)?.unwrap_or_default(),
-                    Entity::Annotator => (e.title(id)?.unwrap_or_default().into(), "".into()),
-                    Entity::Source => (e.source(id)?.unwrap_or_default().into(), "".into()),
-                    Entity::Team => return Ok(EntityName::blank()),
+                    Entity::Source => (e.source_name(id)?.unwrap_or_default(), "".into()),
+                    Entity::Team => (e.team_name(id)?.unwrap_or_default(), "".into()),
                 };
                 Ok(EntityName::from_native(last, first))
             }
@@ -342,53 +341,35 @@ impl<'a> EntitySource<'a> {
     /// decoded text, not raw code-page bytes. Blank queries match nothing.
     /// First access builds a per-kind index. Warm lookup locates the matching
     /// range in logarithmic time, plus materializing and ordering its IDs.
-    /// 2CBH team name decoding is not yet supported.
     pub fn find(&self, entity: Entity, query: &str, mode: NameMatch) -> Result<EntityIdSet> {
         if query.is_empty() {
             return Ok(EntityIdSet::default());
         }
         let prefix = mode == NameMatch::Prefix;
         match &self.db.backend {
-            Backend::Classic(c) => {
-                Ok(EntityIdSet::from_ids(c.entities.lookup(entity, query, prefix)?.into_iter().map(i64::from)))
-            }
+            Backend::Classic(c) => c.entities.lookup_id_set(entity, query, prefix),
             Backend::TwoCbh(t) => {
-                use cbvault_format::twocbh::entities::{GAME_TAG, PLAYER, SOURCE, TOURNAMENT};
+                use cbvault_format::twocbh::entities::{PLAYER, SOURCE, TEAM, TOURNAMENT};
                 let (slot, typ) = match entity {
-                    Entity::Player => (0, PLAYER),
+                    Entity::Player | Entity::Annotator => (0, PLAYER),
                     Entity::Tournament => (1, TOURNAMENT),
-                    Entity::Annotator => (2, GAME_TAG),
-                    Entity::Source => (3, SOURCE),
-                    Entity::Team => return Ok(EntityIdSet::default()),
+                    Entity::Source => (2, SOURCE),
+                    Entity::Team => (3, TEAM),
                 };
                 let cache = &t.name_indices[slot];
                 if cache.index.get().is_none() {
                     let _guard = cache.build.lock().unwrap_or_else(|e| e.into_inner());
                     if cache.index.get().is_none() {
-                        let mut index = namebase::KeyTable::new();
+                        let cap = t.entities.stored_count(typ).max(0) as usize;
                         let path = &self.db.members.players;
-                        if matches!(entity, Entity::Player | Entity::Tournament) {
-                            t.entities.visit_names(typ, |id, first, _| index.add(id, first, path))?;
-                        } else {
-                            // Match individual title/source fallback semantics, including
-                            // alternate container types. Bound by actual file extent.
-                            let alt = if entity == Entity::Annotator { 5 } else { 2 };
-                            let end = t.entities.stored_count(typ).max(t.entities.stored_count(alt));
-                            for id in 0..end {
-                                let name = self.name(entity, id)?;
-                                index.add(id, &name.last_text(), path)?;
-                            }
-                        }
+                        let mut index = namebase::KeyTable::with_capacity(cap, path)?;
+                        t.entities.visit_names(typ, |id, first, _| index.add(id, first, path))?;
                         index.sort();
                         let _ = cache.index.set(index);
                     }
                 }
                 let index = cache.index.get().expect("index initialized");
-                Ok(EntityIdSet::from_ids(if prefix {
-                    index.find_prefix(query.as_bytes())
-                } else {
-                    index.find_all(query.as_bytes())
-                }))
+                Ok(index.find_id_set(query.as_bytes(), prefix))
             }
         }
     }

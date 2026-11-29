@@ -39,11 +39,11 @@ pub const MAX_NAME_FIELD: usize = 64;
 /// tag path; see `Entities::player_into`). Reused from record to record;
 /// [`NameBuf::as_str`] borrows it.
 ///
-/// A field is at most [`MAX_NAME_FIELD`] bytes and decodes to at most twice
-/// that, which is what the buffer holds.
+/// A field is at most [`MAX_NAME_FIELD`] bytes and decodes to at most three
+/// UTF-8 bytes per input byte (Windows-1252 e.g. `€`), which the buffer holds.
 #[derive(Clone, Debug)]
 pub struct NameBuf {
-    bytes: [u8; 2 * MAX_NAME_FIELD + 4],
+    bytes: [u8; 3 * MAX_NAME_FIELD + 4],
     len: usize,
 }
 
@@ -57,7 +57,7 @@ impl NameBuf {
     /// An empty buffer.
     #[inline]
     pub fn new() -> NameBuf {
-        NameBuf { bytes: [0; 2 * MAX_NAME_FIELD + 4], len: 0 }
+        NameBuf { bytes: [0; 3 * MAX_NAME_FIELD + 4], len: 0 }
     }
 
     /// The decoded text, borrowed from the buffer.
@@ -181,6 +181,17 @@ mod tests {
         assert_eq!(buf.as_str(), "Bauer");
         buf.clear();
         assert_eq!(buf.as_str(), "");
+    }
+
+    /// Maximum expansion: 64 Windows-1252 `0x80` bytes expand to 64 * 3 = 192 UTF-8 bytes (`€`).
+    #[test]
+    fn name_buf_max_cp1252_expansion_does_not_panic() {
+        let field = [0x80u8; MAX_NAME_FIELD];
+        let mut buf = NameBuf::new();
+        buf.set(&field);
+        assert_eq!(buf.as_str(), text(&field));
+        assert_eq!(buf.as_str().len(), MAX_NAME_FIELD * 3);
+        assert_eq!(buf.as_str().chars().count(), MAX_NAME_FIELD);
     }
 
     #[test]

@@ -19,18 +19,22 @@ const MAX_ENTITY_HEADER: usize = 64 << 10;
 /// Largest block of one id's containers read whole.
 const MAX_RUN_BLOCK: usize = 64 << 10;
 
-/// Entity type index for players.
+/// Deleted `.2lid` slot marker: 16-byte payload starting with this 8-byte sentinel + `i64` next deleted id.
+const DEL_MAGIC: [u8; 8] = [0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99];
+const DEL_PAYLOAD_LEN: usize = 16;
+
+/// Entity type index for players (also stores annotators and authors in 6-type `.2lid`).
 pub const PLAYER: usize = 0;
 /// Entity type index for tournaments.
 pub const TOURNAMENT: usize = 1;
-/// Entity type index for game tags (titles).
-pub const GAME_TAG: usize = 2;
-/// Entity type index for annotators and sources.
-pub const ANNOTATOR_SOURCE: usize = 3;
-/// Synonym for sources.
-pub const SOURCE: usize = 3;
-/// Entity type index for teams.
+/// Entity type index for sources in 6-type `.2lid`.
+pub const SOURCE: usize = 2;
+/// Reserved entity type index 3 in 6-type `.2lid` (empty in observed real databases).
+pub const RESERVED: usize = 3;
+/// Entity type index for teams in 6-type `.2lid`.
 pub const TEAM: usize = 4;
+/// Entity type index for game tags (titles for games, analyses, and guiding texts) in 6-type `.2lid`.
+pub const GAME_TAG: usize = 5;
 
 /// Two entity display fields, borrowed from the mapping or owned when necessary.
 pub type EntityName<'a> = (Cow<'a, str>, Cow<'a, str>);
@@ -110,7 +114,7 @@ impl Entities {
         self.types.get(typ).map_or(0, |t| t.1)
     }
 
-    /// Entity counts `[players, tournaments, annotators, sources]`.
+    /// Entity counts `[players, tournaments, game_tags, sources]`.
     pub fn counts(&self) -> [u32; 4] {
         [
             self.count(PLAYER).max(0) as u32,
@@ -118,6 +122,11 @@ impl Entities {
             self.count(GAME_TAG).max(0) as u32,
             self.count(SOURCE).max(0) as u32,
         ]
+    }
+
+    /// Number of registered team entities.
+    pub fn team_count(&self) -> i64 {
+        self.count(TEAM)
     }
 
     /// Stored count of type `typ` bounded by file size.
@@ -160,12 +169,11 @@ impl Entities {
         if want < 4 {
             return Ok(None);
         }
-        let length = |buf: &[u8]| usize::try_from(le_i32(buf, 0)).ok().filter(|&n| n != 0 && n <= want - 4);
         if let Some(buf) = self.file.slice_at(o, want) {
-            return Ok(length(buf).map(|n| Cow::Borrowed(&buf[4..4 + n])));
+            return Ok(payload_slice(buf, limit).map(Cow::Borrowed));
         }
         let mut buf = self.file.read(o, want)?;
-        let Some(n) = length(&buf) else { return Ok(None) };
+        let Some(n) = payload_slice(&buf, limit).map(<[u8]>::len) else { return Ok(None) };
         buf.truncate(4 + n);
         buf.drain(..4);
         Ok(Some(Cow::Owned(buf)))
@@ -197,13 +205,18 @@ impl Entities {
         })
     }
 
-    /// Enumerate valid player or tournament name fields in ascending ID
-    /// order. Positioned reads use bounded windows; mapped reads borrow them.
-    /// The callback borrows the current fields only, including any lossy UTF-8
-    /// replacement. Empty or malformed slots do not yield a name.
+    /// Enumerate valid entity name fields in ascending ID order for `typ`
+    /// (`PLAYER`, `TOURNAMENT`, `SOURCE`, `TEAM`, or `GAME_TAG`). Positioned
+    /// reads use bounded windows; mapped reads borrow them. The callback
+    /// borrows the current fields only, including any lossy UTF-8 replacement.
+    /// Empty, deleted, or malformed slots do not yield a name.
     pub fn visit_names(&self, typ: usize, mut visit: impl FnMut(i64, &str, &str) -> Result<()>) -> Result<()> {
-        if typ != PLAYER && typ != TOURNAMENT {
-            return Err(Error::corrupt(self.file.path(), 0, "name enumeration requires player or tournament type"));
+        if !matches!(typ, PLAYER | TOURNAMENT | SOURCE | TEAM | GAME_TAG) {
+            return Err(Error::corrupt(
+                self.file.path(),
+                0,
+                "name enumeration requires player, tournament, source, team or game tag type",
+            ));
         }
         let end = self.stored_count(typ).max(0);
         let mut scratch = vec![0; 256 * 1024];
@@ -212,12 +225,44 @@ impl Entities {
             let n = self.read_within(typ, id..end, &mut scratch, usize::MAX, &mut |raw| {
                 if let Some(raw) = raw {
                     let mut c = Cursor(raw, 0);
-                    if let Some((a, b)) = c.text().zip(c.text()) {
-                        if typ == PLAYER {
-                            visit(id, &a, &b)?;
-                        } else if c.i32().is_some() {
-                            visit(id, &b, &a)?;
+                    match typ {
+                        PLAYER => {
+                            if let Some((last, first)) = c.text().zip(c.text()) {
+                                visit(id, &last, &first)?;
+                            }
                         }
+                        TOURNAMENT => {
+                            if let Some((place, title)) = c.text().zip(c.text())
+                                && c.i32().is_some()
+                            {
+                                visit(id, &title, &place)?;
+                            }
+                        }
+                        SOURCE => {
+                            if let Some(title) = c.text() {
+                                visit(id, &title, "")?;
+                            }
+                        }
+                        TEAM => {
+                            if let Some(name) = c.text().filter(|s| !s.is_empty()) {
+                                visit(id, &name, "")?;
+                            }
+                        }
+                        GAME_TAG => {
+                            if let Some(count) = c.i32() {
+                                for _ in 0..count.max(0) {
+                                    if c.i32().is_none() {
+                                        break;
+                                    }
+                                    let Some(title) = c.text() else { break };
+                                    if !title.is_empty() {
+                                        visit(id, &title, "")?;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
                     }
                 }
                 id += 1;
@@ -273,12 +318,8 @@ impl Entities {
         };
         for i in 0..n as usize {
             let at = i * self.block_size;
-            let want = size.min(span.len().saturating_sub(at)).min(limit.saturating_add(4));
-            let record = (want >= 4)
-                .then(|| usize::try_from(le_i32(span, at)).ok().filter(|&len| len != 0 && len <= want - 4))
-                .flatten()
-                .map(|len| &span[at + 4..at + 4 + len]);
-            each(record)?;
+            let avail = size.min(span.len().saturating_sub(at));
+            each(payload_slice(&span[at..at + avail], limit))?;
         }
         Ok(n)
     }
@@ -332,40 +373,78 @@ impl Entities {
 
     /// Decodes the first non-empty title of game tag `id` within `limit` bytes.
     pub fn title_within(&self, id: i64, limit: usize) -> Result<Option<String>> {
-        let raw = match self.raw_cow_within(GAME_TAG, id, limit)? {
-            Some(r) => Some(r),
-            None => self.raw_cow_within(5, id, limit)?,
-        };
-        Ok(raw.and_then(|r| {
-            let mut c = Cursor(&r, 0);
-            let count = c.i32()?;
-            for _ in 0..count.max(0) {
-                let _language = c.i32()?;
-                let title = c.string()?;
-                if !title.is_empty() {
-                    return Some(title);
-                }
+        let Some(r) = self.raw_cow_within(GAME_TAG, id, limit)? else { return Ok(None) };
+        let mut c = Cursor(&r, 0);
+        let Some(count) = c.i32() else { return Ok(None) };
+        for _ in 0..count.max(0) {
+            if c.i32().is_none() {
+                break;
             }
-            None
-        }))
+            let Some(title) = c.string() else { break };
+            if !title.is_empty() {
+                return Ok(Some(title));
+            }
+        }
+        Ok(None)
     }
 
-    /// Decodes annotator or source entity `id`.
+    /// Decodes source title entity `id`.
     pub fn source(&self, id: i64) -> Result<Option<String>> {
         self.source_within(id, usize::MAX)
     }
 
-    /// Decodes annotator or source entity `id` within `limit` bytes.
-    pub fn source_within(&self, id: i64, limit: usize) -> Result<Option<String>> {
-        let raw = match self.raw_cow_within(ANNOTATOR_SOURCE, id, limit)? {
-            Some(r) => Some(r),
-            None => self.raw_cow_within(2, id, limit)?,
-        };
-        Ok(raw.and_then(|r| {
-            let mut c = Cursor(&r, 0);
-            c.string()
-        }))
+    /// Decodes source title entity `id`, borrowing valid UTF-8 from mapped data.
+    pub fn source_name(&self, id: i64) -> Result<Option<Cow<'_, str>>> {
+        self.single_string_borrowed(SOURCE, id, usize::MAX, true)
     }
+
+    /// Decodes source title entity `id` within `limit` bytes.
+    pub fn source_within(&self, id: i64, limit: usize) -> Result<Option<String>> {
+        Ok(self.single_string_borrowed(SOURCE, id, limit, true)?.map(Cow::into_owned))
+    }
+
+    /// Decodes team name entity `id`. Empty team names yield `None`.
+    pub fn team(&self, id: i64) -> Result<Option<String>> {
+        self.team_within(id, usize::MAX)
+    }
+
+    /// Decodes team name entity `id`, borrowing valid UTF-8 from mapped data.
+    /// Empty team names yield `None`.
+    pub fn team_name(&self, id: i64) -> Result<Option<Cow<'_, str>>> {
+        self.single_string_borrowed(TEAM, id, usize::MAX, false)
+    }
+
+    /// Decodes team name entity `id` within `limit` bytes. Empty team names yield `None`.
+    pub fn team_within(&self, id: i64, limit: usize) -> Result<Option<String>> {
+        Ok(self.single_string_borrowed(TEAM, id, limit, false)?.map(Cow::into_owned))
+    }
+
+    fn single_string_borrowed(
+        &self,
+        typ: usize,
+        id: i64,
+        limit: usize,
+        allow_empty: bool,
+    ) -> Result<Option<Cow<'_, str>>> {
+        Ok(match self.raw_cow_within(typ, id, limit)? {
+            Some(Cow::Borrowed(raw)) => Cursor(raw, 0).text().filter(|s| allow_empty || !s.is_empty()),
+            Some(Cow::Owned(raw)) => Cursor(&raw, 0).string().filter(|s| allow_empty || !s.is_empty()).map(Cow::Owned),
+            None => None,
+        })
+    }
+}
+
+fn payload_slice(block: &[u8], limit: usize) -> Option<&[u8]> {
+    let want = block.len().min(limit.saturating_add(4));
+    if want < 4 {
+        return None;
+    }
+    let n = usize::try_from(le_i32(block, 0)).ok().filter(|&n| n != 0 && n <= want - 4)?;
+    let payload = &block[4..4 + n];
+    if n == DEL_PAYLOAD_LEN && payload.starts_with(&DEL_MAGIC) {
+        return None;
+    }
+    Some(payload)
 }
 
 fn player_of(r: &[u8]) -> Option<Player> {
@@ -463,6 +542,112 @@ mod tests {
             assert!(matches!(mapped.player_name(0).unwrap().unwrap().0, Cow::Borrowed(_)));
             assert!(matches!(mapped.player_name(1).unwrap().unwrap().0, Cow::Owned(_)));
         }
+    }
+
+    #[test]
+    fn six_type_layout_teams_and_deleted_sentinels() {
+        // Real 6-type .2lid container layout:
+        // 0=PLAYER, 1=TOURNAMENT, 2=SOURCE, 3=RESERVED(0), 4=TEAM, 5=GAME_TAG
+        const SZ: usize = 64;
+        const BSIZE: usize = SZ * 5;
+        let header_size = 184usize;
+        let count = 3i64;
+        let mut bytes = vec![0u8; header_size + BSIZE * count as usize];
+        bytes[..4].copy_from_slice(&(header_size as i32).to_be_bytes());
+        bytes[4..8].copy_from_slice(&6i32.to_be_bytes());
+        for (i, &sz) in [SZ, SZ, SZ, 0, SZ, SZ].iter().enumerate() {
+            let at = 8 + 20 * i;
+            let c = if i == RESERVED { 0 } else { count };
+            let first_del = if i == TEAM { 1i64 } else { -1i64 };
+            bytes[at..at + 4].copy_from_slice(&(sz as i32).to_be_bytes());
+            bytes[at + 4..at + 12].copy_from_slice(&c.to_be_bytes());
+            bytes[at + 12..at + 20].copy_from_slice(&first_del.to_be_bytes());
+        }
+        let put = |buf: &mut [u8], typ: usize, id: usize, payload: &[u8]| {
+            let slot_off = match typ {
+                0 => 0,
+                1 => SZ,
+                2 => SZ * 2,
+                4 => SZ * 3,
+                5 => SZ * 4,
+                _ => unreachable!(),
+            };
+            let o = header_size + id * BSIZE + slot_off;
+            buf[o..o + 4].copy_from_slice(&(payload.len() as i32).to_le_bytes());
+            buf[o + 4..o + 4 + payload.len()].copy_from_slice(payload);
+        };
+        let mut del_payload = DEL_MAGIC.to_vec();
+        del_payload.extend_from_slice(&(-1i64).to_le_bytes());
+        assert_eq!(del_payload.len(), DEL_PAYLOAD_LEN);
+
+        // ID 0: live source vs live tag vs live team (proves SOURCE=2 and GAME_TAG=5 do not collide).
+        let mut src0 = encode_string("MegaSource");
+        src0.extend_from_slice(&encode_string("Publisher"));
+        src0.extend_from_slice(&[0u8; 12]);
+        put(&mut bytes, SOURCE, 0, &src0);
+
+        let mut team0 = encode_string("SC Bayern München");
+        team0.extend_from_slice(&0u16.to_le_bytes());
+        team0.extend_from_slice(&2025u16.to_le_bytes());
+        team0.push(53);
+        put(&mut bytes, TEAM, 0, &team0);
+
+        let mut tag0 = 1i32.to_le_bytes().to_vec();
+        tag0.extend_from_slice(&0i32.to_le_bytes());
+        tag0.extend_from_slice(&encode_string("King's Gambit Anthology"));
+        put(&mut bytes, GAME_TAG, 0, &tag0);
+
+        // ID 1: deleted sentinel across SOURCE, TEAM, GAME_TAG, PLAYER.
+        put(&mut bytes, PLAYER, 1, &del_payload);
+        put(&mut bytes, SOURCE, 1, &del_payload);
+        put(&mut bytes, TEAM, 1, &del_payload);
+        put(&mut bytes, GAME_TAG, 1, &del_payload);
+
+        // ID 2: live second team & blank team (empty string name).
+        let mut team2 = encode_string("מועדון ת״א");
+        team2.extend_from_slice(&[0u8; 5]);
+        put(&mut bytes, TEAM, 2, &team2);
+
+        let mut p0 = encode_string("Kahn");
+        p0.extend_from_slice(&encode_string("Victor"));
+        put(&mut bytes, PLAYER, 0, &p0);
+
+        let temp = cbvault_fixtures::TempDb::create("native_six_type_teams_and_deleted");
+        let path = temp.write(".2lid", &bytes);
+        let mapped = Entities::open(&path).unwrap();
+        let unmapped = Entities::new(DbFile::open_unmapped(path).unwrap()).unwrap();
+        for e in [&mapped, &unmapped] {
+            assert_eq!(e.counts(), [3, 3, 3, 3]);
+            assert_eq!(e.team_count(), 3);
+            assert_eq!(e.source(0).unwrap().as_deref(), Some("MegaSource"));
+            assert_eq!(e.title(0).unwrap().as_deref(), Some("King's Gambit Anthology"));
+            assert_eq!(e.team(0).unwrap().as_deref(), Some("SC Bayern München"));
+            assert_eq!(e.team_name(2).unwrap().as_deref(), Some("מועדון ת״א"));
+
+            // Deleted sentinels return None across raw, typed decode, and visit_names.
+            for typ in [PLAYER, SOURCE, TEAM, GAME_TAG] {
+                assert_eq!(e.raw(typ, 1).unwrap(), None);
+                assert_eq!(e.raw_within(typ, 1, 20).unwrap(), None);
+            }
+            assert_eq!(e.player_name(1).unwrap(), None);
+            assert_eq!(e.source_name(1).unwrap(), None);
+            assert_eq!(e.team_name(1).unwrap(), None);
+            assert_eq!(e.title(1).unwrap(), None);
+
+            let mut teams = Vec::new();
+            e.visit_names(TEAM, |id, name, extra| {
+                assert!(extra.is_empty());
+                teams.push((id, name.to_owned()));
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(teams, vec![(0, "SC Bayern München".into()), (2, "מועדון ת״א".into())]);
+        }
+        if mapped.file.as_slice().is_some() {
+            assert!(matches!(mapped.team_name(0).unwrap().unwrap(), Cow::Borrowed(_)));
+            assert!(matches!(mapped.source_name(0).unwrap().unwrap(), Cow::Borrowed(_)));
+        }
+        assert!(matches!(unmapped.team_name(0).unwrap().unwrap(), Cow::Owned(_)));
     }
 
     #[test]

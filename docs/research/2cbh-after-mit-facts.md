@@ -66,17 +66,21 @@ $$\text{packed} = (\text{year} \ll 9) \mid (\text{month} \ll 5) \mid \text{day}$
 The `.2lid` file is the global name and entity repository for a 2CBH database.
 
 ### 2.1 Variable-Length Header
-The header size is indicated dynamically by the 32-bit unsigned little-endian integer at offset `0x00`:
-- Standard observed sizes: 184 bytes (`0xb8`), 216 bytes (`0xd8`), 228 bytes (`0xe4`), 236 bytes (`0xec`).
-- Offset `0x80` begins an array of entity block pointers formatted as `(i32, i32)` index-size pairs.
-- Entity data payload begins strictly at offset $\text{header\_size}$.
+The `.2lid` header uses big-endian header scalars while individual record payloads use little-endian lengths and integers:
+- `0x00..0x04`: `i32 BE` `header_size` (for example `184` bytes / `0xb8`).
+- `0x04..0x08`: `i32 BE` `ntypes` (`6` in observed real databases).
+- `0x08..`: `ntypes` 20-byte big-endian descriptors: `(i32 BE container_size, i64 BE count, i64 BE first_deleted_id)`.
+- Entity data blocks begin strictly at offset `header_size`, with stride `sum(container_size)`.
+- Deleted slots store payload length `16` with an 8-byte magic prefix `22 33 44 55 66 77 88 99` followed by `i64 LE next_deleted_id`.
 
 ### 2.2 Entity Kinds
-The standard entity types mapped at index offsets:
-- `0`: **Player** (contains `last_name`, `first_name` strings).
-- `1`: **Tournament** (contains `title`, `place` strings, `u32 LE` date, and 1 byte `event_type`).
-- `2`: **Game Tag** (contains tag / title string).
-- `3`: **Annotator / Source** (contains text label string).
+Observed real 6-type `.2lid` databases use the following container layout (superseding the earlier 4-type hypothesis in pre-validation fixtures):
+- `0`: **Player / Annotator / Author** (typically 1,024-byte container): `[str last][str first]` (UTF-8). Referenced by game `white` (`0x18`), `black` (`0x20`), `annotator` (`0x30`), analysis `author` (`0x28`), and guiding-text `author` (`0x20`).
+- `1`: **Tournament** (typically 1,120-byte container): `[str place][str title][i32 LE packed_date][u8 event_type]`.
+- `2`: **Source** (typically 220-byte container): `[str title][str publisher][12-byte tail]`. Referenced by game `source` (`0x38`).
+- `3`: Reserved (`count = 0` in all 15 observed real databases).
+- `4`: **Team** (typically 314-byte container): `[str name][2-byte field][u16 LE year][u8 nation_code]` (exact 5-byte tail observed across 71,121 real team records; `white_team` at `0x40`, `black_team` at `0x48`).
+- `5`: **Game Tag / Title** (typically 532-byte container): `[i32 LE count][count * (4-byte language, str title)]`. Referenced by game `game_tag` (`0x50`) and analysis/text titles (`0x18`).
 
 ### 2.3 Tournament Event Type Byte
 Following the tournament start date at the end of the tournament record sits a 1-byte field encoding time control and tournament style:

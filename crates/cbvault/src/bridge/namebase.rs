@@ -19,7 +19,7 @@ use cbvault_format::error::{Error, Result};
 
 /// Compact sorted UTF-8 index shared by classic and native entity readers.
 #[derive(Clone, Copy, Debug)]
-struct KeyEntry<I> {
+pub(super) struct KeyEntry<I> {
     offset: u32,
     id: I,
 }
@@ -33,25 +33,53 @@ pub(super) struct KeyTable<I> {
 #[inline]
 fn get_key(keys: &[u8], offset: u32) -> &[u8] {
     let o = offset as usize;
-    let len = u32::from_le_bytes(keys[o..o + 4].try_into().unwrap()) as usize;
-    &keys[o + 4..o + 4 + len]
+    let first = keys[o];
+    if first < 255 {
+        &keys[o + 1..o + 1 + first as usize]
+    } else {
+        let len = u32::from_le_bytes(keys[o + 1..o + 5].try_into().unwrap()) as usize;
+        &keys[o + 5..o + 5 + len]
+    }
 }
 
-impl<I: Copy + Ord + Send + Sync> KeyTable<I> {
-    pub(super) fn new() -> Self {
-        Self { keys: Vec::new(), index: Vec::new() }
+impl<I: Copy + Ord + Send + Sync + Into<i64>> KeyTable<I> {
+    pub(super) fn with_capacity(count: usize, path: &Path) -> Result<Self> {
+        let mut keys = Vec::new();
+        let mut index = Vec::new();
+        // Bound speculative preallocation cleanly for malformed headers while
+        // avoiding repeated doublings on real databases.
+        let capped = count.min(4_000_000);
+        keys.try_reserve(capped.saturating_mul(12))
+            .map_err(|_| Error::corrupt(path, 0, "entity key allocation failed"))?;
+        index.try_reserve(capped).map_err(|_| Error::corrupt(path, 0, "entity index allocation failed"))?;
+        Ok(Self { keys, index })
     }
 
+    #[inline]
     pub(super) fn add(&mut self, id: I, key: &str, path: &Path) -> Result<()> {
         if key.is_empty() {
             return Ok(());
         }
-        let offset = u32::try_from(self.keys.len())
-            .map_err(|_| Error::corrupt(path, 0, "entity key arena exceeds u32 offsets"))?;
-        let len = u32::try_from(key.len()).map_err(|_| Error::corrupt(path, 0, "entity key exceeds u32 length"))?;
-        self.keys.try_reserve(4 + key.len()).map_err(|_| Error::corrupt(path, 0, "entity key allocation failed"))?;
-        self.index.try_reserve(1).map_err(|_| Error::corrupt(path, 0, "entity index allocation failed"))?;
-        self.keys.extend_from_slice(&len.to_le_bytes());
+        let Ok(offset) = u32::try_from(self.keys.len()) else {
+            return Err(Error::corrupt(path, 0, "entity key arena exceeds u32 offsets"));
+        };
+        let hdr = if key.len() < 255 { 1 } else { 5 };
+        let need = hdr + key.len();
+        if self.keys.capacity() - self.keys.len() < need {
+            self.keys.try_reserve(need).map_err(|_| Error::corrupt(path, 0, "entity key allocation failed"))?;
+        }
+        if self.index.len() == self.index.capacity() {
+            self.index.try_reserve(1).map_err(|_| Error::corrupt(path, 0, "entity index allocation failed"))?;
+        }
+        if key.len() < 255 {
+            self.keys.push(key.len() as u8);
+        } else {
+            let Ok(len) = u32::try_from(key.len()) else {
+                return Err(Error::corrupt(path, 0, "entity key exceeds u32 length"));
+            };
+            self.keys.push(255);
+            self.keys.extend_from_slice(&len.to_le_bytes());
+        }
         self.keys.extend_from_slice(key.as_bytes());
         self.index.push(KeyEntry { offset, id });
         Ok(())
@@ -64,22 +92,59 @@ impl<I: Copy + Ord + Send + Sync> KeyTable<I> {
         });
     }
 
-    pub(super) fn find_all(&self, want: &[u8]) -> Vec<I> {
-        if want.is_empty() {
-            return Vec::new();
+    fn find_range(&self, query: &[u8], prefix: bool) -> &[KeyEntry<I>] {
+        if query.is_empty() {
+            return &[];
         }
-        let start = self.index.partition_point(|e| get_key(&self.keys, e.offset) < want);
-        let end = self.index[start..].partition_point(|e| get_key(&self.keys, e.offset) == want) + start;
-        self.index[start..end].iter().map(|e| e.id).collect()
+        let start = self.index.partition_point(|e| get_key(&self.keys, e.offset) < query);
+        let Some(first) = self.index.get(start) else { return &[] };
+        let first_key = get_key(&self.keys, first.offset);
+        if !prefix {
+            if first_key != query {
+                return &[];
+            }
+            if self.index.get(start + 1).is_none_or(|e| get_key(&self.keys, e.offset) != query) {
+                return &self.index[start..start + 1];
+            }
+            let end = self.index[start + 1..].partition_point(|e| get_key(&self.keys, e.offset) == query) + start + 1;
+            &self.index[start..end]
+        } else {
+            if !first_key.starts_with(query) {
+                return &[];
+            }
+            if self.index.get(start + 1).is_none_or(|e| !get_key(&self.keys, e.offset).starts_with(query)) {
+                return &self.index[start..start + 1];
+            }
+            let end = self.index[start + 1..].partition_point(|e| get_key(&self.keys, e.offset).starts_with(query))
+                + start
+                + 1;
+            &self.index[start..end]
+        }
     }
 
-    pub(super) fn find_prefix(&self, prefix: &[u8]) -> Vec<I> {
-        if prefix.is_empty() {
-            return Vec::new();
+    pub(super) fn find_id_set(&self, query: &[u8], prefix: bool) -> super::EntityIdSet {
+        let slice = self.find_range(query, prefix);
+        if slice.is_empty() {
+            return super::EntityIdSet::default();
         }
-        let start = self.index.partition_point(|e| get_key(&self.keys, e.offset) < prefix);
-        let end = self.index[start..].partition_point(|e| get_key(&self.keys, e.offset).starts_with(prefix)) + start;
-        self.index[start..end].iter().map(|e| e.id).collect()
+        let mut ids = Vec::with_capacity(slice.len());
+        for e in slice {
+            ids.push(e.id.into());
+        }
+        if prefix {
+            ids.sort_unstable();
+        }
+        super::EntityIdSet::from_sorted_unique(ids)
+    }
+
+    #[cfg(test)]
+    pub(super) fn find_all(&self, want: &[u8]) -> Vec<I> {
+        self.find_range(want, false).iter().map(|e| e.id).collect()
+    }
+
+    #[cfg(test)]
+    pub(super) fn find_prefix(&self, prefix: &[u8]) -> Vec<I> {
+        self.find_range(prefix, true).iter().map(|e| e.id).collect()
     }
 }
 
@@ -245,23 +310,20 @@ impl Entities {
         })
     }
 
-    pub(super) fn lookup(&self, entity: Entity, query: &str, prefix: bool) -> Result<Vec<u32>> {
-        if query.is_empty() {
-            return Ok(Vec::new());
-        }
-        let Some(path) = self.wire.path(entity) else { return Ok(Vec::new()) };
-        let slot = match entity {
-            Entity::Player => 0,
-            Entity::Tournament => 1,
-            Entity::Annotator => 2,
-            Entity::Source => 3,
-            Entity::Team => 4,
+    fn table(&self, entity: Entity) -> Result<Option<&KeyTable<u32>>> {
+        let Some(path) = self.wire.path(entity) else { return Ok(None) };
+        let (slot, cap) = match entity {
+            Entity::Player => (0, self.wire.counts()[0] as usize),
+            Entity::Tournament => (1, self.wire.counts()[1] as usize),
+            Entity::Annotator => (2, self.wire.counts()[2] as usize),
+            Entity::Source => (3, self.wire.counts()[3] as usize),
+            Entity::Team => (4, self.wire.team_count() as usize),
         };
         let cache = &self.indices[slot];
         if cache.table.get().is_none() {
             let _guard = cache.build.lock().unwrap_or_else(|e| e.into_inner());
             if cache.table.get().is_none() {
-                let mut table = KeyTable::new();
+                let mut table = KeyTable::with_capacity(cap, path)?;
                 let mut decoded = NameBuf::new();
                 self.wire.visit_names(entity, |id, raw, _| {
                     if let Ok(key) = std::str::from_utf8(raw) {
@@ -275,8 +337,24 @@ impl Entities {
                 let _ = cache.table.set(table);
             }
         }
-        let table = cache.table.get().expect("initialized");
+        Ok(Some(cache.table.get().expect("initialized")))
+    }
+
+    #[cfg(test)]
+    pub(super) fn lookup(&self, entity: Entity, query: &str, prefix: bool) -> Result<Vec<u32>> {
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
+        let Some(table) = self.table(entity)? else { return Ok(Vec::new()) };
         Ok(if prefix { table.find_prefix(query.as_bytes()) } else { table.find_all(query.as_bytes()) })
+    }
+
+    pub(super) fn lookup_id_set(&self, entity: Entity, query: &str, prefix: bool) -> Result<super::EntityIdSet> {
+        if query.is_empty() {
+            return Ok(super::EntityIdSet::default());
+        }
+        let Some(table) = self.table(entity)? else { return Ok(super::EntityIdSet::default()) };
+        Ok(table.find_id_set(query.as_bytes(), prefix))
     }
 
     #[cfg(test)]

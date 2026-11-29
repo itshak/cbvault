@@ -663,23 +663,31 @@ pub fn resolve_names_v2(
                 }
             }
         }
-    } else if header.tournament() >= 0
-        && let Some((title, place)) = entities.tournament_name(header.tournament())?
-    {
-        buf.event.push_str(&title);
-        buf.site.push_str(&place);
-    }
+    } else {
+        if header.tournament() >= 0
+            && let Some((title, place)) = entities.tournament_name(header.tournament())?
+        {
+            buf.event.push_str(&title);
+            buf.site.push_str(&place);
+        }
 
-    if header.annotator() >= 0
-        && let Some(title) = entities.title(header.annotator())?
-    {
-        buf.annotator.push_str(&title);
-    }
+        if header.annotator() >= 0
+            && let Some((last, first)) = entities.player_name(header.annotator())?
+        {
+            buf.annotator.push_str(&last);
+            if !first.is_empty() {
+                if !buf.annotator.is_empty() {
+                    buf.annotator.push_str(", ");
+                }
+                buf.annotator.push_str(&first);
+            }
+        }
 
-    if header.source() >= 0
-        && let Some(source) = entities.source(header.source())?
-    {
-        buf.source.push_str(&source);
+        if header.source() >= 0
+            && let Some(source) = entities.source(header.source())?
+        {
+            buf.source.push_str(&source);
+        }
     }
 
     Ok(())

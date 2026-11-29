@@ -74,9 +74,8 @@ The library SHALL lazily build a sorted decoded Unicode key index in either
 mapped or positioned mode. The unified EntitySource::find API SHALL return
 every matching ID in ascending order, with case-sensitive exact and prefix
 matching, for classic players, tournaments, annotators, sources and teams,
-and supported 2CBH player, tournament, annotator and source entities.
-Native team decoding remains unsupported. Concurrent first lookups SHALL
-coalesce index construction.
+and supported 2CBH player, tournament, annotator, source and team entities.
+Concurrent first lookups SHALL coalesce index construction.
 
 #### Scenario: Damaged namebase tree
 

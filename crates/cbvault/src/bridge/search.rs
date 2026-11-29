@@ -150,9 +150,20 @@ pub struct EntityIdSet {
 impl EntityIdSet {
     /// Construct a set from nonnegative entity IDs.
     pub fn from_ids(ids: impl IntoIterator<Item = i64>) -> Self {
-        let mut ids: Vec<_> = ids.into_iter().filter(|id| *id >= 0).collect();
-        ids.sort_unstable();
-        ids.dedup();
+        let iter = ids.into_iter();
+        let (lo, hi) = iter.size_hint();
+        let mut out = Vec::with_capacity(hi.unwrap_or(lo));
+        for id in iter {
+            if id >= 0 {
+                out.push(id);
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        Self { ids: out }
+    }
+
+    pub(super) fn from_sorted_unique(ids: Vec<i64>) -> Self {
         Self { ids }
     }
 

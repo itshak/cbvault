@@ -305,8 +305,9 @@ pub struct Builder {
     lid: Option<Vec<u8>>,
     players: Vec<(String, String)>,
     tournaments: Vec<(String, String, i32, u8)>,
-    tags: Vec<String>,
     sources: Vec<String>,
+    teams: Vec<(String, u16, u8)>,
+    tags: Vec<String>,
 }
 
 /// Sets the entity IDs on a 192-byte 2CBH header record.
@@ -314,6 +315,22 @@ pub fn set_entities(rec: &mut [u8; 192], white: i64, black: i64, tournament: i64
     rec[0x18..0x20].copy_from_slice(&white.to_le_bytes());
     rec[0x20..0x28].copy_from_slice(&black.to_le_bytes());
     rec[0x28..0x30].copy_from_slice(&tournament.to_le_bytes());
+}
+
+/// Sets the annotator entity ID (`PLAYER` container 0) on a 192-byte 2CBH game record.
+pub fn set_annotator(rec: &mut [u8; 192], annotator: i64) {
+    rec[0x30..0x38].copy_from_slice(&annotator.to_le_bytes());
+}
+
+/// Sets the source entity ID (`SOURCE` container 2) on a 192-byte 2CBH game record.
+pub fn set_source(rec: &mut [u8; 192], source: i64) {
+    rec[0x38..0x40].copy_from_slice(&source.to_le_bytes());
+}
+
+/// Sets the white and black team entity IDs (`TEAM` container 4) on a 192-byte 2CBH game record.
+pub fn set_teams(rec: &mut [u8; 192], white_team: i64, black_team: i64) {
+    rec[0x40..0x48].copy_from_slice(&white_team.to_le_bytes());
+    rec[0x48..0x50].copy_from_slice(&black_team.to_le_bytes());
 }
 
 /// Sets the Elo ratings on a 192-byte 2CBH header record.
@@ -331,8 +348,9 @@ impl Default for Builder {
             lid: None,
             players: Vec::new(),
             tournaments: Vec::new(),
-            tags: Vec::new(),
             sources: Vec::new(),
+            teams: Vec::new(),
+            tags: Vec::new(),
         }
     }
 }
@@ -369,10 +387,17 @@ impl Builder {
         id
     }
 
-    /// Adds an annotator or source entity and returns its 0-based id.
+    /// Adds a source entity and returns its 0-based id.
     pub fn source(&mut self, name: &str) -> i64 {
         let id = self.sources.len() as i64;
         self.sources.push(name.to_string());
+        id
+    }
+
+    /// Adds a team entity and returns its 0-based id.
+    pub fn team(&mut self, name: &str, year: u16, nation: u8) -> i64 {
+        let id = self.teams.len() as i64;
+        self.teams.push((name.to_string(), year, nation));
         id
     }
 
@@ -525,14 +550,16 @@ impl Builder {
         let lid_data = if let Some(ref lid) = self.lid {
             lid.clone()
         } else {
-            let ntypes = if self.tags.is_empty() && self.sources.is_empty() { 2usize } else { 4usize };
+            let has_extra = !self.tags.is_empty() || !self.sources.is_empty() || !self.teams.is_empty();
+            let ntypes = if has_extra { 6usize } else { 2usize };
             let header_size = 184usize;
             let container_size = 256usize;
             let n_players = self.players.len();
             let n_tournaments = self.tournaments.len();
-            let n_tags = self.tags.len();
             let n_sources = self.sources.len();
-            let n_blocks = n_players.max(n_tournaments).max(n_tags).max(n_sources);
+            let n_teams = self.teams.len();
+            let n_tags = self.tags.len();
+            let n_blocks = n_players.max(n_tournaments).max(n_sources).max(n_teams).max(n_tags);
 
             let mut d = Vec::new();
             d.extend((header_size as i32).to_be_bytes());
@@ -545,14 +572,22 @@ impl Builder {
             d.extend((container_size as i32).to_be_bytes());
             d.extend((n_tournaments as i64).to_be_bytes());
             d.extend((-1i64).to_be_bytes());
-            if ntypes >= 4 {
-                // Type 2: Game Tag
-                d.extend((container_size as i32).to_be_bytes());
-                d.extend((n_tags as i64).to_be_bytes());
-                d.extend((-1i64).to_be_bytes());
-                // Type 3: Annotator / Source
+            if ntypes >= 6 {
+                // Type 2: Source
                 d.extend((container_size as i32).to_be_bytes());
                 d.extend((n_sources as i64).to_be_bytes());
+                d.extend((-1i64).to_be_bytes());
+                // Type 3: Reserved
+                d.extend(0i32.to_be_bytes());
+                d.extend(0i64.to_be_bytes());
+                d.extend((-1i64).to_be_bytes());
+                // Type 4: Team
+                d.extend((container_size as i32).to_be_bytes());
+                d.extend((n_teams as i64).to_be_bytes());
+                d.extend((-1i64).to_be_bytes());
+                // Type 5: Game Tag
+                d.extend((container_size as i32).to_be_bytes());
+                d.extend((n_tags as i64).to_be_bytes());
                 d.extend((-1i64).to_be_bytes());
             }
             d.resize(header_size, 0);
@@ -564,7 +599,7 @@ impl Builder {
             };
 
             for i in 0..n_blocks {
-                // Type 0 container
+                // Type 0 container: Player / Annotator
                 let mut p_block = vec![0u8; container_size];
                 if i < n_players {
                     let (ref last, ref first) = self.players[i];
@@ -575,7 +610,7 @@ impl Builder {
                 }
                 d.extend(p_block);
 
-                // Type 1 container
+                // Type 1 container: Tournament
                 let mut t_block = vec![0u8; container_size];
                 if i < n_tournaments {
                     let (ref title, ref place, date, event_type) = self.tournaments[i];
@@ -588,8 +623,33 @@ impl Builder {
                 }
                 d.extend(t_block);
 
-                if ntypes >= 4 {
-                    // Type 2 container: Game Tag
+                if ntypes >= 6 {
+                    // Type 2 container: Source
+                    let mut src_block = vec![0u8; container_size];
+                    if i < n_sources {
+                        let name = &self.sources[i];
+                        let mut payload = encode_str(name);
+                        payload.extend(encode_str(""));
+                        payload.extend([0u8; 12]);
+                        src_block[..4].copy_from_slice(&(payload.len() as i32).to_le_bytes());
+                        src_block[4..4 + payload.len()].copy_from_slice(&payload);
+                    }
+                    d.extend(src_block);
+
+                    // Type 4 container: Team
+                    let mut team_block = vec![0u8; container_size];
+                    if i < n_teams {
+                        let (ref name, year, nation) = self.teams[i];
+                        let mut payload = encode_str(name);
+                        payload.extend(0u16.to_le_bytes());
+                        payload.extend(year.to_le_bytes());
+                        payload.push(nation);
+                        team_block[..4].copy_from_slice(&(payload.len() as i32).to_le_bytes());
+                        team_block[4..4 + payload.len()].copy_from_slice(&payload);
+                    }
+                    d.extend(team_block);
+
+                    // Type 5 container: Game Tag
                     let mut tag_block = vec![0u8; container_size];
                     if i < n_tags {
                         let title = &self.tags[i];
@@ -600,16 +660,6 @@ impl Builder {
                         tag_block[4..4 + payload.len()].copy_from_slice(&payload);
                     }
                     d.extend(tag_block);
-
-                    // Type 3 container: Annotator / Source
-                    let mut src_block = vec![0u8; container_size];
-                    if i < n_sources {
-                        let name = &self.sources[i];
-                        let payload = encode_str(name);
-                        src_block[..4].copy_from_slice(&(payload.len() as i32).to_le_bytes());
-                        src_block[4..4 + payload.len()].copy_from_slice(&payload);
-                    }
-                    d.extend(src_block);
                 }
             }
             d
