@@ -244,9 +244,9 @@ impl<'db> QueryPlan<'db> {
                 let mut cache = StartCache::new();
                 visit_matching_ids(self.db, first, last, &self.compiled, |id| {
                     out.replayed += 1;
-                    match ending::ending(self.db, id, &mut scratch, &mut cache, None) {
-                        Ok(Some(end)) if endings.accepts(end) => visit(id),
-                        Ok(Some(_)) => {}
+                    match ending::matches_ending(self.db, id, &mut scratch, &mut cache, None, endings) {
+                        Ok(Some(true)) => visit(id),
+                        Ok(Some(false)) => {}
                         Ok(None) => out.failed += 1,
                         Err(_) => unreachable!("uncancellable replay"),
                     }
@@ -280,9 +280,9 @@ impl<'db> QueryPlan<'db> {
                     return false;
                 }
                 out.replayed += 1;
-                match ending::ending(self.db, id, &mut scratch, &mut cache, cancel) {
-                    Ok(Some(end)) if endings.accepts(end) => visit(id),
-                    Ok(Some(_)) => {}
+                match ending::matches_ending(self.db, id, &mut scratch, &mut cache, cancel, endings) {
+                    Ok(Some(true)) => visit(id),
+                    Ok(Some(false)) => {}
                     Ok(None) => out.failed += 1,
                     Err(_) => return false,
                 }

@@ -1,5 +1,6 @@
 //! The final position of a game: mate, stalemate, check, or none of them.
 
+use super::Endings;
 use crate::bridge::{Database, search::walk_selected};
 use cbvault_chess::decode::MoveSink;
 use cbvault_chess::start::StartCache;
@@ -49,13 +50,14 @@ impl MoveSink for FinalBoard<'_> {
 }
 
 /// Classify the actual native start or final mainline board once.
-pub(crate) fn ending(
+pub(crate) fn matches_ending(
     db: &Database,
     id: u32,
     scratch: &mut Vec<u8>,
     cache: &mut StartCache,
     cancelled: Option<&(dyn Fn() -> bool + Sync)>,
-) -> Result<Option<Ending>, super::QueryError> {
+    wanted: Endings,
+) -> Result<Option<bool>, super::QueryError> {
     let mut sink = FinalBoard { cancelled, stopped: std::cell::Cell::new(false), main: false, last: None };
     if sink.stopped() {
         return Err(super::QueryError::Cancelled);
@@ -69,11 +71,12 @@ pub(crate) fn ending(
     };
     let board = sink.last.unwrap_or(initial);
     let check = board.in_check();
-    let stuck = board.legal_moves().is_empty();
-    Ok(Some(match (check, stuck) {
-        (true, true) => Ending::Mate,
-        (false, true) => Ending::Stalemate,
-        (true, false) => Ending::Check,
-        (false, false) => Ending::Other,
-    }))
+    if !check && !wanted.stalemate || check && !wanted.mate && !wanted.check {
+        return Ok(Some(false));
+    }
+    if check && wanted.mate && wanted.check {
+        return Ok(Some(true));
+    }
+    let stuck = board.count_legal_moves() == 0;
+    Ok(Some(if check { if stuck { wanted.mate } else { wanted.check } } else { stuck && wanted.stalemate }))
 }
