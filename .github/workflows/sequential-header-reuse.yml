@@ -1,7 +1,7 @@
 name: Sequential conversion header reuse
 on:
   push:
-    branches: [experiment/sequential-header-reuse]
+    branches: [experiment/sequential-header-reuse, integration/api-v03-performance-candidate]
   workflow_dispatch:
 permissions:
   contents: read

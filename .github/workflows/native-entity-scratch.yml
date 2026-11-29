@@ -1,7 +1,7 @@
 name: Native reusable entity decoding buffers
 on:
   push:
-    branches: [experiment/native-entity-scratch]
+    branches: [experiment/native-entity-scratch, integration/api-v03-performance-candidate]
   workflow_dispatch:
 permissions:
   contents: read

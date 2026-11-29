@@ -1,7 +1,7 @@
 name: Warmed random retrieval benchmark
 on:
   push:
-    branches: [experiment/random-game-warmed]
+    branches: [experiment/random-game-warmed, integration/api-v03-performance-candidate]
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,7 +27,7 @@ jobs:
           import json, os, shutil
           m = json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-              print("baseline=f7f7667adfa8add8c6fc55be0bf9329e90c6d58d", file=f)
+              print("baseline=c69c55c794c071253508938c6041ccdd33adb736", file=f)
           # Extracted DB, archive, export scratch, and two release builds.
           needed = sum(x["bytes"] for x in m["members"].values()) + (3 * 1024**3)
           if os.environ["TIER"] == "scale":

@@ -1,7 +1,7 @@
 name: Classic packed pawn slot lookup
 on:
   push:
-    branches: [experiment/packed-pawn-slots]
+    branches: [experiment/packed-pawn-slots, integration/api-v03-performance-candidate]
   workflow_dispatch:
 permissions:
   contents: read

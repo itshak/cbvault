@@ -1,7 +1,7 @@
 name: Mainline-only variation cache policy
 on:
   push:
-    branches: [experiment/mainline-cache-policy]
+    branches: [experiment/mainline-cache-policy, integration/api-v03-performance-candidate]
   workflow_dispatch:
 permissions:
   contents: read
