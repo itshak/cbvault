@@ -486,3 +486,43 @@ fn concurrent_cancellation_does_not_cancel_another_query() {
         assert_eq!(normal.join().unwrap().ids, [4]);
     });
 }
+
+#[test]
+fn specialized_tournament_and_combined_match_general_path() {
+    use cbvault::bridge::{Filter, ReadMode};
+    let classic = classic_db("query-tourn-spec-cbh");
+    let native = twocbh_db("query-tourn-spec-2cbh");
+    let queries = [
+        GameDataQuery { tournament: Some("Wijk".into()), ..Default::default() },
+        GameDataQuery {
+            tournament: Some("a".into()),
+            texts_match: cbvault::query::TextsMatch(TextMatch::Contains),
+            ..Default::default()
+        },
+        GameDataQuery {
+            tournament: Some("Wijk".into()),
+            elo: Some(EloQuery { range: Range::at_least(2700), mode: EloMode::One }),
+            ..Default::default()
+        },
+        GameDataQuery {
+            tournament: Some("a".into()),
+            texts_match: cbvault::query::TextsMatch(TextMatch::Contains),
+            elo: Some(EloQuery { range: Range::at_least(0), mode: EloMode::One }),
+            ..Default::default()
+        },
+    ];
+    for path in [classic.base(), native.base().with_extension("2cbh")] {
+        for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+            let db = Database::open_with_mode(&path, mode).unwrap();
+            for q in &queries {
+                let mut general = q.clone();
+                general.extra = Some(Filter::All);
+                let expected = search(&db, &general, 1).unwrap().ids;
+                for threads in [1, 4] {
+                    let actual = search(&db, q, threads).unwrap().ids;
+                    assert_eq!(actual, expected, "{path:?} {mode:?} threads={threads} {q:?}");
+                }
+            }
+        }
+    }
+}

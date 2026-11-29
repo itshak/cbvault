@@ -4,11 +4,52 @@
 use super::header::Compiled;
 use super::{GameDataQuery, QueryError, QueryResult, ending};
 use crate::bridge::{
-    Database, SearchContext,
-    search::{ranges_of, ranges_sized, visit_filter_ids, visit_matching_ids, visit_query_ids},
+    Database, EntityIdSet, SearchContext,
+    search::{HeaderPredicate, ranges_of, ranges_sized, visit_filter_ids, visit_matching_ids, visit_query_ids},
 };
 use cbvault_chess::start::StartCache;
 use cbvault_format::error::Error;
+use cbvault_format::game::{Head, RecordKind};
+
+struct LiveTournamentOne(i64);
+impl HeaderPredicate for LiveTournamentOne {
+    #[inline(always)]
+    fn accepts<H: Head>(&self, _: u32, h: &H) -> bool {
+        h.kind() == RecordKind::Game && !h.is_deleted() && h.tournament() == self.0
+    }
+}
+
+struct LiveTournamentSet<'a>(&'a EntityIdSet);
+impl HeaderPredicate for LiveTournamentSet<'_> {
+    #[inline(always)]
+    fn accepts<H: Head>(&self, _: u32, h: &H) -> bool {
+        h.kind() == RecordKind::Game && !h.is_deleted() && self.0.contains(h.tournament())
+    }
+}
+
+struct LiveTournamentOneAndElo(i64, i32);
+impl HeaderPredicate for LiveTournamentOneAndElo {
+    #[inline(always)]
+    fn accepts<H: Head>(&self, _: u32, h: &H) -> bool {
+        if h.kind() != RecordKind::Game || h.is_deleted() || h.tournament() != self.0 {
+            return false;
+        }
+        let (w, b) = h.elo();
+        w >= self.1 || b >= self.1
+    }
+}
+
+struct LiveTournamentSetAndElo<'a>(&'a EntityIdSet, i32);
+impl HeaderPredicate for LiveTournamentSetAndElo<'_> {
+    #[inline(always)]
+    fn accepts<H: Head>(&self, _: u32, h: &H) -> bool {
+        if h.kind() != RecordKind::Game || h.is_deleted() || !self.0.contains(h.tournament()) {
+            return false;
+        }
+        let (w, b) = h.elo();
+        w >= self.1 || b >= self.1
+    }
+}
 
 /// How to run a search.
 #[derive(Clone, Copy, Default)]
@@ -212,6 +253,17 @@ impl<'db> QueryPlan<'db> {
                 })?;
             } else if let Some(filter) = self.compiled.simple_filter() {
                 visit_filter_ids(self.db, first, last, &filter, visit)?;
+            } else if let Some((ids, min_elo)) = self.compiled.simple_tournament() {
+                match (ids.ids(), min_elo) {
+                    (&[one], None) => visit_matching_ids(self.db, first, last, &LiveTournamentOne(one), visit)?,
+                    (_, None) => visit_matching_ids(self.db, first, last, &LiveTournamentSet(ids), visit)?,
+                    (&[one], Some(min)) => {
+                        visit_matching_ids(self.db, first, last, &LiveTournamentOneAndElo(one, min), visit)?
+                    }
+                    (_, Some(min)) => {
+                        visit_matching_ids(self.db, first, last, &LiveTournamentSetAndElo(ids, min), visit)?
+                    }
+                }
             } else {
                 visit_matching_ids(self.db, first, last, &self.compiled, visit)?;
             }
