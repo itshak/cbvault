@@ -24,3 +24,5 @@
 - [x] Establish real native entity layouts and deleted-slot handling; integrate local research.
 - [x] Validate reusable native frame buffers and verifier header batches on public rich, standard and scale corpora.
 - [ ] Complete combined validation after merging native metadata corrections and I/O optimization.
+
+- [x] Benchmark native sequential read-ahead and Unicode index prefix sorting; retain validated configurations.

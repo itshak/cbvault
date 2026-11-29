@@ -142,3 +142,22 @@ verification improved 2.4–3.4%; PGN throughput was essentially unchanged.
 The variation-stack experiment is not retained because throughput gains
 were negligible. Single-pass pagination refinement remains separate
 because mapped pages regressed in some workloads.
+
+
+### Sequential read-ahead and entity sorting
+
+Paired CI runs 46208804626 and 46208951471 against 5780265 confirmed
+64 KiB per-chunk read-ahead was the fastest tested positioned verifier
+configuration on rich, standard and scale corpora. Scale four-worker
+verification 4.858 -> 4.089 s, RSS 10,664 -> 11,004 KiB, with exact
+counters. The mapped path remains borrowed and does not allocate a
+read-ahead window. The production verifier uses a fixed 64 KiB budget;
+the environment-controlled sweep is retained in its experimental branch
+only.
+
+Transient eight-byte sort prefixes accelerated scale index construction
+9.641 -> 7.817 ms (mapped classic), 10.252 -> 8.070 ms (positioned
+classic), 22.866 -> 21.369 ms (mapped native) and 26.712 -> 25.204 ms
+(positioned native). Warm lookups remain near baseline. Synthetic 500K
+name sorting improved 37.10 -> 31.19 ms. Prefix collisions are compared
+using full decoded keys; the final index representation is unchanged.

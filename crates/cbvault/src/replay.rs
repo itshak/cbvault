@@ -292,13 +292,9 @@ fn verify_parallel_v2(
     }
 
     let failures = crate::failures::FailureLog::new(failure_limit);
-    // Experimental verifier setting only; zero retains the previous I/O path.
-    let read_ahead = std::env::var("CBVAULT_EXPERIMENT_READAHEAD_KIB")
-        .ok()
-        .and_then(|s| s.parse::<usize>().ok())
-        .unwrap_or(0)
-        .min(4096)
-        * 1024;
+    // A small bounded window removes most positioned frame reads on
+    // sequential verification. Mapped readers bypass window allocation.
+    let read_ahead = 64 * 1024;
 
     let run_chunk = |(first, last): (u32, u32)| -> ReplayStats {
         let mut stats = ReplayStats::default();

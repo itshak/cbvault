@@ -36,6 +36,11 @@ The project is pre-1.0.
 
 ### Added and fixed
 
+- Bounded 64 KiB sequential native verifier read-ahead (1.188x positioned
+  four-worker throughput on the public scale corpus).
+- Cache order-preserving eight-byte key prefixes during large Unicode
+  entity-index builds; keep the compact final table.
+
 - Real native 2CBH validation establishes the six entity containers:
   players (including annotators/authors), tournaments, sources, reserved,
   teams and game tags. Correct native metadata resolution and skip deleted
