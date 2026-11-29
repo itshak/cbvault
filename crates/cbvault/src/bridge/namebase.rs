@@ -42,6 +42,17 @@ fn get_key(keys: &[u8], offset: u32) -> &[u8] {
     }
 }
 
+// Big-endian zero-padded bytes preserve lexicographic ordering whenever
+// the prefixes differ. Equal prefixes always fall back to the full key,
+// including short keys, embedded NULs, and multi-byte UTF-8.
+#[inline]
+fn key_prefix(key: &[u8]) -> u64 {
+    let mut prefix = [0; 8];
+    let n = key.len().min(8);
+    prefix[..n].copy_from_slice(&key[..n]);
+    u64::from_be_bytes(prefix)
+}
+
 impl<I: Copy + Ord + Send + Sync + Into<i64>> KeyTable<I> {
     pub(super) fn with_capacity(count: usize, path: &Path) -> Result<Self> {
         let mut keys = Vec::new();
@@ -85,11 +96,36 @@ impl<I: Copy + Ord + Send + Sync + Into<i64>> KeyTable<I> {
         Ok(())
     }
 
-    pub(super) fn sort(&mut self) {
+    fn sort_indirect(&mut self) {
         use rayon::prelude::*;
         self.index.par_sort_unstable_by(|a, b| {
             get_key(&self.keys, a.offset).cmp(get_key(&self.keys, b.offset)).then_with(|| a.id.cmp(&b.id))
         });
+    }
+
+    pub(super) fn sort(&mut self) {
+        // Large namebases pay for repeated random arena accesses during
+        // sorting. Cache an order-preserving prefix only for the build;
+        // the final index retains its original compact layout.
+        if self.index.len() < 4096 {
+            self.sort_indirect();
+            return;
+        }
+        let mut decorated = Vec::new();
+        if decorated.try_reserve_exact(self.index.len()).is_err() {
+            self.sort_indirect();
+            return;
+        }
+        decorated.extend(self.index.iter().map(|&entry| (key_prefix(get_key(&self.keys, entry.offset)), entry)));
+        use rayon::prelude::*;
+        decorated.par_sort_unstable_by(|(pa, a), (pb, b)| {
+            pa.cmp(pb).then_with(|| {
+                get_key(&self.keys, a.offset).cmp(get_key(&self.keys, b.offset)).then_with(|| a.id.cmp(&b.id))
+            })
+        });
+        for (dest, (_, entry)) in self.index.iter_mut().zip(decorated) {
+            *dest = entry;
+        }
     }
 
     fn find_range(&self, query: &[u8], prefix: bool) -> &[KeyEntry<I>] {
@@ -381,5 +417,97 @@ impl Entities {
             name.push_text(buf);
             true
         })
+    }
+}
+
+#[cfg(test)]
+mod prefix_sort_tests {
+    use super::*;
+
+    fn corpus(n: usize) -> KeyTable<u32> {
+        let path = Path::new("synthetic-names");
+        let mut table = KeyTable::with_capacity(n, path).unwrap();
+        let mut seed = 123456789u64;
+        let prefixes = [
+            "Smith",
+            "Smitha",
+            "Schmidt",
+            "Éric",
+            "Érica",
+            "Алекс",
+            "李",
+            "van der ",
+            "MacDonald",
+            "Macdonald",
+            "a",
+            "a\0",
+            "a\0b",
+            "abcdefgh",
+            "abcdefghijk",
+            "Z",
+        ];
+        for i in 0..n {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let prefix = prefixes[(seed >> 32) as usize % prefixes.len()];
+            let key = match i % 17 {
+                0 => prefix.to_owned(),
+                1 => format!("{prefix}{}", "é".repeat(130)),
+                _ => format!("{prefix}{:06}", (seed >> 19) % 200000),
+            };
+            table.add(i as u32, &key, path).unwrap();
+        }
+        table
+    }
+
+    fn check_order(a: &KeyTable<u32>, b: &KeyTable<u32>) {
+        assert_eq!(a.index.len(), b.index.len());
+        assert!(a.index.iter().zip(&b.index).all(|(x, y)| x.id == y.id && x.offset == y.offset));
+        for q in ["a", "a\0", "a\0b", "abcdefgh", "Éric", "Алекс", "李", "Smith", "", "~absent~"] {
+            for prefix in [false, true] {
+                assert_eq!(a.find_id_set(q.as_bytes(), prefix), b.find_id_set(q.as_bytes(), prefix));
+            }
+        }
+    }
+
+    #[test]
+    fn decorated_sort_matches_full_unicode_byte_order() {
+        let mut a = corpus(16000);
+        let mut b = KeyTable { keys: a.keys.clone(), index: a.index.clone() };
+        a.sort_indirect();
+        b.sort();
+        check_order(&a, &b);
+    }
+
+    #[test]
+    #[ignore = "explicit performance experiment"]
+    fn paired_half_million_name_sort() {
+        let table = corpus(500000);
+        let mut samples = [Vec::new(), Vec::new()];
+        for rep in 0..6 {
+            let mut a = KeyTable { keys: table.keys.clone(), index: table.index.clone() };
+            let mut b = KeyTable { keys: table.keys.clone(), index: table.index.clone() };
+            for v in [rep % 2, 1 - rep % 2] {
+                let started = std::time::Instant::now();
+                if v == 0 {
+                    a.sort_indirect()
+                } else {
+                    b.sort()
+                }
+                let secs = started.elapsed().as_secs_f64();
+                if rep > 0 {
+                    samples[v].push(secs);
+                }
+            }
+            check_order(&a, &b);
+        }
+        for s in &mut samples {
+            s.sort_by(f64::total_cmp);
+        }
+        println!(
+            "{{\"entries\":500000,\"base_seconds\":{},\"head_seconds\":{},\"speedup\":{}}}",
+            samples[0][2],
+            samples[1][2],
+            samples[0][2] / samples[1][2]
+        );
     }
 }

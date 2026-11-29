@@ -1,0 +1,55 @@
+name: Cached prefix entity index sort
+on:
+  push:
+    branches: [experiment/entity-prefix-sort]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [standard, scale]
+    env:
+      TIER: ${{ matrix.tier }}
+      RAYON_NUM_THREADS: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 5780265a65204f18734298218d3ff69f43088b50
+          path: baseline-src
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97.1'
+          components: clippy
+      - name: Build and test
+        run: |
+          cargo +1.97.1 test --locked -p cbvault --test entity_lookup --release
+          cargo +1.97.1 clippy --locked -p cbvault --all-targets --all-features -- -D warnings
+          cargo +1.97.1 build --locked --release -p cbvault --example entity_lookup_workload --target-dir "$RUNNER_TEMP/head-target"
+          cargo +1.97.1 build --locked --release -p cbvault --example entity_lookup_workload --manifest-path baseline-src/Cargo.toml --target-dir "$RUNNER_TEMP/base-target"
+      - name: Synthetic half-million-name sort
+        if: matrix.tier == 'standard'
+        run: |
+          mkdir -p benchmark-report
+          cargo +1.97.1 test --locked --release -p cbvault --lib paired_half_million_name_sort -- --ignored --nocapture | tee benchmark-report/synthetic-sort.txt
+      - name: Fetch and verify public corpus
+        run: |
+          mkdir -p benchmark-report
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > benchmark-report/member-hashes.json
+          python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; assert json.load(open("benchmark-report/member-hashes.json"))==m["members"]'
+      - name: Compare indexed and physical name lookup
+        run: |
+          python3 scripts/bench-corpus/entity-prefix-sort-bench.py "$TIER" "$RUNNER_TEMP/native" "$RUNNER_TEMP/base-target/release/examples/entity_lookup_workload" "$RUNNER_TEMP/head-target/release/examples/entity_lookup_workload" benchmark-report/results.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: entity-prefix-sort-${{ matrix.tier }}
+          path: benchmark-report/
