@@ -13,6 +13,7 @@ struct Seen {
     moves: Vec<u16>,
     keys: Vec<u64>,
     annotations: Option<Vec<u8>>,
+    names: [String; 7],
 }
 
 #[derive(Default)]
@@ -36,7 +37,22 @@ impl GameSink for Collector {
                 .expect("all requested annotations must parse without silent termination");
             (!a.is_empty()).then(|| a.content().to_vec())
         });
-        self.games.push(Seen { id: game.id, moves: game.moves.to_vec(), keys: game.keys.to_vec(), annotations });
+        self.games.push(Seen {
+            id: game.id,
+            moves: game.moves.to_vec(),
+            keys: game.keys.to_vec(),
+            annotations,
+            names: [
+                game.white,
+                game.black,
+                game.event,
+                game.site,
+                game.annotator,
+                game.source,
+                game.start_fen.unwrap_or(""),
+            ]
+            .map(str::to_owned),
+        });
     }
     fn failed(&mut self, id: u32, _: &cbvault::bridge::Error) {
         self.failed.push(id);
@@ -139,22 +155,36 @@ fn annotation_delivery_rejects_bad_frame_checksum_and_preserves_order() {
     let data = annotations(&[(0, vec![text_annotation(false, 1, "Unicode: Éric")])]);
     let good = b.annotations(&data);
     let bad = b.annotations(&data);
-    b.annotated_game(at, good);
-    b.annotated_game(at, bad);
-    b.annotated_game(at, good);
+    let alice = b.player("Éric", "A");
+    let bob = b.player("Борис", "");
+    let tournament = b.tournament("大会", "ישראל", 20250101);
+    let source = b.source("Synthetic source");
+    for (index, ann) in [good, bad, good].into_iter().enumerate() {
+        let row = b.annotated_game(at, ann);
+        cbvault_fixtures::twocbh::set_entities(row, if index == 1 { bob } else { alice }, bob, tournament);
+        cbvault_fixtures::twocbh::set_source(row, source);
+        cbvault_fixtures::twocbh::set_annotator(row, alice);
+    }
+    b.game(i64::MAX);
+    let row = b.game(at);
+    cbvault_fixtures::twocbh::set_entities(row, bob, alice, -1);
     b.write_to(&temp);
     let path = temp.base().with_extension("2cba");
     let mut bytes = std::fs::read(&path).unwrap();
     bytes[bad as usize + 16] ^= 1;
     std::fs::write(path, bytes).unwrap();
-    let db = Database::open(temp.base()).unwrap();
-    let mut serial = Collector::default();
-    let expected = for_each_game(&db, &mut serial).unwrap();
-    assert_eq!(serial.failed, vec![2]);
-    let mut parallel = Collector::default();
-    let got = convert_parallel(&db, &mut parallel, 4, 1).unwrap();
-    assert_eq!(got.games, expected.games);
-    assert_eq!(got.failures, expected.failures);
-    assert_eq!(parallel.games, serial.games);
-    assert_eq!(parallel.failed, serial.failed);
+    for mode in [cbvault::bridge::ReadMode::MappedPreferred, cbvault::bridge::ReadMode::Positioned] {
+        let db = Database::open_with_mode(temp.base(), mode).unwrap();
+        let mut serial = Collector::default();
+        let expected = for_each_game(&db, &mut serial).unwrap();
+        assert_eq!(serial.failed, vec![2, 4]);
+        for batch in [1, 2, 3, 5] {
+            let mut parallel = Collector::default();
+            let got = convert_parallel(&db, &mut parallel, 4, batch).unwrap();
+            assert_eq!(got.games, expected.games);
+            assert_eq!(got.failures, expected.failures);
+            assert_eq!(parallel.games, serial.games);
+            assert_eq!(parallel.failed, serial.failed);
+        }
+    }
 }

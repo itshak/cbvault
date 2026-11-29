@@ -302,10 +302,11 @@ struct V2Chunk {
 
 struct V2Row {
     header: cbvault_format::twocbh::GameHeader,
-    names: [(usize, usize); 7],
-    moves: (usize, usize),
-    keys: (usize, usize),
-    annotated: bool,
+    // Append-only arenas: preceding successful rows supply the starts.
+    // Store end offsets only, retaining full usize range.
+    name_ends: [usize; 7],
+    moves_end: usize,
+    keys_end: usize,
 }
 
 // An inline row avoids one heap allocation per game in the conversion
@@ -315,20 +316,6 @@ enum V2Entry {
     Skipped,
     Failed(Error),
     Game(V2Row),
-}
-
-fn v2_push_text(text: &mut String, value: &str) -> (usize, usize) {
-    let at = text.len();
-    text.push_str(value);
-    (at, value.len())
-}
-
-fn v2_span<T>(source: &[T], (at, len): (usize, usize)) -> &[T] {
-    &source[at..at + len]
-}
-
-fn v2_span_text(source: &str, (at, len): (usize, usize)) -> &str {
-    &source[at..at + len]
 }
 
 impl V2Chunk {
@@ -402,7 +389,7 @@ impl V2Chunk {
                     continue;
                 }
             };
-            let names = [
+            let name_ends = [
                 game.white,
                 game.black,
                 game.event,
@@ -411,17 +398,17 @@ impl V2Chunk {
                 game.source,
                 game.start_fen.unwrap_or(""),
             ]
-            .map(|value| v2_push_text(&mut self.text, value));
-            let moves = (self.moves.len(), game.moves.len());
+            .map(|value| {
+                self.text.push_str(value);
+                self.text.len()
+            });
             self.moves.extend_from_slice(game.moves);
-            let keys = (self.keys.len(), game.keys.len());
             self.keys.extend_from_slice(game.keys);
             self.entries.push(V2Entry::Game(V2Row {
                 header: native_header,
-                names,
-                moves,
-                keys,
-                annotated: native_header.annotations_offset() != 0,
+                name_ends,
+                moves_end: self.moves.len(),
+                keys_end: self.keys.len(),
             }));
         }
     }
@@ -453,6 +440,9 @@ fn v2_deliver(
     stats: &mut ConvertStats,
 ) {
     let mut annotation_scratch = Vec::new();
+    let mut text_start = 0;
+    let mut moves_start = 0;
+    let mut keys_start = 0;
     for (index, entry) in chunk.entries.iter().enumerate() {
         if sink.cancelled() {
             stats.complete = false;
@@ -469,7 +459,15 @@ fn v2_deliver(
                 stats.failures += 1;
             }
             V2Entry::Game(row) => {
-                let frame = if row.annotated && want_annotations {
+                // Advance arena cursors before annotation I/O: even a row
+                // that fails annotation validation owns its appended bytes.
+                let fields = row.name_ends.map(|end| {
+                    let start = std::mem::replace(&mut text_start, end);
+                    &chunk.text[start..end]
+                });
+                let moves = &chunk.moves[std::mem::replace(&mut moves_start, row.moves_end)..row.moves_end];
+                let keys = &chunk.keys[std::mem::replace(&mut keys_start, row.keys_end)..row.keys_end];
+                let frame = if row.header.annotations_offset() != 0 && want_annotations {
                     let result = v2_read_annotations(db, row.header.annotations_offset(), &mut annotation_scratch);
                     match result {
                         Ok(anns) => Some(anns),
@@ -482,31 +480,23 @@ fn v2_deliver(
                 } else {
                     None
                 };
-                let t = &chunk.text;
-                let names = walk::Names {
-                    white: v2_span_text(t, row.names[0]),
-                    black: v2_span_text(t, row.names[1]),
-                    event: v2_span_text(t, row.names[2]),
-                    site: v2_span_text(t, row.names[3]),
-                    annotator: v2_span_text(t, row.names[4]),
-                    source: v2_span_text(t, row.names[5]),
-                };
-                let fen = v2_span_text(t, row.names[6]);
+                let [white, black, event, site, annotator, source, fen] = fields;
+                let names = walk::Names { white, black, event, site, annotator, source };
                 let mut game = game_ref(
                     id,
                     GameHeaderRef::from(row.header),
                     names,
                     (!fen.is_empty()).then_some(fen),
-                    v2_span(&chunk.moves, row.moves),
-                    v2_span(&chunk.keys, row.keys),
+                    moves,
+                    keys,
                     None,
                 );
                 game.twocbh_annotations =
                     frame.as_ref().map(|frame| cbvault_format::twocbh::Annotations::from_record(frame.record()));
                 sink.game(game);
                 stats.games += 1;
-                stats.plies += row.moves.1 as u64;
-                stats.keys += row.keys.1 as u64;
+                stats.plies += moves.len() as u64;
+                stats.keys += keys.len() as u64;
             }
         }
     }
