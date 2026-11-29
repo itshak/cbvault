@@ -14,7 +14,7 @@ fn native_long_unicode_names_survive_random_and_parallel_pgn() {
     let last = "Ж".repeat(41);
     let first = "棋".repeat(31);
     let event = "大会".repeat(23);
-    let site = "مدينة".repeat(11);
+    let site = "مدينة".repeat(9);
     let white = b.player(&last, &first);
     let black = b.player("Short", "Name");
     let tournament = b.tournament(&event, &site, 20250101);

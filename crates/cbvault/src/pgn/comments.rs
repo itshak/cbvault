@@ -213,8 +213,9 @@ impl Commentary<'_> {
     /// one comment (`{[%mdl 1][%evp 0,109,25,…] Conditions: …}`).
     pub(super) fn game_comment(&mut self, out: &mut String) -> Result<()> {
         let (anns, index) = (self.anns, self.index);
-        self.parts.clear();
         let items = [range(index, GAME_POSITION), &[][..]];
+        write_training_before(out, anns, items[0])?;
+        self.parts.clear();
         graphics(self.parts, anns, items)?;
         medals(self.parts, anns, items)?;
         if !self.evp.is_empty() {
@@ -222,6 +223,7 @@ impl Commentary<'_> {
             part.token = true;
             part.text.push_str(self.evp);
         }
+        texts(self.parts, anns, items, true)?;
         texts(self.parts, anns, items, false)?;
         comment(out, self.parts, "", " ");
         Ok(())
@@ -260,11 +262,22 @@ impl Notes for Commentary<'_> {
         medals(self.parts, anns, items)?;
         // The texts and the quotations share one pass: ChessBase's export
         // writes a quoted game where its record stands among the texts.
-        texts(self.parts, anns, items, false)?;
+        texts(self.parts, anns, [own, &[][..]], false)?;
         past_texts(self.parts, anns, past)?;
         // The comment leads a space, after the SAN or the NAGs; the writer
         // trails the space that separates the moves.
-        Ok(comment(out, self.parts, " ", ""))
+        let wrote = comment(out, self.parts, " ", "");
+        if !past.is_empty() {
+            // No subsequent move exists for a before-move question.
+            // Preserve it after the final mainline move instead.
+            out.push(' ');
+            let training = write_training_before(out, anns, past)?;
+            if !training {
+                out.pop();
+            }
+            return Ok(wrote || training);
+        }
+        Ok(wrote)
     }
 }
 

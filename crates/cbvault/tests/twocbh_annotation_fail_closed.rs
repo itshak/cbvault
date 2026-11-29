@@ -174,3 +174,40 @@ fn reused_random_buffers_recover_after_move_and_annotation_errors() {
         }
     }
 }
+
+#[test]
+fn native_game_and_past_move_notes_are_not_dropped_or_duplicated() {
+    let temp = TempDb::create("native-placement");
+    let mut b = Builder::new();
+    let at = b.moves(1, &words(&mut Board::startpos(), "e2e4"));
+    let empty = b.moves(1, &[]);
+    let mut q = vec![9, 0, 1, 1];
+    q.extend(1i32.to_le_bytes());
+    q.extend(60i32.to_le_bytes());
+    q.extend(1u16.to_le_bytes());
+    q.extend(1u16.to_le_bytes());
+    q.extend(0u16.to_le_bytes());
+    let prompt = b"Training at unusual position";
+    q.extend((prompt.len() as i32).to_le_bytes());
+    q.extend(prompt);
+    q.extend([0; 6]);
+    q.push(0);
+    let ann = b.annotations(&annotations(&[
+        (-1, vec![text_annotation(true, 1, "Game before note"), q.clone()]),
+        (2, vec![text_annotation(true, 1, "Past before note"), text_annotation(false, 1, "Past after note"), q]),
+    ]));
+    b.annotated_game(at, ann);
+    let ann = b.annotations(&annotations(&[(0, vec![text_annotation(false, 1, "Impossible placement")])]));
+    b.annotated_game(empty, ann);
+    b.write_to(&temp);
+    for mode in [cbvault::bridge::ReadMode::MappedPreferred, cbvault::bridge::ReadMode::Positioned] {
+        let db = Database::open_with_mode(temp.base(), mode).unwrap();
+        let mut buf = GameBuf::new();
+        let pgn = db.game_pgn_with(1, &mut buf, true).unwrap();
+        for phrase in ["Game before note", "Past before note", "Past after note"] {
+            assert_eq!(pgn.matches(phrase).count(), 1, "{phrase}: {pgn}");
+        }
+        assert_eq!(pgn.matches("Training at unusual position").count(), 2, "{pgn}");
+        assert!(db.game_pgn_with(2, &mut buf, true).is_err());
+    }
+}
