@@ -69,12 +69,45 @@ impl Kind {
     }
 }
 
+/// Eight permanently numbered pawn slots, one byte each. A captured or
+/// promoted pawn has an out-of-board sentinel, never a recycled number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Pawns([u8; 8]);
+
+impl Pawns {
+    const ABSENT: u8 = 255;
+
+    #[inline(always)]
+    fn get(self, index: usize) -> Option<u8> {
+        let square = self.0[index];
+        (square != Self::ABSENT).then_some(square)
+    }
+
+    #[inline(always)]
+    fn position(self, square: u8) -> Option<usize> {
+        // Exact parallel byte equality. The low seven bits of each byte
+        // plus 0x7f cannot carry into an adjacent byte. A zero byte in x
+        // has neither high bit set, while every nonzero byte has one.
+        let x = u64::from_le_bytes(self.0) ^ u64::from(square).wrapping_mul(0x0101_0101_0101_0101);
+        let low = 0x7f7f_7f7f_7f7f_7f7f;
+        let matches = !(x | ((x & low) + low)) & 0x8080_8080_8080_8080;
+        (matches != 0).then(|| (matches.trailing_zeros() / 8) as usize)
+    }
+
+    #[inline(always)]
+    fn remove(&mut self, square: u8) -> bool {
+        let Some(index) = self.position(square) else { return false };
+        self.0[index] = Self::ABSENT;
+        true
+    }
+}
+
 /// Queens, rooks, bishops and knights in encoding order, and the pawns by
 /// their fixed numbers, for both sides.
 #[derive(Clone, Copy)]
 pub(crate) struct Pieces {
     pub(crate) kinds: [[Kind; 4]; 2],
-    pub(crate) pawns: [[Option<u8>; 8]; 2],
+    pawns: [Pawns; 2],
 }
 
 #[inline(always)]
@@ -128,24 +161,21 @@ impl Pieces {
                     Kind { sq: [8, 48, 0, 0, 0, 0, 0, 0, 0, 0], len: 2, numbered: 2 },
                 ],
             ],
-            pawns: [
-                [Some(6), Some(14), Some(22), Some(30), Some(38), Some(46), Some(54), Some(62)],
-                [Some(1), Some(9), Some(17), Some(25), Some(33), Some(41), Some(49), Some(57)],
-            ],
+            pawns: [Pawns([6, 14, 22, 30, 38, 46, 54, 62]), Pawns([1, 9, 17, 25, 33, 41, 49, 57])],
         }
     }
 
     /// The lists of `board`, in the order a scan by ChessBase square finds
     /// the pieces.
     pub(crate) fn scan(board: &Board) -> Result<Self> {
-        let mut p = Pieces { kinds: Default::default(), pawns: [[None; 8]; 2] };
+        let mut p = Pieces { kinds: Default::default(), pawns: [Pawns([Pawns::ABSENT; 8]); 2] };
         let mut next_pawn = [0usize; 2];
         for cb in 0..64u8 {
             let Some(piece) = board.piece_at(Square(from_cb_square(cb))) else { continue };
             let side = piece.color.index();
             if piece.role == Role::Pawn {
-                let slot = p.pawns[side].get_mut(next_pawn[side]).ok_or_else(|| lists("more than eight pawns"))?;
-                *slot = Some(cb);
+                let slot = p.pawns[side].0.get_mut(next_pawn[side]).ok_or_else(|| lists("more than eight pawns"))?;
+                *slot = cb;
                 next_pawn[side] += 1;
             } else if let Some(k) = kind_index(piece.role)
                 && !p.kinds[side][k].push(cb)
@@ -158,8 +188,8 @@ impl Pieces {
 
     /// The pawn numbers of `us`, for the codes that name one.
     #[inline(always)]
-    pub(crate) fn pawns_of(&self, us: Color) -> [Option<u8>; 8] {
-        self.pawns[us.index()]
+    pub(crate) fn pawn(&self, us: Color, index: usize) -> Option<u8> {
+        self.pawns[us.index()].get(index)
     }
 
     /// Follows `mv`, played by `us` from `before`, through the lists.
@@ -195,24 +225,21 @@ impl Pieces {
         if let Some((role, at)) = taken {
             let removed = match kind_index(role) {
                 Some(k) => self.kinds[them][k].remove(at),
-                None => self.pawns[them].iter_mut().find(|s| **s == Some(at)).is_some_and(|s| {
-                    *s = None;
-                    true
-                }),
+                None => self.pawns[them].remove(at),
             };
             if !removed && role != Role::King {
                 return Err(lists("captured piece"));
             }
         }
         let ok = match moving {
-            Some(Role::Pawn) => match self.pawns[me].iter_mut().find(|s| **s == Some(from)) {
-                Some(slot) => match mv.promotion() {
+            Some(Role::Pawn) => match self.pawns[me].position(from) {
+                Some(index) => match mv.promotion() {
                     Some(role) => {
-                        *slot = None;
+                        self.pawns[me].0[index] = Pawns::ABSENT;
                         kind_index(role).is_some_and(|k| self.kinds[me][k].push(to))
                     }
                     None => {
-                        *slot = Some(to);
+                        self.pawns[me].0[index] = to;
                         true
                     }
                 },
@@ -235,6 +262,33 @@ mod tests {
     use crate::decode::MAX_VARIATION_DEPTH;
 
     #[test]
+    fn packed_pawn_lookup_matches_scalar_for_all_squares_and_slots() {
+        for square in 0..64u8 {
+            for slot in 0..8 {
+                let mut p = Pawns([Pawns::ABSENT; 8]);
+                p.0[slot] = square;
+                for query in 0..64 {
+                    assert_eq!(p.position(query), p.0.iter().position(|&s| s == query));
+                }
+                assert!(p.remove(square));
+                assert_eq!(p.get(slot), None);
+                assert!(!p.remove(square));
+            }
+        }
+        // Adjacent byte values, including zero, and multiple equal bytes
+        // must not introduce a false match through cross-byte arithmetic.
+        let mut seed = 42u64;
+        for _ in 0..10000 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let p = Pawns(seed.to_le_bytes().map(|v| if v < 192 { v % 64 } else { 255 }));
+            for q in 0..64 {
+                assert_eq!(p.position(q), p.0.iter().position(|&s| s == q));
+            }
+        }
+        assert_eq!(std::mem::size_of::<Pawns>(), 8);
+    }
+
+    #[test]
     fn the_variation_stack_stays_small() {
         // An open variation keeps a board and the piece lists.
         let entry = std::mem::size_of::<(Board, Pieces)>();
@@ -250,7 +304,7 @@ mod tests {
         assert_eq!(pieces.kinds[white][1].get(0), Some(0), "a1");
         assert_eq!(pieces.kinds[white][1].get(1), Some(56), "h1");
         assert_eq!(pieces.kinds[white][1].get(2), None);
-        assert_eq!(pieces.pawns_of(Color::White)[0], Some(to_cb(Square::from_alg("a2").unwrap())));
+        assert_eq!(pieces.pawn(Color::White, 0), Some(to_cb(Square::from_alg("a2").unwrap())));
     }
     #[test]
     fn startpos_pieces_matches_scan() {
@@ -290,6 +344,6 @@ mod tests {
             "the f1 bishop now stands on a6"
         );
         let black_pawns = pieces.pawns[Color::Black.index()];
-        assert!(!black_pawns.contains(&Some(to_cb(Square::from_alg("a6").unwrap()))), "the a6 pawn was taken");
+        assert!(black_pawns.position(to_cb(Square::from_alg("a6").unwrap())).is_none(), "the a6 pawn was taken");
     }
 }

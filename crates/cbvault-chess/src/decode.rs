@@ -367,8 +367,8 @@ impl<S: MoveSink> Walker<'_, S> {
                 let (pawn, how) = ((code - 111) / 4, (code - 111) % 4);
                 let f: i8 = if us == Color::White { 1 } else { -1 };
                 let delta = [(0, f), (0, 2 * f), (f, f), (-f, f)][how as usize];
-                let from = self.pieces.pawns_of(us)[pawn as usize]
-                    .ok_or_else(|| self.fail(format!("no pawn number {pawn}")))?;
+                let from =
+                    self.pieces.pawn(us, pawn as usize).ok_or_else(|| self.fail(format!("no pawn number {pawn}")))?;
                 let mv = self.step(from, delta, None);
                 if mv.to().rank() == 0 || mv.to().rank() == 7 {
                     return Err(self.fail("a promotion in a one-byte move".into()));
