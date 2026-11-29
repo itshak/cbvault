@@ -168,6 +168,10 @@ impl MoveSink for Line<'_, '_> {
     fn resume(&mut self) {}
 
     // A public predicate receives a complete Board, not a cache-limited view.
+    fn wants_variation_caches(&self) -> bool {
+        false
+    }
+
     fn wants_zobrist(&self) -> bool {
         self.keep || self.predicate.is_some()
     }
