@@ -1,0 +1,81 @@
+name: Native direct bitboard validation
+on:
+  push:
+    branches: [experiment/native-bitboard-validation]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-corpus-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [rich, extreme, standard]
+    env:
+      TIER: ${{ matrix.tier }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select verified baseline and preflight disk
+        id: corpus
+        run: |
+          python3 - <<'PY'
+          import json, os, shutil
+          m = json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              print("baseline=c69c55c794c071253508938c6041ccdd33adb736", file=f)
+          # Extracted DB, archive, export scratch, and two release builds.
+          needed = sum(x["bytes"] for x in m["members"].values()) + (3 * 1024**3)
+          if os.environ["TIER"] == "scale":
+              needed += 4 * 1024**3
+          elif os.environ["TIER"] == "standard":
+              needed += 2 * 1024**3
+          assert shutil.disk_usage(os.environ["RUNNER_TEMP"]).free >= needed, "insufficient runner disk"
+          PY
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.corpus.outputs.baseline }}
+          path: baseline-src
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97.1'
+      - name: Fetch and verify native corpus
+        run: |
+          set -euo pipefail
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > "$RUNNER_TEMP/member-hashes.json"
+          python3 - <<'PY'
+          import json, os, pathlib
+          expected = json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]["members"]
+          actual = json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"member-hashes.json").read_text())
+          assert actual == expected, "native companion hashes differ"
+          PY
+          df -h "$RUNNER_TEMP"
+      - name: Regression tests
+        run: |
+          cargo +1.97.1 test --locked -p cbvault-chess --release --lib --test twocbh_decode
+          cargo +1.97.1 test --locked -p cbvault --test deterministic_failure_reports --test twocbh_bridge --release
+      - name: Build release baseline and candidate
+        run: |
+          cargo +1.97.1 build --locked --release -p cbvault-cli --manifest-path baseline-src/Cargo.toml --target-dir "$RUNNER_TEMP/base-target"
+          cargo +1.97.1 build --locked --release -p cbvault-cli --target-dir "$RUNNER_TEMP/head-target"
+          cargo +1.97.1 build --locked --release -p cbvault --example native_workload --manifest-path baseline-src/Cargo.toml --target-dir "$RUNNER_TEMP/base-target"
+          cargo +1.97.1 build --locked --release -p cbvault --example native_workload --target-dir "$RUNNER_TEMP/head-target"
+      - name: Compare prepared replay, search and export
+        run: |
+          mkdir -p benchmark-report
+          { rustc --version; uname -a; lscpu; echo "base=${{ steps.corpus.outputs.baseline }}"; git rev-parse HEAD; } > benchmark-report/environment.txt
+          python3 scripts/bench-corpus/native-bitboard-validation-bench.py "$TIER" "$RUNNER_TEMP/native" "$RUNNER_TEMP/base-target/release/cbvault" "$RUNNER_TEMP/head-target/release/cbvault" benchmark-report/results.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-bitboard-validation-${{ env.TIER }}-${{ github.run_id }}
+          path: benchmark-report/
+          retention-days: 14
+          if-no-files-found: ignore

@@ -145,8 +145,10 @@ pub fn word_to_move(board: &Board, word: u16) -> Result<Move> {
                 movetable::Piece::Pawn => Role::Pawn,
             };
 
-            let piece_at_from = board.piece_at(from_sq);
-            if piece_at_from != Some(gigachess::Piece { color: turn, role: expected_role }) {
+            // The word already specifies the exact role and color.
+            // Check its bitboard directly; reconstruct a Piece only on error.
+            if board.piece_bb(turn, expected_role) & (1u64 << from_sq.index()) == 0 {
+                let piece_at_from = board.piece_at(from_sq);
                 return Err(Error::corrupt(
                     "<move>",
                     0,
@@ -168,7 +170,7 @@ pub fn word_to_move(board: &Board, word: u16) -> Result<Move> {
             // Check captured piece agreement
             match captured {
                 Captured::Nothing => {
-                    if board.piece_at(to_sq).is_some() {
+                    if board.occupied() & (1u64 << to_sq.index()) != 0 {
                         return Err(Error::corrupt(
                             "<move>",
                             0,
@@ -194,8 +196,7 @@ pub fn word_to_move(board: &Board, word: u16) -> Result<Move> {
                         Captured::Pawn => Role::Pawn,
                         _ => unreachable!(),
                     };
-                    if board.piece_at(to_sq) != Some(gigachess::Piece { color: turn.other(), role: expected_cap_role })
-                    {
+                    if board.piece_bb(turn.other(), expected_cap_role) & (1u64 << to_sq.index()) == 0 {
                         return Err(Error::corrupt(
                             "<move>",
                             0,
@@ -323,4 +324,168 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
     }
 
     Ok(stats)
+}
+
+#[cfg(test)]
+mod bitboard_validation_tests {
+    use super::*;
+
+    // Original scalar validation is the reference for both decoded moves
+    // and exact error diagnostics. Keep it out of release builds.
+    fn reference_word_to_move(board: &Board, word: u16) -> Result<Move> {
+        if word == movetable::NULL_MOVE {
+            return Ok(Move::NULL);
+        }
+        let decoded = movetable::decode(word)
+            .ok_or_else(|| Error::corrupt("<move>", 0, format!("not a 2CBH move word: {word:#06x}")))?;
+
+        match decoded {
+            MoveWord::Null => Ok(Move::NULL),
+            MoveWord::Castle { color: c, side: s } | MoveWord::Castle960 { color: c, side: s, .. } => {
+                let turn = match c {
+                    movetable::Color::White => Color::White,
+                    movetable::Color::Black => Color::Black,
+                };
+                if board.turn() != turn {
+                    return Err(Error::corrupt(
+                        "<move>",
+                        0,
+                        format!("castling out of turn: word {word:#06x}, turn {:?}", board.turn()),
+                    ));
+                }
+                let kingside = s == CastleSide::Short;
+                let index = gigachess::types::castle_right_bit(turn, kingside);
+                if board.castling_rights() & (1 << index) == 0 {
+                    return Err(Error::corrupt(
+                        "<move>",
+                        0,
+                        format!(
+                            "no castling right for {}: word {word:#06x}, rights {:#06x}",
+                            if kingside { "O-O" } else { "O-O-O" },
+                            board.castling_rights()
+                        ),
+                    ));
+                }
+                let rook = board.castling_rook_square(index);
+                let king = board.king_square(turn);
+                Ok(Move::new(king, rook, None))
+            }
+            MoveWord::Normal { color: c, piece: p, from, to, captured, promotion } => {
+                let turn = match c {
+                    movetable::Color::White => Color::White,
+                    movetable::Color::Black => Color::Black,
+                };
+                if board.turn() != turn {
+                    return Err(Error::corrupt(
+                        "<move>",
+                        0,
+                        format!("move out of turn: word {word:#06x}, turn {:?}", board.turn()),
+                    ));
+                }
+                let from_sq = Square(from);
+                let to_sq = Square(to);
+                let expected_role = match p {
+                    movetable::Piece::King => Role::King,
+                    movetable::Piece::Queen => Role::Queen,
+                    movetable::Piece::Rook => Role::Rook,
+                    movetable::Piece::Bishop => Role::Bishop,
+                    movetable::Piece::Knight => Role::Knight,
+                    movetable::Piece::Pawn => Role::Pawn,
+                };
+
+                let piece_at_from = board.piece_at(from_sq);
+                if piece_at_from != Some(gigachess::Piece { color: turn, role: expected_role }) {
+                    return Err(Error::corrupt(
+                        "<move>",
+                        0,
+                        format!(
+                            "expected {turn:?} {expected_role:?} at {from_sq}, found {piece_at_from:?} (word {word:#06x})"
+                        ),
+                    ));
+                }
+
+                // Cannot capture own piece
+                if board.occ_color(turn) & (1u64 << to_sq.index()) != 0 {
+                    return Err(Error::corrupt(
+                        "<move>",
+                        0,
+                        format!("destination {to_sq} is occupied by friendly piece (word {word:#06x})"),
+                    ));
+                }
+
+                // Check captured piece agreement
+                match captured {
+                    Captured::Nothing => {
+                        if board.piece_at(to_sq).is_some() {
+                            return Err(Error::corrupt(
+                                "<move>",
+                                0,
+                                format!("quiet move onto occupied square {to_sq} (word {word:#06x})"),
+                            ));
+                        }
+                    }
+                    Captured::EnPassant => {
+                        if board.en_passant() != Some(to_sq) {
+                            return Err(Error::corrupt(
+                                "<move>",
+                                0,
+                                format!("en passant capture onto {to_sq} without ep square (word {word:#06x})"),
+                            ));
+                        }
+                    }
+                    cap => {
+                        let expected_cap_role = match cap {
+                            Captured::Queen => Role::Queen,
+                            Captured::Rook => Role::Rook,
+                            Captured::Bishop => Role::Bishop,
+                            Captured::Knight => Role::Knight,
+                            Captured::Pawn => Role::Pawn,
+                            _ => unreachable!(),
+                        };
+                        if board.piece_at(to_sq)
+                            != Some(gigachess::Piece { color: turn.other(), role: expected_cap_role })
+                        {
+                            return Err(Error::corrupt(
+                                "<move>",
+                                0,
+                                format!(
+                                    "capture of {expected_cap_role:?} on {to_sq} contradicted by board: found {:?} (word {word:#06x})",
+                                    board.piece_at(to_sq)
+                                ),
+                            ));
+                        }
+                    }
+                }
+
+                let promo_role = promotion.map(|pr| match pr {
+                    movetable::Piece::Queen => Role::Queen,
+                    movetable::Piece::Rook => Role::Rook,
+                    movetable::Piece::Bishop => Role::Bishop,
+                    movetable::Piece::Knight => Role::Knight,
+                    _ => Role::Queen,
+                });
+
+                Ok(Move::new(from_sq, to_sq, promo_role))
+            }
+        }
+    }
+
+    #[test]
+    fn all_native_words_match_scalar_validation() {
+        for fen in [
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1",
+            "r3k2r/1pp2ppp/2n1b3/3pP3/3P4/2N1B3/PP3PPP/R3K2R w KQkq d6 0 12",
+            "4k3/1P6/8/8/8/8/p7/4K3 b - - 0 1",
+            "q3k2r/8/8/8/8/8/8/QQQQK2R w Kk - 0 1",
+            "4k3/8/8/8/8/8/8/4K3 w - - 0 1",
+        ] {
+            let board = gigachess::fen::parse_fen(fen).unwrap();
+            for word in 0..=u16::MAX {
+                let expected = reference_word_to_move(&board, word).map(|m| m.word()).map_err(|e| e.to_string());
+                let actual = word_to_move(&board, word).map(|m| m.word()).map_err(|e| e.to_string());
+                assert_eq!(expected, actual, "{fen}: {word:#06x}");
+            }
+        }
+    }
 }
