@@ -1126,21 +1126,28 @@ impl Database {
     ) -> Result<GameRef<'a>> {
         let id = header.id();
         let at = self.move_offset(&header)?;
-        match &self.backend {
-            Backend::Classic(_) => {
-                let mut record = Vec::new();
-                let bytes = convert::move_record(self.moves()?, at, &mut record)?;
-                let game = GameMoves::parse(&self.members.moves, bytes)?;
-                buf.walk(id, at, &game)?;
-                walk::resolve_names(&header, self.require_classic_entities()?, buf)?;
-                buf.view(id, header, self, want_annotations)
+        // The move frame is needed only while decoding. Temporarily move
+        // scratch out so the decoder may mutate the rest of GameBuf, then
+        // restore it before propagating any ordinary error.
+        let mut record = std::mem::take(&mut buf.move_scratch);
+        let decoded = (|| -> Result<()> {
+            match &self.backend {
+                Backend::Classic(_) => {
+                    let bytes = convert::move_record(self.moves()?, at, &mut record)?;
+                    let game = GameMoves::parse(&self.members.moves, bytes)?;
+                    buf.walk(id, at, &game)?;
+                    walk::resolve_names(&header, self.require_classic_entities()?, buf)
+                }
+                Backend::TwoCbh(_) => {
+                    let seg = self.moves_segment()?;
+                    let frame = seg.record_view_into(at, &mut record)?;
+                    self.decode_native_frame(&header, buf, frame)
+                }
             }
-            Backend::TwoCbh(_) => {
-                let seg = self.moves_segment()?;
-                let seg_rec = seg.record_at(at)?;
-                self.game_from_native_frame(header, buf, want_annotations, seg_rec.record())
-            }
-        }
+        })();
+        buf.move_scratch = record;
+        decoded?;
+        buf.view(id, header, self, want_annotations)
     }
 
     // Shared decoding after the caller has validated a native frame. The
@@ -1153,13 +1160,22 @@ impl Database {
         want_annotations: bool,
         frame: cbvault_format::twocbh::record::Record<'_>,
     ) -> Result<GameRef<'a>> {
+        self.decode_native_frame(&header, buf, frame)?;
+        buf.view(header.id(), header, self, want_annotations)
+    }
+
+    fn decode_native_frame(
+        &self,
+        header: &GameHeaderRef<'_>,
+        buf: &mut GameBuf,
+        frame: cbvault_format::twocbh::record::Record<'_>,
+    ) -> Result<()> {
         let Backend::TwoCbh(t) = &self.backend else {
             return Err(Error::corrupt(self.base(), u64::from(header.id()), "native frame for classic database"));
         };
         let game = cbvault_format::twocbh::moves::GameMoves::from_record(&self.members.moves, frame)?;
         buf.walk_v2(header.id(), header.moves_offset(), &game)?;
-        walk::resolve_names_v2(&header, &t.entities, buf)?;
-        buf.view(header.id(), header, self, want_annotations)
+        walk::resolve_names_v2(header, &t.entities, buf)
     }
 
     /// Exports game `id` as a PGN string, using `buf`'s annotation preference.
@@ -1180,8 +1196,7 @@ impl Database {
         let at = self.move_offset(&header)?;
         match &self.backend {
             Backend::Classic(_) => {
-                let mut record = Vec::new();
-                let bytes = convert::move_record(self.moves()?, at, &mut record)?;
+                let bytes = convert::move_record(self.moves()?, at, &mut buf.move_scratch)?;
                 let game = GameMoves::parse(&self.members.moves, bytes)?;
                 let anns = if want_annotations && header.annotations_offset() != 0 {
                     let h_ref = header.as_classic().expect("classic header");
@@ -1200,9 +1215,8 @@ impl Database {
             }
             Backend::TwoCbh(t) => {
                 let seg = self.moves_segment()?;
-                let seg_rec = seg.record_at(at)?;
-                let game =
-                    cbvault_format::twocbh::moves::GameMoves::from_record(&self.members.moves, seg_rec.record())?;
+                let seg_rec = seg.record_view_into(at, &mut buf.move_scratch)?;
+                let game = cbvault_format::twocbh::moves::GameMoves::from_record(&self.members.moves, seg_rec)?;
                 let h = header.as_twocbh().copied().expect("2cbh header");
                 let anns_rec = if want_annotations && h.annotations_offset() != 0 {
                     let seg = self.annotations_segment()?.ok_or_else(|| {
@@ -1212,11 +1226,11 @@ impl Database {
                             "2CBA annotation frame referenced but file is missing",
                         )
                     })?;
-                    Some(seg.record_at(h.annotations_offset())?)
+                    Some(seg.record_view_into(h.annotations_offset(), &mut buf.annotation)?)
                 } else {
                     None
                 };
-                let anns = anns_rec.as_ref().map(|r| cbvault_format::twocbh::Annotations::from_record(r.record()));
+                let anns = anns_rec.map(cbvault_format::twocbh::Annotations::from_record);
                 let writer = buf.pgn_writer.get_or_insert_with(|| Box::new(crate::pgn::PgnWriter::new()));
                 let mut out = Vec::new();
                 writer
