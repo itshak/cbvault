@@ -102,6 +102,7 @@ struct Walker<'db> {
     db: &'db Database,
     buf: GameBuf,
     record: Vec<u8>,
+    native_frames: Option<cbvault_format::twocbh::segment::SegmentReader<'db>>,
     want_annotations: bool,
 }
 
@@ -110,7 +111,7 @@ impl<'db> Walker<'db> {
     fn new(db: &'db Database, sink: &impl GameSink) -> Walker<'db> {
         let mut buf = GameBuf::with_capacity(walk::DEFAULT_PLY_ROOM);
         buf.set_wants(sink.wants_keys(), sink.wants_annotations());
-        Walker { db, buf, record: Vec::new(), want_annotations: sink.wants_annotations() }
+        Walker { db, buf, record: Vec::new(), native_frames: None, want_annotations: sink.wants_annotations() }
     }
 
     /// Hands one game to the sink, or reports it as failed.
@@ -149,11 +150,15 @@ impl<'db> Walker<'db> {
     }
 
     fn one_v2(&mut self, id: u32, at: u64, sink: &mut impl GameSink) -> Result<bool> {
-        let seg = match self.db.moves_segment() {
-            Ok(s) => s,
-            Err(e) => return self.failed(id, e, sink),
-        };
-        let seg_rec = match seg.record_into(at, &mut self.record) {
+        if self.native_frames.is_none() {
+            match self.db.moves_segment() {
+                Ok(seg) => {
+                    self.native_frames = Some(cbvault_format::twocbh::segment::SegmentReader::new(seg, 64 * 1024))
+                }
+                Err(e) => return self.failed(id, e, sink),
+            }
+        }
+        let seg_rec = match self.native_frames.as_mut().expect("initialized").record(at) {
             Ok(r) => r,
             Err(e) => return self.failed(id, e, sink),
         };
@@ -342,6 +347,7 @@ impl V2Chunk {
         self.keys.clear();
         self.buf.set_wants(want_keys, false);
         let window = db.v2_header_window(first, last, &mut self.header_scratch).ok();
+        let mut frames = None;
         for id in first..=last {
             if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
                 break;
@@ -362,7 +368,23 @@ impl V2Chunk {
                 self.entries.push(V2Entry::Skipped);
                 continue;
             }
-            let game = match db.game_with_header(header, &mut self.buf, false) {
+            if frames.is_none() {
+                match db.moves_segment() {
+                    Ok(seg) => frames = Some(cbvault_format::twocbh::segment::SegmentReader::new(seg, 64 * 1024)),
+                    Err(e) => {
+                        self.entries.push(V2Entry::Failed(e));
+                        continue;
+                    }
+                }
+            }
+            let frame = match frames.as_mut().expect("initialized").record(header.moves_offset()) {
+                Ok(frame) => frame,
+                Err(e) => {
+                    self.entries.push(V2Entry::Failed(e));
+                    continue;
+                }
+            };
+            let game = match db.game_from_native_frame(header, &mut self.buf, false, frame.record()) {
                 Ok(game) => game,
                 Err(e) => {
                     self.entries.push(V2Entry::Failed(e));

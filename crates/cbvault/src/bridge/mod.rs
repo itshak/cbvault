@@ -1135,16 +1135,31 @@ impl Database {
                 walk::resolve_names(&header, self.require_classic_entities()?, buf)?;
                 buf.view(id, header, self, want_annotations)
             }
-            Backend::TwoCbh(t) => {
+            Backend::TwoCbh(_) => {
                 let seg = self.moves_segment()?;
                 let seg_rec = seg.record_at(at)?;
-                let game =
-                    cbvault_format::twocbh::moves::GameMoves::from_record(&self.members.moves, seg_rec.record())?;
-                buf.walk_v2(id, at, &game)?;
-                walk::resolve_names_v2(&header, &t.entities, buf)?;
-                buf.view(id, header, self, want_annotations)
+                self.game_from_native_frame(header, buf, want_annotations, seg_rec.record())
             }
         }
+    }
+
+    // Shared decoding after the caller has validated a native frame. The
+    // stream may obtain it from read-ahead; random access still reads exactly
+    // the referenced record. No returned game borrows the move frame.
+    fn game_from_native_frame<'a>(
+        &'a self,
+        header: GameHeaderRef<'a>,
+        buf: &'a mut GameBuf,
+        want_annotations: bool,
+        frame: cbvault_format::twocbh::record::Record<'_>,
+    ) -> Result<GameRef<'a>> {
+        let Backend::TwoCbh(t) = &self.backend else {
+            return Err(Error::corrupt(self.base(), u64::from(header.id()), "native frame for classic database"));
+        };
+        let game = cbvault_format::twocbh::moves::GameMoves::from_record(&self.members.moves, frame)?;
+        buf.walk_v2(header.id(), header.moves_offset(), &game)?;
+        walk::resolve_names_v2(&header, &t.entities, buf)?;
+        buf.view(header.id(), header, self, want_annotations)
     }
 
     /// Exports game `id` as a PGN string, using `buf`'s annotation preference.
