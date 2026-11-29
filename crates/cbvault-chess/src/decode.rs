@@ -134,7 +134,7 @@ struct Walker<'v, S> {
     sink: &'v mut S,
     board: Board,
     pieces: Pieces,
-    stack: Vec<(Board, Pieces)>,
+    stack: &'v mut Vec<(Board, Pieces)>,
     stats: TreeStats,
     main: bool,
     ended: bool,
@@ -461,16 +461,50 @@ pub fn start_of(game: &GameMoves<'_>) -> Result<Start> {
     }
 }
 
+/// Reusable bounded variation storage for classic game walks.
+#[derive(Default)]
+pub struct WalkScratch {
+    stack: Vec<(Board, Pieces)>,
+}
+
+impl std::fmt::Debug for WalkScratch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WalkScratch").field("capacity", &self.stack.capacity()).finish()
+    }
+}
+
+impl WalkScratch {
+    /// Retained allocation in bytes, excluding the fixed context itself.
+    pub fn capacity_bytes(&self) -> usize {
+        self.stack.capacity() * std::mem::size_of::<(Board, Pieces)>()
+    }
+
+    /// Walk from an explicit start, reusing variation storage.
+    /// Every call starts with an empty stack, including after failures or stops.
+    pub fn walk(
+        &mut self,
+        what: GameRef,
+        game: &GameMoves<'_>,
+        start: &Start,
+        sink: &mut impl MoveSink,
+    ) -> Result<TreeStats> {
+        self.stack.clear();
+        let result = run(what, game, start, sink, &mut self.stack).0;
+        self.stack.clear();
+        result
+    }
+}
+
 /// Walks every line of the tree, checking each move, and reports it to `sink`
 /// in the stored order of the format: the main line first at each position.
 pub fn walk(what: GameRef, game: &GameMoves<'_>, sink: &mut impl MoveSink) -> Result<TreeStats> {
-    run(what, game, &start_as_played(what, game)?, sink).0
+    WalkScratch::default().walk(what, game, &start_as_played(what, game)?, sink)
 }
 
 /// [`walk`] from a start the caller has already worked out (and can hand to
 /// the sink itself, as [`crate::tree::decode_game_into`] does).
 pub fn walk_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &mut impl MoveSink) -> Result<TreeStats> {
-    run(what, game, start, sink).0
+    WalkScratch::default().walk(what, game, start, sink)
 }
 
 struct Silent;
@@ -494,7 +528,7 @@ pub fn start_as_played(what: GameRef, game: &GameMoves<'_>) -> Result<Start> {
         if setup.castling == 0x0f {
             break;
         }
-        let (result, missing) = run(what, game, &Start::Setup(setup.clone()), &mut Silent);
+        let (result, missing) = run(what, game, &Start::Setup(setup.clone()), &mut Silent, &mut Vec::new());
         let Some((color, kingside)) = missing.filter(|_| result.is_err()) else { break };
         let bit = 1 << super::start::castling_index_of(color, kingside);
         if setup.castling & bit != 0 {
@@ -521,6 +555,7 @@ fn run(
     game: &GameMoves<'_>,
     start: &Start,
     sink: &mut impl MoveSink,
+    stack: &mut Vec<(Board, Pieces)>,
 ) -> (Result<TreeStats>, Option<(Color, bool)>) {
     let setup = || -> Result<(&'static [u8; 256], bool, bool, Board, Pieces)> {
         let (table, pre, simple) = mode(game.mode())?;
@@ -547,7 +582,7 @@ fn run(
         sink,
         board,
         pieces,
-        stack: Vec::new(),
+        stack,
         stats: TreeStats { lines: 1, ..Default::default() },
         main: true,
         ended: false,

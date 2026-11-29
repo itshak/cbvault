@@ -229,8 +229,50 @@ pub fn walk_v2(what: GameRef, game: &GameMoves<'_>, sink: &mut impl MoveSink) ->
 
 /// Walks every line of a 2CBH move tree from an explicit start position.
 pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &mut impl MoveSink) -> Result<TreeStats> {
+    WalkScratch::default().walk(what, game, start, sink)
+}
+
+/// Reusable bounded variation storage for native 2CBH game walks.
+#[derive(Default)]
+pub struct WalkScratch {
+    stack: Vec<Board>,
+}
+
+impl std::fmt::Debug for WalkScratch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WalkScratch").field("capacity", &self.stack.capacity()).finish()
+    }
+}
+
+impl WalkScratch {
+    /// Retained allocation in bytes, excluding the fixed context itself.
+    pub fn capacity_bytes(&self) -> usize {
+        self.stack.capacity() * std::mem::size_of::<Board>()
+    }
+
+    /// Walk from an explicit start, resetting variation state even on failure.
+    pub fn walk(
+        &mut self,
+        what: GameRef,
+        game: &GameMoves<'_>,
+        start: &Start,
+        sink: &mut impl MoveSink,
+    ) -> Result<TreeStats> {
+        self.stack.clear();
+        let result = walk_with_stack(what, game, start, sink, &mut self.stack);
+        self.stack.clear();
+        result
+    }
+}
+
+fn walk_with_stack(
+    what: GameRef,
+    game: &GameMoves<'_>,
+    start: &Start,
+    sink: &mut impl MoveSink,
+    stack: &mut Vec<Board>,
+) -> Result<TreeStats> {
     let mut board = start_board(start)?;
-    let mut stack: Vec<Board> = Vec::new();
     let mut saved: Option<Board> = None;
     let mut stats = TreeStats { lines: 1, ..Default::default() };
     let mut main = true;

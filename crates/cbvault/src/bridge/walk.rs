@@ -18,7 +18,7 @@
 //! only the main line is kept, because that is the line the target database
 //! stores and the line the oracle replays.
 
-use cbvault_chess::decode::{GameRef as Walked, MoveSink, start_as_played, walk_from};
+use cbvault_chess::decode::{GameRef as Walked, MoveSink, start_as_played};
 use cbvault_chess::start::{Start, StartCache, start_board_cached};
 use cbvault_format::cbh::bytes::NameBuf;
 use cbvault_format::cbh::moves::GameMoves;
@@ -188,6 +188,8 @@ impl MoveSink for Line<'_, '_> {
 /// "per-chunk private buffers" of the parallel design live.
 #[derive(Debug, Default)]
 pub struct GameBuf {
+    classic_walk: cbvault_chess::decode::WalkScratch,
+    native_walk: cbvault_chess::v2::WalkScratch,
     line: MovesBuf,
     /// The white and black players, joined as `Last, First`: the two name
     /// fields are one record, and this is where they become one name.
@@ -394,7 +396,7 @@ impl GameBuf {
         let keep = self.want_keys;
         let MovesBuf { moves, keys } = &mut self.line;
         let mut line = Line { moves, keys, keep, main: true, predicate, stopped: false, stop_all: false };
-        walk_from(what, game, &start, &mut line)?;
+        self.classic_walk.walk(what, game, &start, &mut line)?;
         Ok(!line.stop_all)
     }
 
@@ -442,7 +444,7 @@ impl GameBuf {
         let keep = self.want_keys;
         let MovesBuf { moves, keys } = &mut self.line;
         let mut line = Line { moves, keys, keep, main: true, predicate, stopped: false, stop_all: false };
-        cbvault_chess::v2::walk_v2_from(what, game, &start, &mut line)?;
+        self.native_walk.walk(what, game, &start, &mut line)?;
         Ok(!line.stop_all)
     }
 

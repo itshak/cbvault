@@ -28,7 +28,7 @@ use rayon::prelude::*;
 use super::namebase::{Entities, Name};
 use super::sink::GameHeaderRef;
 use super::{Database, walk::Flow};
-use cbvault_chess::decode::{GameRef as Walked, MoveSink, TreeStats, start_as_played, walk_from};
+use cbvault_chess::decode::{GameRef as Walked, MoveSink, TreeStats, start_as_played};
 use cbvault_chess::start::{Start, StartCache, start_board_cached};
 use gigachess::Board;
 use std::collections::HashMap;
@@ -1566,6 +1566,7 @@ fn replay_ranges(
     let replay_chunk = |&(first, last): &(u32, u32)| -> Result<Replay> {
         let mut out = Replay::default();
         let mut cache = StartCache::new();
+        let mut walk = cbvault_chess::decode::WalkScratch::default();
         let mut record = Vec::new();
         // The cancel is asked before a chunk starts and every
         // `CANCEL_POLL_GAMES` games inside it, so a cancelled search stops
@@ -1602,7 +1603,7 @@ fn replay_ranges(
             };
             let what = Walked::at(header.id(), at);
             let keep_going = out.one(header.id(), query, &mut cache, start_as_played(what, &game), |start, sink| {
-                walk_from(what, &game, start, sink)
+                walk.walk(what, &game, start, sink)
             });
             if !keep_going {
                 out.cancelled = true;
@@ -1631,6 +1632,7 @@ fn for_each_position_key_range_v2(
     let replay_chunk = |&(first, last): &(u32, u32)| -> Result<Replay> {
         let mut out = Replay::default();
         let mut cache = StartCache::new();
+        let mut walk = cbvault_chess::v2::WalkScratch::default();
         if is_cancelled() {
             out.cancelled = true;
             return Ok(out);
@@ -1681,7 +1683,7 @@ fn for_each_position_key_range_v2(
             let what = Walked::at(id, at);
             let keep_going =
                 out.one(id, query, &mut cache, cbvault_chess::v2::decode_v2_start(&game), |start, sink| {
-                    cbvault_chess::v2::walk_v2_from(what, &game, start, sink)
+                    walk.walk(what, &game, start, sink)
                 });
             if !keep_going {
                 out.cancelled = true;

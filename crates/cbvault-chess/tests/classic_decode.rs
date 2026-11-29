@@ -319,3 +319,31 @@ fn promoted_overflow_native_2712614() {
     assert_eq!(buf.moves(), expected(&Board::startpos(), &tokens));
     assert_eq!(buf.stats().main_line_plies as usize, tokens.len());
 }
+
+#[test]
+fn reused_variation_storage_recovers_after_unterminated_game() {
+    use cbvault_chess::decode::WalkScratch;
+    use cbvault_chess::start::Start;
+    let board = Board::startpos();
+    let tokens = [Tok::Var, Tok::Mv("e2e4"), Tok::End, Tok::Mv("d2d4"), Tok::End];
+    let valid = record(&board, &tokens, 0);
+    let broken = record(&board, &tokens[..2], 0);
+    let plain = record(&board, &[Tok::Mv("g1f3"), Tok::End], 0);
+    let path = std::path::Path::new("scratch.cbg");
+    let mut scratch = WalkScratch::default();
+    let mut sink = MovesBuf::default();
+    for _ in 0..8 {
+        let game = GameMoves::parse(path, &broken).unwrap();
+        assert!(scratch.walk(GameRef::new(1), &game, &Start::Standard, &mut sink).is_err());
+        for bytes in [&valid, &plain] {
+            sink.clear();
+            let game = GameMoves::parse(path, bytes).unwrap();
+            let stats = scratch.walk(GameRef::new(2), &game, &Start::Standard, &mut sink).unwrap();
+            let reference = decode(bytes);
+            assert_eq!(stats, reference.stats());
+            assert_eq!(sink.moves(), reference.moves());
+            assert_eq!(sink.parents(), reference.parents());
+            assert_eq!(sink.is_main(), reference.is_main());
+        }
+    }
+}

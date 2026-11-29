@@ -299,3 +299,50 @@ fn v2_cache_policies_reject_pass_in_check() {
         assert_eq!(trace.positions.len(), 3);
     }
 }
+
+#[test]
+fn reused_variation_storage_recovers_after_error_and_stop() {
+    use cbvault_chess::v2::WalkScratch;
+    struct StopAtBranch(bool);
+    impl MoveSink for StopAtBranch {
+        fn play(&mut self, _: &Board, _: u16, _: bool) {}
+        fn played(&mut self, _: &Board) {}
+        fn branch(&mut self) {
+            self.0 = true;
+        }
+        fn resume(&mut self) {}
+        fn stopped(&self) -> bool {
+            self.0
+        }
+    }
+    let e4 = words(&mut Board::startpos(), "e2e4")[0];
+    let d4 = words(&mut Board::startpos(), "d2d4")[0];
+    let valid = [0xfffc, e4, 0xfffd, 0xffff, d4, 0xffff];
+    let broken = [0xfffc, e4, 0xfffd];
+    let plain = [0xfffc, d4, 0xffff];
+    let frame = |ws: &[u16]| framed(1, &ws.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>());
+    let raw = frame(&valid);
+    let broken = frame(&broken);
+    let plain = frame(&plain);
+    let path = Path::new("scratch.2cbg");
+    let game = GameMoves::parse(path, &raw).unwrap();
+    let bad = GameMoves::parse(path, &broken).unwrap();
+    let plain = GameMoves::parse(path, &plain).unwrap();
+    let mut scratch = WalkScratch::default();
+    for _ in 0..8 {
+        assert!(scratch.walk(GameRef::new(1), &bad, &Start::Standard, &mut CollectMoves(Vec::new())).is_err());
+        let mut stopped = StopAtBranch(false);
+        scratch.walk(GameRef::new(1), &game, &Start::Standard, &mut stopped).unwrap();
+        assert!(stopped.0);
+        for g in [&game, &plain] {
+            let mut actual = MovesBuf::default();
+            let mut expected = MovesBuf::default();
+            let stats = scratch.walk(GameRef::new(2), g, &Start::Standard, &mut actual).unwrap();
+            let reference = decode_v2_into(GameRef::new(2), g, &mut expected).unwrap();
+            assert_eq!(stats, reference);
+            assert_eq!(actual.moves(), expected.moves());
+            assert_eq!(actual.parents(), expected.parents());
+            assert_eq!(actual.is_main(), expected.is_main());
+        }
+    }
+}

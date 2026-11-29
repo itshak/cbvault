@@ -41,7 +41,7 @@ pub use parallel::{
 
 use std::io::{self, Write};
 
-use cbvault_chess::decode::{GameRef, MoveSink, start_as_played, walk_from};
+use cbvault_chess::decode::{GameRef, MoveSink, start_as_played};
 use cbvault_chess::start::{Start, StartCache, start_board_cached};
 use cbvault_format::cbh::GameAnnotations;
 use cbvault_format::cbh::bytes::NameBuf;
@@ -731,6 +731,8 @@ fn as_io(e: Error) -> io::Error {
 /// Writes PGN into a caller's sink, reusing its buffers from game to game.
 #[derive(Debug, Default)]
 pub struct PgnWriter {
+    classic_walk: cbvault_chess::decode::WalkScratch,
+    native_walk: cbvault_chess::v2::WalkScratch,
     tree: Tree,
     /// One game whole: its tags, its movetext, its result token and the blank
     /// line after it, so the sink is written once per game.
@@ -768,6 +770,9 @@ impl PgnWriter {
             + self.parts.capacity()
             + std::mem::size_of::<Names>()
             + self.starts.len() * std::mem::size_of::<(Start, Board)>()
+            + self.classic_walk.capacity_bytes()
+            + self.native_walk.capacity_bytes()
+            + self.steps.capacity() * size_of::<EmitStep>()
     }
 
     /// Writes game `game` of `header` as PGN: the tags, the movetext with its
@@ -797,7 +802,7 @@ impl PgnWriter {
         // buffer, written with one `write_all`: two buffers meant two calls
         // into the sink per game, eleven million times over.
         self.game.clear();
-        let stats = walk_from(what, game, &start, &mut self.tree).map_err(as_io)?;
+        let stats = self.classic_walk.walk(what, game, &start, &mut self.tree).map_err(as_io)?;
         write_tags(&mut self.game, header, entities, &start, &board, stats.total_plies, &mut self.names)
             .map_err(as_io)?;
         // An annotation record with no items writes nothing anywhere: no game
@@ -856,7 +861,7 @@ impl PgnWriter {
         let board = start_board_cached(&start, &mut self.starts).map_err(as_io)?;
         self.tree.clear();
         self.game.clear();
-        let stats = cbvault_chess::v2::walk_v2_from(what, game, &start, &mut self.tree).map_err(as_io)?;
+        let stats = self.native_walk.walk(what, game, &start, &mut self.tree).map_err(as_io)?;
         write_tags_v2(&mut self.game, header, entities, &start, &board, stats.total_plies, &mut self.names)
             .map_err(as_io)?;
         let anns = anns.filter(|a| !a.is_empty());

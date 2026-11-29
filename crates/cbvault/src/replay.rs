@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use cbvault_chess::decode::{GameRef, MoveSink, NULL_MOVE, TreeStats, start_as_played, walk_from};
+use cbvault_chess::decode::{GameRef, MoveSink, NULL_MOVE, TreeStats, start_as_played};
 use cbvault_chess::start::Start;
 use cbvault_format::cbh::{Batch, Headers, Wide};
 use cbvault_format::file::DbFile;
@@ -159,6 +159,7 @@ pub fn verify_parallel(
         let mut stats = ReplayStats::default();
         let mut counting = MoveCounter::default();
         let mut scratch = Vec::new();
+        let mut walk = cbvault_chess::decode::WalkScratch::default();
 
         let batch = match Batch::open(&headers, &cbg, wide.as_ref(), first, last) {
             Ok(b) => b,
@@ -220,7 +221,7 @@ pub fn verify_parallel(
                 Start::Standard
             };
 
-            let tree_stats: TreeStats = match walk_from(what, &game, &start, &mut counting) {
+            let tree_stats: TreeStats = match walk.walk(what, &game, &start, &mut counting) {
                 Ok(s) => s,
                 Err(e) => {
                     stats.failures += 1;
@@ -296,6 +297,7 @@ fn verify_parallel_v2(
     let run_chunk = |(first, last): (u32, u32)| -> ReplayStats {
         let mut stats = ReplayStats::default();
         let mut counting = MoveCounter::default();
+        let mut walk = cbvault_chess::v2::WalkScratch::default();
 
         for rec_id in first..=last {
             let header = match headers.record(rec_id) {
@@ -358,7 +360,7 @@ fn verify_parallel_v2(
                 }
             };
 
-            let tree_stats = match cbvault_chess::v2::walk_v2_from(what, &game, &start, &mut counting) {
+            let tree_stats = match walk.walk(what, &game, &start, &mut counting) {
                 Ok(s) => s,
                 Err(e) => {
                     stats.failures += 1;
