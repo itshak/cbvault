@@ -153,9 +153,9 @@ const CAPTURE_ORDER: [Captured; 6] =
 const PROMOTION_ORDER: [Piece; 4] = [Piece::Queen, Piece::Knight, Piece::Bishop, Piece::Rook];
 const PROMOTION_CAPTURES: [Captured; 4] = [Captured::Queen, Captured::Knight, Captured::Bishop, Captured::Rook];
 
-fn build() -> Vec<MoveWord> {
+fn build<T>(pack: impl Fn(MoveWord) -> T) -> Vec<T> {
     let mut t = Vec::with_capacity(FIRST_CASTLE_960 as usize);
-    t.push(MoveWord::Null); // word 0 is unused; never looked up
+    t.push(pack(MoveWord::Null)); // word 0 is unused; never looked up
     for color in [Color::White, Color::Black] {
         for (piece, dirs, slides) in [
             (Piece::King, KING_DIRS, false),
@@ -174,14 +174,14 @@ fn build() -> Vec<MoveWord> {
                             break;
                         }
                         for captured in CAPTURE_ORDER {
-                            t.push(MoveWord::Normal {
+                            t.push(pack(MoveWord::Normal {
                                 color,
                                 piece,
                                 from: sq(f, r),
                                 to: sq(nf, nr),
                                 captured,
                                 promotion: None,
-                            });
+                            }));
                         }
                         if !slides {
                             break;
@@ -210,14 +210,14 @@ fn build() -> Vec<MoveWord> {
                     promotion,
                 };
                 if rank == start {
-                    t.push(pawn(sq(f, r + 2 * d), Captured::Nothing, None));
-                    t.push(pawn(sq(f, r + d), Captured::Nothing, None));
+                    t.push(pack(pawn(sq(f, r + 2 * d), Captured::Nothing, None)));
+                    t.push(pack(pawn(sq(f, r + d), Captured::Nothing, None)));
                 } else if rank == pre {
                     for p in PROMOTION_ORDER {
-                        t.push(pawn(sq(f, r + d), Captured::Nothing, Some(p)));
+                        t.push(pack(pawn(sq(f, r + d), Captured::Nothing, Some(p))));
                     }
                 } else {
-                    t.push(pawn(sq(f, r + d), Captured::Nothing, None));
+                    t.push(pack(pawn(sq(f, r + d), Captured::Nothing, None)));
                 }
                 for df in [-1i8, 1] {
                     let nf = f + df;
@@ -228,15 +228,15 @@ fn build() -> Vec<MoveWord> {
                     if rank == pre {
                         for captured in PROMOTION_CAPTURES {
                             for p in PROMOTION_ORDER {
-                                t.push(pawn(to, captured, Some(p)));
+                                t.push(pack(pawn(to, captured, Some(p))));
                             }
                         }
                     } else {
                         for captured in &CAPTURE_ORDER[1..] {
-                            t.push(pawn(to, *captured, None));
+                            t.push(pack(pawn(to, *captured, None)));
                         }
                         if rank == ep {
-                            t.push(pawn(to, Captured::EnPassant, None));
+                            t.push(pack(pawn(to, Captured::EnPassant, None)));
                         }
                     }
                 }
@@ -250,14 +250,82 @@ fn build() -> Vec<MoveWord> {
         (Color::Black, CastleSide::Long),
         (Color::Black, CastleSide::Short),
     ] {
-        t.push(MoveWord::Castle { color, side });
+        t.push(pack(MoveWord::Castle { color, side }));
     }
     t
 }
 
-fn table() -> &'static [MoveWord] {
-    static TABLE: OnceLock<Vec<MoveWord>> = OnceLock::new();
-    TABLE.get_or_init(build)
+// Four-byte normal-word representation. Source/destination occupy
+// six bits each; color one, role three, capture three, promotion three.
+// All fields originate in the checked table generator, not file input.
+#[derive(Clone, Copy)]
+struct Packed(u32);
+
+impl Packed {
+    fn new(m: MoveWord) -> Self {
+        match m {
+            MoveWord::Normal { color, piece, from, to, captured, promotion } => Self(
+                u32::from(from)
+                    | (u32::from(to) << 6)
+                    | ((color as u32) << 12)
+                    | ((piece as u32) << 13)
+                    | ((captured as u32) << 16)
+                    | (promotion.map_or(0, |p| p as u32 + 1) << 19),
+            ),
+            // Only ordinary moves use this table; the generator's dummy
+            // and four standard castles are handled separately by word.
+            _ => Self(0),
+        }
+    }
+
+    #[inline]
+    fn unpack(self) -> MoveWord {
+        const COLORS: [Color; 2] = [Color::White, Color::Black];
+        const ROLES: [Piece; 8] = [
+            Piece::King,
+            Piece::Queen,
+            Piece::Knight,
+            Piece::Bishop,
+            Piece::Rook,
+            Piece::Pawn,
+            Piece::King,
+            Piece::King,
+        ];
+        const CAPTURES: [Captured; 8] = [
+            Captured::Nothing,
+            Captured::Queen,
+            Captured::Knight,
+            Captured::Bishop,
+            Captured::Rook,
+            Captured::Pawn,
+            Captured::EnPassant,
+            Captured::Nothing,
+        ];
+        const PROMOTIONS: [Option<Piece>; 8] = [
+            None,
+            Some(Piece::King),
+            Some(Piece::Queen),
+            Some(Piece::Knight),
+            Some(Piece::Bishop),
+            Some(Piece::Rook),
+            Some(Piece::Pawn),
+            None,
+        ];
+        let x = self.0;
+        MoveWord::Normal {
+            from: (x & 63) as u8,
+            to: ((x >> 6) & 63) as u8,
+            color: COLORS[((x >> 12) & 1) as usize],
+            piece: ROLES[((x >> 13) & 7) as usize],
+            captured: CAPTURES[((x >> 16) & 7) as usize],
+            promotion: PROMOTIONS[((x >> 19) & 7) as usize],
+        }
+    }
+}
+
+fn table() -> &'static [Packed] {
+    static TABLE: OnceLock<Vec<Packed>> = OnceLock::new();
+    TABLE.get_or_init(|| build(Packed::new))
 }
 
 /// Decodes a move word. Markers other than the null move, and piece words, return `None`.
@@ -265,14 +333,21 @@ pub fn decode(word: u16) -> Option<MoveWord> {
     match word {
         NULL_MOVE => Some(MoveWord::Null),
         0 => None,
-        w if w < FIRST_CASTLE_960 => Some(table()[w as usize]),
+        w if w < FIRST_CASTLE => Some(table()[w as usize].unpack()),
+        w if w < FIRST_CASTLE_960 => {
+            let k = w - FIRST_CASTLE;
+            Some(MoveWord::Castle {
+                color: if k < 2 { Color::White } else { Color::Black },
+                side: if k.is_multiple_of(2) { CastleSide::Long } else { CastleSide::Short },
+            })
+        }
         w if w < FIRST_PIECE_WORD => {
             let n = w - FIRST_CASTLE_960;
             let (position, k) = (n / 4, n % 4);
             Some(MoveWord::Castle960 {
                 position,
                 color: if k < 2 { Color::White } else { Color::Black },
-                side: if k % 2 == 0 { CastleSide::Long } else { CastleSide::Short },
+                side: if k.is_multiple_of(2) { CastleSide::Long } else { CastleSide::Short },
             })
         }
         _ => None,
@@ -281,7 +356,7 @@ pub fn decode(word: u16) -> Option<MoveWord> {
 
 fn words() -> &'static HashMap<MoveWord, u16> {
     static WORDS: OnceLock<HashMap<MoveWord, u16>> = OnceLock::new();
-    WORDS.get_or_init(|| table().iter().enumerate().skip(1).map(|(w, m)| (*m, w as u16)).collect())
+    WORDS.get_or_init(|| (1..FIRST_CASTLE_960).map(|w| (decode(w).expect("generated move"), w)).collect())
 }
 
 fn castle_index(color: Color, side: CastleSide) -> u16 {
@@ -306,7 +381,18 @@ mod tests {
     use super::*;
 
     fn first(pred: impl Fn(&MoveWord) -> bool) -> usize {
-        table().iter().skip(1).position(pred).unwrap() + 1
+        (1..FIRST_CASTLE_960).find(|&w| pred(&decode(w).unwrap())).unwrap() as usize
+    }
+
+    #[test]
+    fn packed_table_matches_original_generation() {
+        let original = build(|m| m);
+        assert_eq!(std::mem::size_of::<Packed>(), 4);
+        assert!(std::mem::size_of::<MoveWord>() > 4);
+        for (word, expected) in original.into_iter().enumerate().skip(1) {
+            assert_eq!(decode(word as u16), Some(expected), "{word:#06x}");
+        }
+        assert_eq!(decode(0), None);
     }
 
     #[test]
