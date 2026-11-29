@@ -16,7 +16,7 @@ use cbvault_format::ctg::position::{
     self, AlignedPad, CASTLE_BLACK_KING, CASTLE_BLACK_QUEEN, CASTLE_WHITE_KING, CASTLE_WHITE_QUEEN, MAX_ENCODED,
 };
 use cbvault_format::ctg::{Kind, Man, MoveCode, RawPosition};
-use gigachess::{Board, Color, Move, Role, Square};
+use gigachess::{Board, Board96Fields, Color, Move, Role, Square};
 
 /// A position in the book's stored form, with the transforms that produced it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -344,60 +344,44 @@ pub fn decode_move_with_legal(
 /// The stored position as a `gigachess` board with White to move, as the book
 /// sees it. `None` when it is not a valid chess position.
 pub fn board_of(raw: &RawPosition) -> Option<Board> {
-    let mut fen = [0u8; 96];
-    let mut len = 0usize;
-    let mut append = |bytes: &[u8]| {
-        fen[len..len + bytes.len()].copy_from_slice(bytes);
-        len += bytes.len();
-    };
-    for rank in (0..8).rev() {
-        let mut empty = 0;
-        for file in 0..8 {
-            match raw.squares[rank * 8 + file] {
-                None => empty += 1,
-                Some(m) => {
-                    if empty > 0 {
-                        append(&[b'0' + empty]);
-                        empty = 0;
-                    }
-                    let c = match m.kind {
-                        Kind::Pawn => 'p',
-                        Kind::Knight => 'n',
-                        Kind::Bishop => 'b',
-                        Kind::Rook => 'r',
-                        Kind::Queen => 'q',
-                        Kind::King => 'k',
-                    };
-                    append(&[if m.white { c.to_ascii_uppercase() } else { c } as u8]);
-                }
-            }
-        }
-        if empty > 0 {
-            append(&[b'0' + empty]);
-        }
-        if rank > 0 {
-            append(b"/");
-        }
+    let mut roles = [0u64; 6];
+    let mut colors = [0u64; 2];
+    let mut kings = [255u8; 2];
+    for (sq, piece) in raw.squares.iter().enumerate() {
+        let Some(man) = piece else { continue };
+        let color = if man.white { Color::White } else { Color::Black };
+        let role = match man.kind {
+            Kind::Pawn => Role::Pawn, Kind::Knight => Role::Knight,
+            Kind::Bishop => Role::Bishop, Kind::Rook => Role::Rook,
+            Kind::Queen => Role::Queen, Kind::King => Role::King,
+        };
+        roles[role.index()] |= 1u64 << sq;
+        colors[color.index()] |= 1u64 << sq;
+        if role == Role::King { kings[color.index()] = sq as u8; }
     }
-    append(b" w ");
-    let rights =
-        [(CASTLE_WHITE_KING, 'K'), (CASTLE_WHITE_QUEEN, 'Q'), (CASTLE_BLACK_KING, 'k'), (CASTLE_BLACK_QUEEN, 'q')];
-    for (m, c) in rights {
-        if raw.castling & m != 0 {
-            append(&[c as u8]);
-        }
+    let rights = raw.castling & 15;
+    let mut castling_rooks = [0u8;4];
+    // Preserve parser's X-FEN selection for valid nonstandard positions:
+    // outermost rook on the named wing of the king.
+    for (i,(color,kingside)) in [(Color::White,true),(Color::White,false),(Color::Black,true),(Color::Black,false)].into_iter().enumerate() {
+        if rights & (1 << i) == 0 { continue; }
+        let king = kings[color.index()];
+        if king >= 64 { return None; }
+        let rank = king >> 3;
+        let rooks = roles[Role::Rook.index()] & colors[color.index()] & (255u64 << (8*rank));
+        if rooks == 0 { return None; }
+        let sq = if kingside {63-rooks.leading_zeros() as u8} else {rooks.trailing_zeros() as u8};
+        if (sq&7) == (king&7) || ((sq&7) > (king&7)) != kingside { return None; }
+        castling_rooks[i] = sq;
     }
-    if raw.castling & 0xf == 0 {
-        append(b"-");
-    }
-    match raw.ep_file {
-        Some(f) => {
-            append(&[b' ', b'a' + (f & 7)]);
-            append(b"6 0 1");
-        }
-        None => append(b" - 0 1"),
-    }
-    gigachess::fen::parse_fen(std::str::from_utf8(&fen[..len]).ok()?).ok()
+    let chess960 = rights != 0 && (kings != [60,4] ||
+        castling_rooks.iter().enumerate().any(|(i,&sq)| rights & (1<<i) != 0 && sq != [7,0,63,56][i]));
+    Board::from_board96_fields(Board96Fields {
+        roles, colors, kings, castling_rooks, turn: Color::White,
+        rights, ep: raw.ep_file.map_or(255, |f| 40+(f&7)),
+        halfmove: 0, fullmove: 1, chess960,
+    }).ok()
+
 }
 
 /// Decode a raw byte using the already generated complete legal move list.

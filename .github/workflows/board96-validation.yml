@@ -1,0 +1,24 @@
+name: CBVault shared native Board96 integration
+on:
+  push:
+    branches: [feat/board96-direct-import]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+      - run: cargo test --locked --workspace
+      - run: cargo tree --locked -i gigachess

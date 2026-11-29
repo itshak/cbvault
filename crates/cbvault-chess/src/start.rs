@@ -9,14 +9,13 @@
 //!
 //! Ported from `cbformat`'s `cbh/moves.rs` and `replay/mod.rs` (MIT,
 //! `oschess-cb-bridge` @ `ca9e8f8e`); re-based on `gigachess`: positions are
-//! built from Shredder-FEN through `gigachess::fen`, and the Chess960
+//! built directly using GigaChess Board96Fields, and the Chess960
 //! numbering is generated here so that a record's stored position can be
 //! checked against the position its number names. See `docs/provenance.md`.
 
 use cbvault_format::error::{Error, Result};
-use gigachess::fen::parse_fen;
 use gigachess::types::{CASTLE_BK, CASTLE_BQ, CASTLE_WK, CASTLE_WQ};
-use gigachess::{Board, Color, Role, Square};
+use gigachess::{Board, Board96Fields, Color, Role, Square};
 
 /// Where a game starts.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -221,10 +220,8 @@ fn decode_board(bits: &[u8]) -> Result<[Option<(Color, Role)>; 64]> {
 
 /// The board a game starts from.
 ///
-/// Positions other than the standard one are built through
-/// `gigachess::fen::parse_fen` with Shredder-FEN castling letters, so the one
-/// chess core decides what the position means; the text stays inside a stack
-/// buffer.
+/// Build nonstandard starts directly into the shared native Board96.
+/// GigaChess validates the state and computes both caches.
 pub fn start_board(start: &Start) -> Result<Board> {
     match start {
         Start::Standard => Ok(standard_board()),
@@ -328,22 +325,34 @@ pub fn start_board_cached(start: &Start, cache: &mut StartCache) -> Result<Board
 /// rights the position can hold, the en-passant square when it can be used,
 /// and the move number.
 fn setup_board(setup: &Setup, ep_file: Option<u8>) -> Result<Board> {
-    let mut fen = Fen::new();
-    fen.placement(&setup.pieces);
-    fen.byte(b' ');
-    fen.byte(if setup.side_to_move == Color::White { b'w' } else { b'b' });
-    fen.byte(b' ');
-    fen.castling(setup);
-    fen.byte(b' ');
-    fen.en_passant(setup, ep_file);
-    fen.byte(b' ');
-    fen.number(0);
-    fen.byte(b' ');
-    // `gigachess` reads a fullmove from 1; a stored 0 is written only in the
-    // PGN's FEN tag (`pgn::write_tags::fen_tag`), never parsed back.
-    fen.number(setup.move_number.max(1));
-    let text = fen.text().ok_or_else(|| bad("the position does not fit a FEN"))?;
-    parse_fen(text).map_err(|e| bad(&format!("set-up position: {e}")))
+    let mut roles = [0u64; 6];
+    let mut colors = [0u64; 2];
+    let mut kings = [255u8; 2];
+    for (sq, piece) in setup.pieces.iter().enumerate() {
+        if let Some((color, role)) = *piece {
+            let bit = 1u64 << sq;
+            roles[role.index()] |= bit;
+            colors[color.index()] |= bit;
+            if role == Role::King {
+                kings[color.index()] = sq as u8;
+            }
+        }
+    }
+    let rights = setup.castling_bits();
+    let mut castling_rooks = [0u8; 4];
+    for (i, (color, kingside)) in [(Color::White, true), (Color::White, false), (Color::Black, true), (Color::Black, false)].into_iter().enumerate() {
+        if rights & (1 << i) != 0 {
+            castling_rooks[i] = back_rank(color) * 8 + setup.rook_file(color, kingside).ok_or_else(|| bad("missing castling rook"))?;
+        }
+    }
+    let chess960 = rights != 0 && (kings != [60,4] ||
+        castling_rooks.iter().enumerate().any(|(i,&sq)| rights & (1<<i) != 0 && sq != [7,0,63,56][i]));
+    Board::from_board96_fields(Board96Fields {
+        roles, colors, kings, castling_rooks, turn: setup.side_to_move,
+        rights, ep: usable_ep(setup, ep_file).unwrap_or(255),
+        halfmove: 0, fullmove: setup.move_number.max(1), chess960,
+    }).map_err(|e| bad(&format!("set-up position: {e}")))
+
 }
 
 /// The en-passant square a stored file names, when a capture onto it is
@@ -373,99 +382,6 @@ fn usable_ep(setup: &Setup, file: Option<u8>) -> Option<u8> {
 
 fn bad(what: &str) -> Error {
     Error::corrupt("<.cbg>", 0, what)
-}
-
-/// A FEN written into a stack buffer: the pieces, the side, the rights, the
-/// en-passant square and the clocks.
-struct Fen {
-    bytes: [u8; 128],
-    len: usize,
-}
-
-impl Fen {
-    fn new() -> Fen {
-        Fen { bytes: [0; 128], len: 0 }
-    }
-    fn byte(&mut self, b: u8) {
-        if let Some(slot) = self.bytes.get_mut(self.len) {
-            *slot = b;
-            self.len += 1;
-        }
-    }
-    fn number(&mut self, v: u16) {
-        let mut digits = [0u8; 5];
-        let (mut v, mut n) = (v, 0);
-        loop {
-            digits[n] = b'0' + (v % 10) as u8;
-            n += 1;
-            v /= 10;
-            if v == 0 {
-                break;
-            }
-        }
-        for i in (0..n).rev() {
-            self.byte(digits[i]);
-        }
-    }
-    /// The placement, rank 8 first, run-length encoded.
-    fn placement(&mut self, pieces: &[Option<(Color, Role)>; 64]) {
-        for rank in (0..8u8).rev() {
-            let mut empty = 0u8;
-            for file in 0..8u8 {
-                match pieces[Square::from_coords(file, rank).index()] {
-                    Some((color, role)) => {
-                        if empty > 0 {
-                            self.byte(b'0' + empty);
-                            empty = 0;
-                        }
-                        let c = role.char_upper() as u8;
-                        self.byte(if color == Color::White { c } else { c + 32 });
-                    }
-                    None => empty += 1,
-                }
-            }
-            if empty > 0 {
-                self.byte(b'0' + empty);
-            }
-            if rank > 0 {
-                self.byte(b'/');
-            }
-        }
-    }
-    /// The castling field: a Shredder-FEN file letter per right, or `-`.
-    fn castling(&mut self, setup: &Setup) {
-        let mut any = false;
-        for (color, kingside) in
-            [(Color::White, false), (Color::White, true), (Color::Black, false), (Color::Black, true)]
-        {
-            if setup.castling & (1 << castling_index_of(color, kingside)) == 0 {
-                continue;
-            }
-            if let Some(file) = setup.rook_file(color, kingside) {
-                let letter = b'A' + file;
-                self.byte(if color == Color::White { letter } else { letter + 32 });
-                any = true;
-            }
-        }
-        if !any {
-            self.byte(b'-');
-        }
-    }
-    /// The en-passant field.
-    fn en_passant(&mut self, setup: &Setup, file: Option<u8>) {
-        match usable_ep(setup, file) {
-            Some(square) => {
-                let square = Square(square);
-                let [file, rank] = square.to_alg();
-                self.byte(file);
-                self.byte(rank);
-            }
-            None => self.byte(b'-'),
-        }
-    }
-    fn text(&self) -> Option<&str> {
-        std::str::from_utf8(self.bytes.get(..self.len)?).ok()
-    }
 }
 
 /// Takes the `at`th of the `len` free files, keeping the rest free.
@@ -585,6 +501,23 @@ mod tests {
         };
         for color in [Color::White, Color::Black] {
             assert_eq!(board.castling_rook_square(castle_right_bit(color, true)).to_alg(), kingside_rook(color));
+        }
+    }
+}
+
+#[cfg(test)]
+mod board96_contract {
+    use super::*;
+    #[test]
+    fn all_960_direct_starts_match_explicit_fen_and_wire() {
+        for id in 0..960 {
+            let b = start_board(&Start::Chess960(id)).unwrap();
+            let wire = b.to_board96().unwrap();
+            let rebuilt = Board::from_board96(&wire).unwrap();
+            let fen_rebuilt = gigachess::fen::parse_fen(&b.to_fen()).unwrap();
+            assert_eq!(wire, rebuilt.to_board96().unwrap(), "binary {id}");
+            assert_eq!(wire, fen_rebuilt.to_board96().unwrap(), "FEN {id}");
+            assert_eq!(b.legal_moves(), rebuilt.legal_moves(), "moves {id}");
         }
     }
 }
