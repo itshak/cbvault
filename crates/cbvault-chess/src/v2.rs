@@ -266,7 +266,8 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
                 // Match the classic decoder: maintain only the caches requested
                 // by the sink. All four entry points validate legality, including
                 // null moves (which test fresh king attacks, not cached checkers).
-                let result = match (sink.wants_zobrist(), sink.wants_checkers()) {
+                let keep_caches = main || sink.wants_variation_caches();
+                let result = match (keep_caches && sink.wants_zobrist(), keep_caches && sink.wants_checkers()) {
                     (true, true) => board.play(mv),
                     (true, false) => board.play_hashed(mv),
                     (false, true) => board.play_checkered(mv),

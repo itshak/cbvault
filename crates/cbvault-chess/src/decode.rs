@@ -72,6 +72,15 @@ pub trait MoveSink {
         false
     }
 
+    /// Whether requested board caches must also be maintained in variations.
+    /// Defaults to true, preserving existing consumers' complete cache contract.
+    /// A mainline-only sink may return false if it never observes cached
+    /// hashes or checkers after the first end-of-line (including callbacks).
+    /// Every variation move is still decoded and checked for legality.
+    fn wants_variation_caches(&self) -> bool {
+        true
+    }
+
     /// Whether this sink reads the cached checkers bitboard off the position a
     /// move leaves behind — which `Board::in_check` is, at O(1), and therefore
     /// what `gigachess`'s `san::check_mate_suffix` reads.
@@ -222,7 +231,8 @@ impl<S: MoveSink> Walker<'_, S> {
         // `attackers_to` refresh per ply, measured over 883M plies of the
         // reference database. Sinks that want neither keep `play_fast`, which is
         // the replay verifier — it validates legality and nothing else.
-        let res = match (self.sink.wants_zobrist(), self.sink.wants_checkers()) {
+        let keep_caches = self.main || self.sink.wants_variation_caches();
+        let res = match (keep_caches && self.sink.wants_zobrist(), keep_caches && self.sink.wants_checkers()) {
             (true, true) => self.board.play(mv).map(|_| ()),
             (true, false) => self.board.play_hashed(mv).map(|_| ()),
             (false, true) => self.board.play_checkered(mv).map(|_| ()),
