@@ -156,7 +156,7 @@ pub fn verify_parallel(
     // One `.cbj` rule everywhere: skipped below 2^32 like the export path
     // (`Wide::open_auto`), enforced above it. `verify` used to ignore `.cbj`
     // entirely, so a `.cbj`/`.cbh` disagreement passed here and failed there.
-    let wide = Wide::open_auto(base);
+    let wide = Wide::open_auto(base)?;
     let total = headers.records();
 
     let batch_size = verification_batch(total, threads, batch_size);

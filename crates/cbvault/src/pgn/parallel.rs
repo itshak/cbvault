@@ -183,8 +183,8 @@ pub fn export_span_report_with_options(
     let entities = Entities::open(base)?;
     let annotations = Annotations::open(base)?;
     // See `Database::open`: skip the `.cbj` below 4 GiB; `CBVAULT_WIDE=on` forces it.
-    let wide = Wide::open_auto(base);
-    let cbj = if options.gui_tags {
+    let wide = Wide::open_auto(base)?;
+    let cbj = if options.gui_tags && wide.is_none() {
         match cbvault_format::cbh::cbj::Cbj::open(base) {
             Ok(c) => Some(c),
             Err(cbvault_format::error::Error::MissingFile { .. }) => None,
@@ -241,7 +241,7 @@ pub fn export_span_report_with_options(
                 &entities,
                 &annotations,
                 wide.as_ref(),
-                cbj.as_ref(),
+                if options.gui_tags { wide.as_ref().map(Wide::cbj).or(cbj.as_ref()) } else { None },
                 &cbg,
                 first,
                 last,

@@ -122,3 +122,40 @@ fn wide_offsets_extend_the_short_ones() {
         other => panic!("expected MissingFile, got {other:?}"),
     }
 }
+
+#[test]
+fn shared_cbj_reader_preserves_wide_offsets_and_metadata() {
+    use cbvault_format::{cbh::cbj::Cbj, file::ReadMode};
+    let db = TempDb::create("cbj-shared");
+    let moves = (1i64 << 32) + 26;
+    let anns = (2i64 << 32) + 42;
+    let mut bytes = cbj_file(120, 1, moves, anns);
+    bytes[32..36].copy_from_slice(&7i32.to_be_bytes());
+    bytes[36..40].copy_from_slice(&(-1i32).to_be_bytes());
+    bytes[32 + 0x50..32 + 0x58].copy_from_slice(&0x123456789u64.to_be_bytes());
+    db.write(".cbj", &bytes);
+    for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+        let wide = Wide::open_with_mode(&db.base(), mode).unwrap();
+        let meta = wide.cbj().checked_entry(1, (26, 42)).unwrap().unwrap();
+        assert_eq!((meta.moves_offset, meta.annotations_offset), (moves as u64, anns as u64));
+        assert_eq!(wide.offsets(1, (26, 42)).unwrap(), (meta.moves_offset, meta.annotations_offset));
+        assert_eq!(meta.white_team, Some(7));
+        assert_eq!(meta.black_team, None);
+        assert_eq!(meta.game_id, 0x123456789);
+        assert!(wide.offsets(1, (27, 42)).is_err());
+        assert!(wide.cbj().checked_entry(1, (27, 42)).is_err());
+        assert!(Cbj::open_with_mode(&db.base(), mode).unwrap().entry(2).unwrap().is_none());
+    }
+}
+
+#[test]
+fn short_cbj_entries_remain_valid_metadata_but_not_wide_readers() {
+    use cbvault_format::{cbh::cbj::Cbj, file::ReadMode};
+    let db = TempDb::create("cbj-short");
+    db.write(".cbj", &cbj_file(8, 1, 0, 0));
+    for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+        let cbj = Cbj::open_with_mode(&db.base(), mode).unwrap();
+        assert!(cbj.checked_entry(1, (26, 42)).unwrap().is_some());
+        assert!(Wide::open_with_mode(&db.base(), mode).is_err());
+    }
+}

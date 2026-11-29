@@ -484,7 +484,7 @@ impl Database {
 
         let headers = CbhHeaders::open_path_with_mode(sibling(&stem, ".cbh"), read_mode)?;
         let entities = Entities::open_with_mode(&stem, read_mode)?;
-        let wide = Wide::open_auto_with_mode(&stem, read_mode);
+        let wide = Wide::open_auto_with_mode(&stem, read_mode)?;
         let flags = match Flags::open_path_with_mode(sibling(&stem, ".flags"), read_mode) {
             Ok(flags) => Some(flags),
             Err(Error::MissingFile { .. }) => None,
@@ -633,6 +633,9 @@ impl Database {
     pub fn cbj(&self) -> Result<Option<&cbvault_format::cbh::cbj::Cbj>> {
         match &self.backend {
             Backend::Classic(c) => {
+                if let Some(wide) = c.wide.as_ref() {
+                    return Ok(Some(wide.cbj()));
+                }
                 if self.members.wide.is_none() {
                     return Ok(None);
                 }

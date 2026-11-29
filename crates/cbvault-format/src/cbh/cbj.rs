@@ -26,6 +26,7 @@ const HEADER: u64 = 32;
 const MIN_RECORD: u64 = 8;
 /// Maximum bytes read from one `.cbj` record into the stack buffer.
 const STACK_RECORD: usize = 120;
+pub(super) const WIDE_PREFIX: usize = 0x26;
 
 /// Decoded extended metadata from one 1-based `.cbj` record.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -85,7 +86,8 @@ impl Cbj {
         if (record as i64) < MIN_RECORD as i64 || record > 4096 {
             return Err(Error::corrupt(&path, 4, format!(".cbj record size {record} is invalid")));
         }
-        Ok(Self { file, version, record: record as u64, count: count.max(0) as u32 })
+        let count = u32::try_from(count).map_err(|_| Error::corrupt(&path, 8, "negative .cbj record count"))?;
+        Ok(Self { file, version, record: record as u64, count })
     }
 
     /// File format version reported in the `.cbj` header.
@@ -108,12 +110,33 @@ impl Cbj {
         self.file.path()
     }
 
-    /// Read an entry and verify offsets against the corresponding classic
-    /// header. Older short records need not contain either wide field.
-    pub fn checked_entry(&self, id: u32, short: (u32, u32)) -> Result<Option<CbjEntry>> {
-        let Some(entry) = self.entry(id)? else { return Ok(None) };
-        if (self.record >= 0x26 && entry.moves_offset as u32 != short.0)
-            || (self.record >= 0x14 && entry.annotations_offset as u32 != short.1)
+    // Shared prefix reader. Wide replay reads only the offset prefix;
+    // metadata reads the longer prefix without a second physical parser.
+    fn prefix<'a>(&'a self, id: u32, scratch: &'a mut [u8]) -> Result<&'a [u8]> {
+        let at = HEADER + self.record * u64::from(id - 1);
+        if let Some(mapped) = self.file.slice_at(at, scratch.len()) {
+            return Ok(mapped);
+        }
+        self.file.read_exact(at, scratch)?;
+        Ok(scratch)
+    }
+
+    fn offset_fields(&self, id: u32, r: &[u8]) -> Result<(u64, u64)> {
+        let long = |o: usize| i64::from_be_bytes(r[o..o + 8].try_into().unwrap_or_default());
+        let moves = if r.len() >= WIDE_PREFIX {
+            u64::try_from(long(0x1e)).map_err(|_| {
+                Error::corrupt(self.path(), HEADER + self.record * u64::from(id - 1) + 0x1e, "negative move offset")
+            })?
+        } else {
+            0
+        };
+        let anns = if r.len() >= 0x14 { long(0x0c).max(0) as u64 } else { 0 };
+        Ok((moves, anns))
+    }
+
+    fn validate_offsets(&self, id: u32, offsets: (u64, u64), short: (u32, u32)) -> Result<()> {
+        if (self.record >= WIDE_PREFIX as u64 && offsets.0 as u32 != short.0)
+            || (self.record >= 0x14 && offsets.1 as u32 != short.1)
         {
             return Err(Error::corrupt(
                 self.path(),
@@ -121,6 +144,24 @@ impl Cbj {
                 format!("game {id}: the offsets of .cbj and .cbh disagree"),
             ));
         }
+        Ok(())
+    }
+
+    pub(super) fn wide_offsets(&self, id: u32, short: (u32, u32)) -> Result<(u64, u64)> {
+        if id == 0 || id > self.count {
+            return Ok((u64::from(short.0), u64::from(short.1)));
+        }
+        let mut scratch = [0u8; WIDE_PREFIX];
+        let offsets = self.offset_fields(id, self.prefix(id, &mut scratch)?)?;
+        self.validate_offsets(id, offsets, short)?;
+        Ok(offsets)
+    }
+
+    /// Read an entry and verify offsets against the corresponding classic
+    /// header. Older short records need not contain either wide field.
+    pub fn checked_entry(&self, id: u32, short: (u32, u32)) -> Result<Option<CbjEntry>> {
+        let Some(entry) = self.entry(id)? else { return Ok(None) };
+        self.validate_offsets(id, (entry.moves_offset, entry.annotations_offset), short)?;
         Ok(Some(entry))
     }
 
@@ -130,28 +171,15 @@ impl Cbj {
         if id == 0 || id > self.count {
             return Ok(None);
         }
-        let at = HEADER + self.record * u64::from(id - 1);
         let want = (self.record as usize).min(STACK_RECORD);
         let mut scratch = [0u8; STACK_RECORD];
-        let r = if let Some(mapped) = self.file.slice_at(at, want) {
-            mapped
-        } else {
-            let buf = &mut scratch[..want];
-            self.file.read_exact(at, buf)?;
-            buf
-        };
+        let r = self.prefix(id, &mut scratch[..want])?;
         let i32_be = |o: usize| i32::from_be_bytes([r[o], r[o + 1], r[o + 2], r[o + 3]]);
-        let i64_be = |o: usize| i64::from_be_bytes(r[o..o + 8].try_into().unwrap_or_default());
         let u64_be = |o: usize| u64::from_be_bytes(r[o..o + 8].try_into().unwrap_or_default());
 
         let wt = i32_be(0x00);
         let bt = i32_be(0x04);
-        let annotations_offset = if want >= 0x14 { i64_be(0x0c).max(0) as u64 } else { 0 };
-        let moves_offset = if want >= 0x26 {
-            u64::try_from(i64_be(0x1e)).map_err(|_| Error::corrupt(self.path(), at + 0x1e, "negative move offset"))?
-        } else {
-            0
-        };
+        let (moves_offset, annotations_offset) = self.offset_fields(id, r)?;
         let game_id = if want >= 0x58 { u64_be(0x50) } else { 0 };
 
         Ok(Some(CbjEntry {

@@ -12,20 +12,13 @@
 
 use std::path::Path;
 
-use crate::error::{Error, Result, Role};
-use crate::file::DbFile;
+use super::cbj::{Cbj, WIDE_PREFIX};
+use crate::error::{Error, Result};
 
-/// The header before the first extended record.
-const HEADER: u64 = 32;
-/// The shortest record that holds both offsets.
-pub(super) const MIN_RECORD: u64 = 0x1e + 8;
-
-/// The `.cbj` file of a database whose `.cbg` or `.cba` is over 4 GiB.
+/// Wide-offset policy view of the shared physical CBJ reader.
 #[derive(Debug)]
 pub struct Wide {
-    file: DbFile,
-    record: u64,
-    count: u32,
+    cbj: Cbj,
 }
 
 /// Whether the `.cbj` wide index is force-disabled at runtime for testing.
@@ -59,23 +52,26 @@ impl Wide {
     /// offsets in 32 bits, so mapping the 1.3 GB `.cbj` of the reference
     /// database only re-validates what `.cbh` already says, 11 million times.
     /// The check costs two `stat`s, no mapping and no reads.
-    pub fn open_auto(stem: &Path) -> Option<Self> {
+    pub fn open_auto(stem: &Path) -> Result<Option<Self>> {
         Self::open_auto_with_mode(stem, crate::file::ReadMode::from_environment())
     }
 
     /// Automatically open the wide-offset file with explicit I/O policy.
-    pub fn open_auto_with_mode(stem: &Path, mode: crate::file::ReadMode) -> Option<Self> {
+    pub fn open_auto_with_mode(stem: &Path, mode: crate::file::ReadMode) -> Result<Option<Self>> {
         if wide_disabled() {
-            return None;
+            return Ok(None);
         }
-        if !wide_forced() {
-            let cbg = file_size(&super::sibling(stem, ".cbg")).unwrap_or(u64::MAX);
-            let cba = file_size(&super::sibling(stem, ".cba")).unwrap_or(u64::MAX);
-            if cbg < (1u64 << 32) && cba < (1u64 << 32) {
-                return None;
-            }
+        let cbg = file_size(&super::sibling(stem, ".cbg"));
+        let cba = file_size(&super::sibling(stem, ".cba"));
+        let required = cbg.into_iter().chain(cba).any(|n| n >= 1u64 << 32);
+        if !required && !wide_forced() && cbg.is_some() && cba.is_some() {
+            return Ok(None);
         }
-        Wide::open_with_mode(stem, mode).ok()
+        match Self::open_with_mode(stem, mode) {
+            Ok(w) => Ok(Some(w)),
+            Err(Error::MissingFile { .. }) if !required && !wide_forced() => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     /// Opens the `.cbj` beside `stem` (resolved case-insensitively).
@@ -85,55 +81,27 @@ impl Wide {
 
     /// Open the wide-offset file with explicit I/O policy.
     pub fn open_with_mode(stem: &Path, mode: crate::file::ReadMode) -> Result<Self> {
-        let path = super::sibling(stem, ".cbj");
-        let file = match DbFile::open_with_mode(path.clone(), mode) {
-            Ok(f) => f,
-            Err(Error::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
-                return Err(Error::MissingFile { path, role: Role::Optional });
-            }
-            Err(e) => return Err(e),
-        };
-        if file.len()? < HEADER {
-            return Err(Error::corrupt(&path, 0, "shorter than its header"));
+        let cbj = Cbj::open_with_mode(stem, mode)?;
+        if cbj.record_size() < WIDE_PREFIX as u64 {
+            return Err(Error::corrupt(cbj.path(), 4, "record holds no 64-bit offsets"));
         }
-        let h = file.read(0, HEADER as usize)?;
-        let int = |o: usize| i32::from_le_bytes(h[o..o + 4].try_into().unwrap_or_default());
-        let (record, count) = (int(4), int(8));
-        if i64::from(record) < MIN_RECORD as i64 || record > 4096 {
-            return Err(Error::corrupt(&path, 4, format!("record size {record} holds no 64-bit offsets")));
-        }
-        Ok(Wide { file, record: record as u64, count: count.max(0) as u32 })
+        Ok(Self { cbj })
+    }
+
+    /// Borrow the physical reader for extended metadata without reopening.
+    pub fn cbj(&self) -> &Cbj {
+        &self.cbj
     }
 
     /// Records the file names.
     pub fn records(&self) -> u32 {
-        self.count
+        self.cbj.records()
     }
 
     /// The `.cbg` and `.cba` offsets of game `id`, checked against the low 32
     /// bits `.cbh` holds, `short` of them. A game past the records the file
     /// holds keeps the `.cbh` offsets, as ChessBase gives it default values.
     pub fn offsets(&self, id: u32, short: (u32, u32)) -> Result<(u64, u64)> {
-        if id == 0 || id > self.count {
-            return Ok((u64::from(short.0), u64::from(short.1)));
-        }
-        let at = HEADER + self.record * u64::from(id - 1);
-        // Into a stack buffer rather than `read`, which allocates. This is
-        // called once per record over the whole database — 11 million times on
-        // the reference set — so the `Vec` it used to build was 11 million
-        // short-lived allocations on the hottest path in the `.cbj` reader.
-        let mut r = [0u8; MIN_RECORD as usize];
-        self.file.read_exact(at, &mut r)?;
-        let long = |o: usize| i64::from_be_bytes(r[o..o + 8].try_into().unwrap_or_default());
-        let (moves, annotations) = (long(0x1e), long(0x0c).max(0));
-        let agrees = |wide: i64, short: u32| wide >= 0 && wide as u64 & 0xffff_ffff == u64::from(short);
-        if !agrees(moves, short.0) || !agrees(annotations, short.1) {
-            return Err(Error::corrupt(
-                self.file.path(),
-                at,
-                format!("game {id}: the offsets of .cbj and .cbh disagree"),
-            ));
-        }
-        Ok((moves as u64, annotations as u64))
+        self.cbj.wide_offsets(id, short)
     }
 }
