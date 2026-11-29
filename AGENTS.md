@@ -77,3 +77,11 @@ a hot path.
 ## Related projects
 
 - Downstream chess applications and consumer pipelines: read-only reference databases and streaming conversion.
+
+## GitHub CI policy
+
+CBVault is a public open-source project. Do not apply private-project CI-minute
+conservation rules here. Run cross-platform tests and benchmarks frequently,
+including intermediate optimization experiments when useful; prioritize correctness,
+reproducibility and complete performance evidence. Never upload licensed/private
+ChessBase databases or their private reference exports to public CI.

@@ -3,7 +3,7 @@
 - [x] 1.1 Record original PR #9 head and both original commit authors; freeze latest release candidate B, document any divergence from initial 2d15c7c; inspect PR #9 status and contributor feedback. Import preserving authorship and license, no fork writes.
 - [ ] 1.2 Reconcile imported search-game-data OpenSpec with this superset; create feature/flag/test parity ledger and record intentional corrections. Validate both deltas; avoid conflicting requirements. Do not archive unfinished work.
 - [ ] 1.3 Establish reproducible independent A/B/C benchmark runner and correctness oracle before optimization. Capture A and B on identical generated data; minimal instrumentation only, recorded separately.
-- [ ] 1.4 Inventory existing final-acceptance, CI, benchmark and provenance rules; add candidate branch/PR or workflow_dispatch coverage. Preserve prior gates, do not spend CI on each intermediate experiment.
+- [ ] 1.4 Inventory existing final-acceptance, CI, benchmark and provenance rules; add candidate branch/PR or workflow_dispatch coverage. Preserve prior gates; automatically test intermediate integration pushes and use additional CI experiments as useful.
 
 ## 2. Correctness first
 
@@ -29,7 +29,7 @@
 
 - [ ] 4.1 Build deterministic generated CBH/2CBH fixtures, original 20k workload and 100k/1M workloads; independent expected ID sets/digests, malformed input, special starts and concurrency; verify all field/combination cases, thread counts and read modes.
 - [ ] 4.2 Add automated paired A/B/C benchmark gates described in design.md: exact digest/counters, warm repetitions, per-case p50/p95, memory/allocations, paging, cancellation, existing reader/PGN/position performance; record all evidence and enforce thresholds.
-- [ ] 4.3 Integrate Linux/macOS/Windows functional jobs, Linux full paired benchmarks, macOS/Windows representative paired smoke runs, fuzz/dependency checks and OpenSpec validation. Enforce generated/approved assets only, bounded disk and artifact retention; avoid unnecessary repeated CI.
+- [ ] 4.3 Integrate Linux/macOS/Windows functional jobs, Linux full paired benchmarks, macOS/Windows representative paired smoke runs, fuzz/dependency checks and OpenSpec validation. Enforce generated/approved assets only, bounded disk and artifact retention; repeat cross-platform CI and benchmark experiments whenever needed; CI minutes are not a constraint.
 - [ ] 4.4 Run locked release fmt, clippy, all workspace tests/examples/doctests, fuzz, benchmarks, strict change validation and all-spec validation; run the consolidated CI suite against the frozen candidate, verify each required job actually passed.
 
 ## 5. Private local real ChessBase acceptance

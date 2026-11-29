@@ -1,11 +1,12 @@
 name: Game data integration acceptance
 
-# A deliberate marker update starts one consolidated integration run. Ordinary
-# optimization pushes do not spend CI minutes. Main PRs still run normal CI.
+# CBVault is public/open source: run the full integration matrix on every
+# candidate push and relevant pull request. Optimize for evidence, not CI minutes.
 on:
   push:
     branches: [integration/v03-search-game-data]
-    paths: [openspec/changes/integrate-game-data-search-v03/ci-ready]
+  pull_request:
+    branches: [integration/v03-search-game-data, release/v0.3-final-validation]
   workflow_dispatch:
 
 permissions:

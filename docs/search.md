@@ -140,15 +140,16 @@ counts and failure diagnostics across mapped/positioned reads and 1/4/10
 workers (bounded by available hardware). This is a correctness gate, not a
 substitute for private paired performance and resource acceptance.
 
-## Consolidated GitHub acceptance
+## Continuous GitHub acceptance
 
-The integration branch runs `query-integration.yml` when the maintainer
-updates `openspec/changes/integrate-game-data-search-v03/ci-ready` (the
-marker must describe the intended frozen candidate). Ordinary intermediate
-pushes do not launch this matrix. The workflow calls existing functional,
-fuzz and standalone checks, runs full synthetic paired cases with resource
-gates on Linux, and representative mapped/positioned paired cases on macOS
-and Windows. It never receives private paths or database contents. The
-remaining private paired, existing reader/PGN/replay and RSS gates are
-still independently required by the design; a green subset is not release
-acceptance.
+CBVault is public/open source. CI minutes are not a project optimization
+constraint. The integration workflow runs automatically on every push to
+the integration branch, on pull requests targeting integration/release,
+and on manual dispatch. It calls existing functional, fuzz and standalone
+checks, runs full synthetic paired cases with resource gates on Linux,
+and representative mapped/positioned paired cases on macOS and Windows.
+Expand the matrix and repeat measurements whenever useful for correctness
+or performance. It never receives private paths or database contents.
+The remaining private paired, existing reader/PGN/replay and RSS gates
+are still independently required by the design; a green subset is not
+release acceptance.
