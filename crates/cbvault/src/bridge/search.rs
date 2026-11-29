@@ -1636,6 +1636,7 @@ fn for_each_position_key_range_v2(
             return Ok(out);
         }
         let mut scratch = Vec::new();
+        let mut frame_scratch = Vec::new();
         // Preserve per-record recovery on a failed bulk read.
         let window = db.v2_header_window(first, last, &mut scratch).ok();
         let mut since_poll = 0u32;
@@ -1664,7 +1665,7 @@ fn for_each_position_key_range_v2(
                 continue;
             }
             let at = header.moves_offset();
-            let seg_rec = match moves.record_at(at) {
+            let seg_rec = match moves.record_into(at, &mut frame_scratch) {
                 Ok(r) => r,
                 Err(_) => {
                     out.stats.failures += 1;

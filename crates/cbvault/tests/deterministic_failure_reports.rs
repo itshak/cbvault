@@ -50,16 +50,18 @@ fn earliest_errors_and_successful_pgn_are_independent_of_workers_and_limit() {
         assert_eq!(verify_errors.len(), 21);
         assert!(reference.peak_writer > 0);
         for threads in [0, 1, 2, 4, 8] {
-            for limit in [0, 1, 4, 100] {
-                let mut actual = Vec::new();
-                let (stats, got) = export_span_report(&path, &mut actual, threads, 1, limit, 1, 0).unwrap();
-                assert_eq!(actual, expected);
-                assert_eq!(stats.games, reference.games);
-                assert_eq!(stats.failures, reference.failures);
-                assert_eq!(got, &errors[..limit.min(errors.len())]);
-                let (stats, got) = verify_parallel(&path, threads, 1, limit).unwrap();
-                assert_eq!(stats, verify_reference);
-                assert_eq!(got, &verify_errors[..limit.min(verify_errors.len())]);
+            for batch in [1, 8, 8192, 8193] {
+                for limit in [0, 1, 4, 100] {
+                    let mut actual = Vec::new();
+                    let (stats, got) = export_span_report(&path, &mut actual, threads, batch, limit, 1, 0).unwrap();
+                    assert_eq!(actual, expected);
+                    assert_eq!(stats.games, reference.games);
+                    assert_eq!(stats.failures, reference.failures);
+                    assert_eq!(got, &errors[..limit.min(errors.len())]);
+                    let (stats, got) = verify_parallel(&path, threads, batch, limit).unwrap();
+                    assert_eq!(stats, verify_reference);
+                    assert_eq!(got, &verify_errors[..limit.min(verify_errors.len())]);
+                }
             }
         }
     }

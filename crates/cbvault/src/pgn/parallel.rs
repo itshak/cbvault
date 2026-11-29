@@ -368,6 +368,8 @@ fn export_span_report_v2(
         bytes: Vec<u8>,
         writer: PgnWriter,
         header_scratch: Vec<u8>,
+        frame_scratch: Vec<u8>,
+        annotation_scratch: Vec<u8>,
     }
     let buffers: Mutex<Vec<ExportChunk>> = Mutex::new(Vec::new());
     let high_water = AtomicUsize::new(0);
@@ -380,6 +382,8 @@ fn export_span_report_v2(
             bytes: Vec::with_capacity(target_capacity),
             writer: PgnWriter::new(),
             header_scratch: Vec::new(),
+            frame_scratch: Vec::new(),
+            annotation_scratch: Vec::new(),
         });
         chunk.bytes.clear();
         if chunk.bytes.capacity() < target_capacity {
@@ -431,7 +435,7 @@ fn export_span_report_v2(
             }
 
             let at = header.moves_offset();
-            let seg_rec = match cbg.record_at(at) {
+            let seg_rec = match cbg.record_into(at, &mut chunk.frame_scratch) {
                 Ok(r) => r,
                 Err(e) => {
                     local_stats.failures += 1;
@@ -450,14 +454,16 @@ fn export_span_report_v2(
 
             let anns_rec = if header.annotations_offset() != 0 {
                 match &cba {
-                    Some(segment) => match segment.record_at(header.annotations_offset()) {
-                        Ok(r) => Some(r),
-                        Err(e) => {
-                            local_stats.failures += 1;
-                            failures.record(rec_id, 1, || format!("game {rec_id} annotations: {e}"));
-                            continue;
+                    Some(segment) => {
+                        match segment.record_into(header.annotations_offset(), &mut chunk.annotation_scratch) {
+                            Ok(r) => Some(r),
+                            Err(e) => {
+                                local_stats.failures += 1;
+                                failures.record(rec_id, 1, || format!("game {rec_id} annotations: {e}"));
+                                continue;
+                            }
                         }
-                    },
+                    }
                     None => {
                         local_stats.failures += 1;
                         failures

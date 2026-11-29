@@ -316,3 +316,25 @@ fn segment_rejects_overflowing_record_offsets() {
         }
     });
 }
+
+#[test]
+fn reusable_segment_record_matches_owned_record_after_invalid_offset() {
+    use cbvault_format::file::ReadMode;
+    with_set("segment_scratch", 3, true, |stem| {
+        let headers = Headers::open(stem).unwrap();
+        for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+            let seg = Segment::open_with_mode(twocbh::sibling(stem, ".2cbg"), mode).unwrap();
+            let mut scratch = Vec::with_capacity(4096);
+            let ptr = scratch.as_ptr();
+            for id in [1, 3, 2, 1] {
+                assert!(seg.record_into(u64::MAX, &mut scratch).is_err());
+                let offset = headers.record(id).unwrap().moves_offset();
+                let owned = seg.record_at(offset).unwrap();
+                let borrowed = seg.record_into(offset, &mut scratch).unwrap();
+                assert_eq!(owned.bytes(), borrowed.bytes());
+                assert_eq!(owned.record().total(), borrowed.record().total());
+                assert_eq!(scratch.as_ptr(), ptr);
+            }
+        }
+    });
+}

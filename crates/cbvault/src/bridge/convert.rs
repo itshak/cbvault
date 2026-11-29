@@ -153,7 +153,7 @@ impl<'db> Walker<'db> {
             Ok(s) => s,
             Err(e) => return self.failed(id, e, sink),
         };
-        let seg_rec = match seg.record_at(at) {
+        let seg_rec = match seg.record_into(at, &mut self.record) {
             Ok(r) => r,
             Err(e) => return self.failed(id, e, sink),
         };
@@ -407,11 +407,15 @@ impl V2Chunk {
 
 // Keep the validated frame alive across the synchronous callback. Mapped
 // frames borrow their source; positioned frames own their read buffer.
-fn v2_read_annotations(db: &Database, offset: u64) -> Result<cbvault_format::twocbh::segment::SegmentRecord<'_>> {
+fn v2_read_annotations<'a>(
+    db: &'a Database,
+    offset: u64,
+    scratch: &'a mut Vec<u8>,
+) -> Result<cbvault_format::twocbh::segment::SegmentRecord<'a>> {
     let seg = db
         .annotations_segment()?
         .ok_or_else(|| Error::corrupt(&db.members().annotations, offset, "referenced 2CBA missing"))?;
-    let frame = seg.record_at(offset)?;
+    let frame = seg.record_into(offset, scratch)?;
     let anns = cbvault_format::twocbh::Annotations::from_record(frame.record());
     for item in anns.iter_items() {
         item?;
@@ -426,6 +430,7 @@ fn v2_deliver(
     want_annotations: bool,
     stats: &mut ConvertStats,
 ) {
+    let mut annotation_scratch = Vec::new();
     for (index, entry) in chunk.entries.iter().enumerate() {
         if sink.cancelled() {
             stats.complete = false;
@@ -443,7 +448,7 @@ fn v2_deliver(
             }
             V2Entry::Game(row) => {
                 let frame = if row.annotated && want_annotations {
-                    let result = v2_read_annotations(db, row.header.annotations_offset());
+                    let result = v2_read_annotations(db, row.header.annotations_offset(), &mut annotation_scratch);
                     match result {
                         Ok(anns) => Some(anns),
                         Err(e) => {
