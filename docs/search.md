@@ -92,6 +92,23 @@ same walk as the ending stage, and stops as soon as the answer is known: at
 the first match (unless the final position is also asked for), at the first
 position after "Last", or at the end of the main line.
 
+Measured on Mega Database 2026 (2CBH, 11,740,862 records), warm,
+`CBVAULT_QUERY_REPORT=1 cargo bench -p cbvault --bench query`:
+
+| Query | Matches | 1 thread | 10 threads |
+|---|---:|---:|---:|
+| White bishop on h7, moves 1-40 (replays every game) | 211,902 | 44.680 s | 7.120 s |
+| White pawn on e2, move 1 (stops after the first move) | 11,737,194 | 2.597 s | 0.448 s |
+| White bishop on h7, Elo ≥ 2700 both (the header stage keeps 35,561) | 611 | 0.440 s | 0.084 s |
+
+A fragment over the whole database costs about what a full main-line replay
+costs (ADR-007 §3); header criteria in the same query cut it to the games they
+keep. An ending-only query keeps its own sink: "mate, 2025 on" measured
+2.70 s / 0.416 s before this change and 2.67 s / 0.407 s after (one / ten
+threads, mean of three alternating runs). On the 20,000-game fixture, one
+thread: `query_mate_1_thread` 3.60 ms before, 3.53 ms after;
+`query_position_1_thread` 4.01 ms.
+
 ## How it runs
 
 1. **Name fields are cached lazily.** Canonical readers populate compact folded fields once per database/name table. Both player lines, annotator (native) and any text share the player scan. Cancelled builds are not published; no lock is held during I/O.
@@ -148,8 +165,13 @@ Run `scripts/query-paired-bench.py --report /absolute/private/report.json` for t
   uses is not established; they are not offered.
 - **In repertoire** needs a repertoire database's positions; it is not offered yet.
 - **Sacrifice** on the "Position" page: ChessBase's own look-ahead, refused.
-- The **Position** page is searched in the **main line** only; whether
-  ChessBase also looks into variations has not been compared.
+- The **Position** page is searched in the **main line** only. Not yet
+  compared with ChessBase's own counts: whether it also looks into
+  variations, the axis of each mirror (here horizontal is a↔h, vertical is
+  1↔8 with the colours swapped, as the help's "bishop on h7 or h2" example
+  suggests), whether "Or" combines with "Look for" as "and at least one of"
+  (here) rather than as a second whole fragment, and whether the start
+  position counts as move 1 (here it does).
 - Matching rules compared with ChessBase's own counts on Mega Database 2026 so
   far, all equal: White `Carlsen` (4,363 games), White `Carlsen` and Black
   `Caruana` with ignored colours (212), White `Gonzalez` without the accent
