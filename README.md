@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./assets/logo.webp" width="220" alt="CBVault logo — a chess rook, database and vault" />
+</p>
+
 <h1 align="center">cbvault</h1>
 
 <p align="center">
@@ -133,6 +137,21 @@ Ratios are medians of per-configuration speedups (reciprocal median latency rati
 
 No second chess engine is bundled. The library reads source databases without modifying them, leaving index/storage design to consumers.
 
+## Related chess libraries
+
+CBVault uses GigaChess Rust for legal move replay and moves2 conversion rather than maintaining a second chess engine. To build a chess database or opening explorer with a browser interface, use GigaChess JS/TS for local position handling and GigaBoard for the React UI. Encode positions at the application boundary using GigaChess; CBVault is not itself a network transport.
+
+| Project | Use it for |
+|---|---|
+| [GigaChess JS/TS](https://github.com/itshak/gigachess) | Pure JavaScript/TypeScript chess rules, move generation and game replay in browsers or Node.js |
+| [GigaChess Rust](https://github.com/itshak/gigachess-rs) | Native chess rules, legal move generation and high-throughput game replay |
+| [GigaBoard](https://github.com/itshak/gigaboard) | Accessible, high-performance React chessboard UI |
+| **CBVault (this library)** | Read ChessBase databases and opening books, search games and export PGN |
+
+Board96 v1 is a canonical 96-byte little-endian position format shared by GigaChess JS/TS and Rust, alongside the 16-bit `moves2` encoding. A web or desktop frontend and a Rust backend can exchange compatible positions using the checked binary codecs instead of repeatedly formatting and parsing FEN. This is a wire-format contract, not a guarantee about JavaScript object size, native memory layout, network latency or compatibility with older releases.
+
+All four projects are MIT-licensed and can be used independently; choose only the components your application needs.
+
 ## Provenance and license — important
 
 **cbvault is MIT-licensed and based on the MIT-era `cbformat` implementation from [oschess-cb-bridge](https://github.com/asavis/oschess-cb-bridge).** The pinned upstream foundations are:
@@ -143,6 +162,10 @@ No second chess engine is bundled. The library reads source databases without mo
 **We did not copy, vendor, link or port the upstream code introduced after its switch to AGPL-3.0.** Later format observations were reconciled as independently verified facts, not source-code reuse. The MIT notice and modifications are tracked in the [provenance ledger](https://github.com/itshak/cbvault/blob/main/docs/provenance.md) and [third-party notices](https://github.com/itshak/cbvault/blob/main/THIRD_PARTY_NOTICES.md). The archive codecs were independently implemented from format facts. No ChessBase proprietary code or databases are distributed.
 
 **License:** [MIT](https://github.com/itshak/cbvault/blob/main/LICENSE). ChessBase is a trademark of its owner; cbvault is independent and not affiliated with or endorsed by ChessBase.
+
+## Contributing
+
+Contributions are welcome, especially reproducible format-compatibility reports, small redistributable test fixtures, correctness tests, performance comparisons and documentation. Start with [CONTRIBUTING.md](CONTRIBUTING.md) or [open an issue](https://github.com/itshak/cbvault/issues). Please avoid sharing copyrighted or private database contents; describe the affected format and version and provide a minimal legal fixture where possible.
 
 ## More information
 
