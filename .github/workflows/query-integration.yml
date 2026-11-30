@@ -43,7 +43,9 @@ jobs:
           if [[ "$RUNNER_OS" == Linux ]]; then
             python scripts/query-paired-bench.py --resources --report "$RUNNER_TEMP/query-paired.json"
           else
-            python scripts/query-paired-bench.py --smoke --sizes 20000 --report "$RUNNER_TEMP/query-paired.json"
+            # A seven-sample nearest-rank p95 is the sample maximum. Use 41
+            # predeclared measurements for the short hosted-runner workloads.
+            python scripts/query-paired-bench.py --smoke --sizes 20000 --samples 41 --report "$RUNNER_TEMP/query-paired.json"
           fi
       - name: Retain generated aggregate measurements
         if: always()

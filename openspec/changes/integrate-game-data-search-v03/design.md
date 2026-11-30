@@ -39,3 +39,11 @@ on the generated valid corpus. This exception is restricted to these explicit
 operations; unexpected errors, mismatching successful answers or any C failure
 block acceptance. Mapped A comparisons and B/C existing reader comparisons
 remain mandatory. No performance threshold for an equivalent workload changes.
+
+### Hosted smoke sampling refinement (2026-11-30)
+
+Candidate 0e5fcbc passed all 204 comparable Linux server gates and 36 independent generated-oracle checks; CI run 46323411157 passed Linux and Windows performance and all six functional jobs. The first macOS attempt failed four p95 gates (classic mapped 4-worker empty/name/name_changed and native mapped 1-worker event), despite faster medians. The second attempt failed three *different* p95 gates (classic mapped 4-worker bridge_ids/bridge_page and classic positioned 4-worker all), also with faster medians. Neither attempt is an acceptance pass. Runner noise is a hypothesis, not an exemption.
+
+Use 41 measured repetitions (two warmups unchanged) for all macOS/Windows smoke workloads on subsequent candidates. With seven measurements nearest-rank p95 is the maximum; 41 gives an actual 39th order statistic. Keep all samples, alternating order, exact correctness checks, matrix coverage and both numerical gates (1.10 median, 1.25 p95) unchanged. Do not select subsets or discard outliers. The existing one-complete-job retry rule remains in force. The original failures remain evidence; persistent failures on the new candidate block acceptance.
+
+The empty-required-set experiment 222edd5 keeps header I/O, counters and cancellation checks rather than synthesizing a successful scan. Its initial 21-sample direct comparison to 0e5fcbc had 221/264 passes, including 30/32 no-hit-named workload passes (some real-format cases actually matched one record). Overall median speedup of the empty workload was 1.96x, but 43 timing gates failed including unchanged bridge workloads. Do not promote this experiment until independent retesting establishes its benefit without regressions. The frozen 0e5fcbc private evidence must not be attributed to a different commit.
