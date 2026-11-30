@@ -1,8 +1,8 @@
-# Searching a database: the "Game data" page
+# Searching a database: the "Game data" and "Position" pages
 
-`cbvault::query` answers the supported fields of the **Game data** page of ChessBase's
-search dialog, combined, over a raw classic (`.cbh`) or 2CBH (`.2cbh`)
-database. `cbvault search` is the same query from the command line.
+`cbvault::query` answers the supported fields of the **Game data** and
+**Position** pages of ChessBase's search dialog, combined, over a raw classic
+(`.cbh`) or 2CBH (`.2cbh`) database. `cbvault search` is the same query from the command line.
 
 ```rust,no_run
 use cbvault::bridge::{Database, Range};
@@ -54,6 +54,43 @@ removed, so `gonzalez` finds `González` and the decomposed Latin spelling. Cano
 
 A bridge `Filter` can be added as one more criterion with
 `GameDataQuery::extra`.
+
+## The "Position" page
+
+`GameDataQuery::position` (a `PositionQuery`) adds the "Position" page: a
+partial position that must stand on the board at some point of the main line.
+It combines with every field above, which are checked first, on the header.
+
+```bash
+cbvault search "Mega Database 2026.2cbh" --look-for "Bh7 kg8" --mirror h \
+  --elo 2600- --elo-mode both --result 1-0
+```
+
+| Dialog | `PositionQuery` | `cbvault search` | Meaning |
+|---|---|---|---|
+| "Look for" board | `look_for` (`Fragment`) | `--look-for BOARD` | Every man set stands on its square; other squares are free |
+| "Or" board | `or` | `--or BOARD` | At least one of its men stands on its square, together with "Look for". A square may hold several men |
+| "Exclude" board | `exclude` | `--exclude BOARD` | None of its men stands on its square. A square may hold several men |
+| White and black jokers | `Man::Any(colour)` | `X`, `x` | Any man of that colour, pawn or piece |
+| Mirror: Horizontal | `mirror_horizontal` | `--mirror h` | Also the fragment reflected left to right (a↔h) |
+| Mirror: Vertical | `mirror_vertical` | `--mirror v` | Also the fragment reflected top to bottom (1↔8), with the colours swapped. Both boxes add the reflection through the centre as well |
+| First, Last | `first`, `last` | `--first-move N`, `--last-move N` | Only the positions of these moves count: the position after a move has that move's number; the start position has the number of the first move to come. Defaults 1 and 40, as in the dialog |
+| Length | `length` | `--length N` | The fragment stands in this many consecutive counted positions (plies). Default 1 |
+| Sacrifice | `sacrifice` | `--sacrifice` | Refused with `QueryError::Unsupported`: ChessBase's sacrifice detection is its own look-ahead, and which sacrifices it finds is not established |
+
+`BOARD` is men and squares separated by spaces or commas: `KQRBNP` are White's
+pieces, `kqrbnp` Black's, `X` and `x` the jokers; one letter may take several
+squares (`Kg1 Rf1 Pf2g2h2 bh7`). `parse_fragment` reads the same text.
+
+Only the **main line** is searched, from its start position. A board with two
+men on one "Look for" square, empty boards, or First after Last are refused
+with `QueryError::Invalid`.
+
+The fragment compiles to bitboards, one set per orientation, so testing a
+position is a dozen integer operations. The main line is replayed with the
+same walk as the ending stage, and stops as soon as the answer is known: at
+the first match (unless the final position is also asked for), at the first
+position after "Last", or at the end of the main line.
 
 ## How it runs
 
@@ -109,7 +146,10 @@ Run `scripts/query-paired-bench.py --report /absolute/private/report.json` for t
   query refuses it rather than guessing.
 - **Good games / Beautiful games**: which header, flag or medal bits ChessBase
   uses is not established; they are not offered.
-- **In repertoire** needs a position search, which this page does not cover.
+- **In repertoire** needs a repertoire database's positions; it is not offered yet.
+- **Sacrifice** on the "Position" page: ChessBase's own look-ahead, refused.
+- The **Position** page is searched in the **main line** only; whether
+  ChessBase also looks into variations has not been compared.
 - Matching rules compared with ChessBase's own counts on Mega Database 2026 so
   far, all equal: White `Carlsen` (4,363 games), White `Carlsen` and Black
   `Caruana` with ignored colours (212), White `Gonzalez` without the accent

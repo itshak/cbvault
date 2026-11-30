@@ -126,3 +126,33 @@ fn id_only_export_is_ordered_and_has_exact_count() {
     assert!(json.starts_with("{\"matches\":3,"));
     assert!(json.contains("\"ids\":[1]"));
 }
+
+#[test]
+fn position_options_reach_the_query() {
+    let temp = db("cli_search_position");
+    // Every game is 1.e4 e5: the e-pawns meet on e4 and e5 on move 1.
+    let (ok, json) = search(&temp, &["--look-for", "Pe4 pe5", "--json"]);
+    assert!(ok);
+    assert!(json.starts_with("{\"matches\":3,"), "{json}");
+    let (_, json) = search(&temp, &["--look-for", "Pe4", "--exclude", "pe5", "--length", "2", "--json"]);
+    assert!(json.starts_with("{\"matches\":0,"), "{json}");
+    // d4 reflected left to right is e4.
+    let (_, json) = search(&temp, &["--look-for", "Pd4", "--white", "Carlsen", "--json"]);
+    assert!(json.starts_with("{\"matches\":0,"), "{json}");
+    let (_, json) = search(&temp, &["--look-for", "Pd4", "--mirror", "h", "--white", "Carlsen", "--json"]);
+    assert!(json.starts_with("{\"matches\":1,") && json.contains("\"id\":3,"), "{json}");
+    // The vertical mirror swaps colours: a black pawn on e4 becomes a white
+    // pawn on e5, not the black pawn that stands there.
+    let (_, json) = search(&temp, &["--look-for", "pe4", "--mirror", "v", "--last-move", "1", "--json"]);
+    assert!(json.starts_with("{\"matches\":0,"), "{json}");
+    let (_, json) = search(&temp, &["--look-for", "pe4", "--mirror", "hv", "--last-move", "1", "--json"]);
+    assert!(json.starts_with("{\"matches\":0,"), "{json}");
+    for bad in [
+        &["--look-for", "Ki9"][..],
+        &["--mirror", "x", "--look-for", "Ke1"],
+        &["--look-for", "Ke1", "--sacrifice"],
+        &["--first-move", "5", "--last-move", "2", "--look-for", "Ke1"],
+    ] {
+        assert!(!search(&temp, bad).0, "{bad:?}");
+    }
+}

@@ -1,0 +1,40 @@
+## ADDED Requirements
+
+### Requirement: A ChessBase-style "Position" search
+
+The library SHALL answer the "Position" page of ChessBase's search dialog,
+combined with the "Game data" fields, over a classic or a 2CBH database: a
+"Look for", an "Or" and an "Exclude" board of men on squares, where a man is a
+piece of a colour or any man of a colour; horizontal and vertical mirrors; and
+First, Length and Last. A game SHALL match when, among the positions of its
+main line whose move number lies in First..=Last, the fragment holds in at
+least Length consecutive positions. The results SHALL be the same at any
+thread count and SHALL equal an exhaustive gigachess replay of the main line.
+
+#### Scenario: Boards and jokers
+- **WHEN** the "Look for" board holds men, the "Or" board alternatives and the "Exclude" board men
+- **THEN** a position holds the fragment when every "Look for" man stands on its square, at least one "Or" man (if any) stands on its square, and no "Exclude" man does
+- **AND** a joker matches any man of its colour, and squares left empty are unconstrained.
+
+#### Scenario: Mirrors
+- **WHEN** "Horizontal" is set
+- **THEN** the fragment reflected left to right also matches
+- **AND** with "Vertical" set, the fragment reflected top to bottom with the colours swapped also matches.
+
+#### Scenario: First, Length and Last
+- **WHEN** First, Length and Last are given
+- **THEN** only positions after moves First..=Last count, the start position counting as the first move's
+- **AND** the fragment must hold in Length consecutive counted positions.
+
+#### Scenario: Only the main line
+- **WHEN** a fragment stands only in a variation
+- **THEN** the game does not match.
+
+#### Scenario: Unanswerable pages are refused
+- **WHEN** "Sacrifice" is set
+- **THEN** the query is refused with `QueryError::Unsupported`
+- **AND** empty boards, two men on one "Look for" square, or First after Last are refused with `QueryError::Invalid`.
+
+#### Scenario: The replay stops early
+- **WHEN** the answer is known before the end of the main line
+- **THEN** the replay of that game stops, unless the final position is also asked for.

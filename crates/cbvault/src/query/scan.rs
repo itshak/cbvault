@@ -1,4 +1,4 @@
-//! Running a [`GameDataQuery`]: the parallel header scan, then the ending
+//! Running a [`GameDataQuery`]: the parallel header scan, then the replay
 //! stage on the survivors.
 
 use super::header::Compiled;
@@ -84,9 +84,9 @@ pub struct Found {
     pub ids: Vec<u32>,
     /// Header records scanned.
     pub records: u64,
-    /// Games replayed by the ending stage.
+    /// Games replayed by the replay stage (endings, position).
     pub replayed: u64,
-    /// Games the ending stage could not replay; they are not matches.
+    /// Games the replay stage could not replay; they are not matches.
     pub failed: u64,
     /// Whether the search ran to the end, rather than being cancelled.
     pub complete: bool,
@@ -250,6 +250,8 @@ impl<'db> QueryPlan<'db> {
     ) -> Result<Found, Error> {
         let mut out = Found::default();
         let endings = self.compiled.endings;
+        let pattern = self.compiled.position.as_ref();
+        let replays = self.compiled.replays();
         if self.compiled.rejects_all() {
             if let Some(cancelled) = cancel {
                 let (records, complete) = visit_query_ids(self.db, first, last, &RejectAll, cancelled, |_| true)?;
@@ -263,12 +265,12 @@ impl<'db> QueryPlan<'db> {
             return Ok(out);
         }
         if cancel.is_none() {
-            if endings.is_set() {
+            if replays {
                 let mut replay = SelectedReplay::new(self.db);
                 visit_matching_records(self.db, first, last, &self.compiled, |header| {
                     let id = header.id();
                     out.replayed += 1;
-                    match ending::matches_ending(&mut replay, header, None, endings) {
+                    match ending::matches_replay(&mut replay, header, None, endings, pattern) {
                         Ok(Some(true)) => visit(id),
                         Ok(Some(false)) => {}
                         Ok(None) => out.failed += 1,
@@ -297,7 +299,7 @@ impl<'db> QueryPlan<'db> {
         }
         let cancelled = || cancel.is_some_and(|f| f());
         let mut replay = SelectedReplay::new(self.db);
-        let (records, complete) = if !endings.is_set() {
+        let (records, complete) = if !replays {
             visit_query_ids(self.db, first, last, &self.compiled, cancelled, |id| {
                 visit(id);
                 true
@@ -309,7 +311,7 @@ impl<'db> QueryPlan<'db> {
                     return false;
                 }
                 out.replayed += 1;
-                match ending::matches_ending(&mut replay, header, cancel, endings) {
+                match ending::matches_replay(&mut replay, header, cancel, endings, pattern) {
                     Ok(Some(true)) => visit(id),
                     Ok(Some(false)) => {}
                     Ok(None) => out.failed += 1,
