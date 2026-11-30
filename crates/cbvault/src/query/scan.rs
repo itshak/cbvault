@@ -13,6 +13,16 @@ use crate::bridge::{
 use cbvault_format::error::Error;
 use cbvault_format::game::{Head, RecordKind};
 
+// Still traverse the requested header windows: the physical scan count,
+// cancellation checkpoints and read errors retain their original contract.
+struct RejectAll;
+impl HeaderPredicate for RejectAll {
+    #[inline(always)]
+    fn accepts<H: Head>(&self, _: u32, _: &H) -> bool {
+        false
+    }
+}
+
 struct LiveTournamentOne(i64);
 impl HeaderPredicate for LiveTournamentOne {
     #[inline(always)]
@@ -240,6 +250,18 @@ impl<'db> QueryPlan<'db> {
     ) -> Result<Found, Error> {
         let mut out = Found::default();
         let endings = self.compiled.endings;
+        if self.compiled.rejects_all() {
+            if let Some(cancelled) = cancel {
+                let (records, complete) = visit_query_ids(self.db, first, last, &RejectAll, cancelled, |_| true)?;
+                out.records = records;
+                out.complete = complete;
+            } else {
+                visit_matching_ids(self.db, first, last, &RejectAll, |_| {})?;
+                out.records = u64::from(last - first) + 1;
+                out.complete = true;
+            }
+            return Ok(out);
+        }
         if cancel.is_none() {
             if endings.is_set() {
                 let mut replay = SelectedReplay::new(self.db);

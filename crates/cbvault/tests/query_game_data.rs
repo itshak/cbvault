@@ -526,3 +526,65 @@ fn specialized_tournament_and_combined_match_general_path() {
         }
     }
 }
+
+#[test]
+fn empty_required_sets_preserve_scan_counts_pages_and_cancellation() {
+    use cbvault::bridge::{ReadMode, SearchContext};
+    use cbvault::query::{QueryPlan, SearchOptions};
+    let classic = classic_db("query-empty-cbh");
+    let native = twocbh_db("query-empty-native");
+    for path in [classic.base().to_owned(), native.base().with_extension("2cbh")] {
+        for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+            let db = Database::open_with_mode(&path, mode).unwrap();
+            let queries = [
+                GameDataQuery {
+                    white: PlayerName::parse("NoSuchPlayer"),
+                    ignore_colours: true,
+                    wins_only: true,
+                    ..Default::default()
+                },
+                GameDataQuery { black: PlayerName::parse("NoSuchPlayer"), ..Default::default() },
+                GameDataQuery { tournament: Some("NoSuchEvent".into()), ..Default::default() },
+                GameDataQuery { annotator: Some("NoSuchAnnotator".into()), ..Default::default() },
+                GameDataQuery {
+                    any_text: Some(AnyText { text: "NoSuchEntity".into(), negate: false }),
+                    ..Default::default()
+                },
+                GameDataQuery {
+                    white: PlayerName::parse("NoSuchPlayer"),
+                    endings: cbvault::query::Endings { mate: true, ..Default::default() },
+                    ..Default::default()
+                },
+            ];
+            for q in queries {
+                for threads in [1, 4] {
+                    let ctx = SearchContext::new(threads).unwrap();
+                    let opts = SearchOptions { first: 2, last: 4, ..Default::default() };
+                    let found = QueryPlan::new(&db, &q).unwrap().execute(&ctx, opts).unwrap();
+                    assert!(found.complete);
+                    assert!(found.ids.is_empty());
+                    assert_eq!((found.records, found.replayed, found.failed), (3, 0, 0));
+                    let with_cancel = QueryPlan::new(&db, &q)
+                        .unwrap()
+                        .execute(&ctx, SearchOptions { cancelled: Some(&|| false), ..opts })
+                        .unwrap();
+                    assert_eq!(found, with_cancel);
+                    let stopped = QueryPlan::new(&db, &q)
+                        .unwrap()
+                        .execute(&ctx, SearchOptions { cancelled: Some(&|| true), ..opts })
+                        .unwrap();
+                    assert!(!stopped.complete);
+                    assert_eq!(stopped.records, 0);
+                    let pages = QueryPlan::new(&db, &q).unwrap().prepare_pages(&ctx, opts).unwrap();
+                    assert_eq!(pages.stats().records, 3);
+                    assert!(pages.page(0, 50).unwrap().is_empty());
+                }
+            }
+            let negated = GameDataQuery {
+                any_text: Some(AnyText { text: "NoSuchEntity".into(), negate: true }),
+                ..Default::default()
+            };
+            assert_eq!(search(&db, &negated, 1).unwrap(), search(&db, &GameDataQuery::default(), 1).unwrap());
+        }
+    }
+}

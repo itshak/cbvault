@@ -170,6 +170,23 @@ impl Compiled {
         })
     }
 
+    /// An empty required entity set makes a match impossible even with
+    /// ignored colours or wins-only. A negated any-text predicate is different:
+    /// an empty union satisfies it. Keep text-record semantics separate.
+    pub(crate) fn rejects_all(&self) -> bool {
+        !self.text_records
+            && ([&self.white, &self.black, &self.tournament, &self.annotator, &self.time_control]
+                .into_iter()
+                .any(|set| set.as_ref().is_some_and(EntityIdSet::is_empty))
+                || self.any_text.as_ref().is_some_and(|any| {
+                    !any.negate
+                        && any.players.is_empty()
+                        && any.tournaments.is_empty()
+                        && any.annotators.is_empty()
+                        && any.sources.is_empty()
+                }))
+    }
+
     /// Reuse the specialized bridge predicates only when the compiled query
     /// is exactly equivalent. A positive minimum excludes unknown Elo values.
     pub(crate) fn simple_filter(&self) -> Option<Filter> {
