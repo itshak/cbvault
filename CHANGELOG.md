@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The project is pre-1.0.
 
-## [Unreleased — 0.3.0]
+## [0.3.0] - 2026-11-30
 
 ### Breaking
 
@@ -95,6 +95,13 @@ See [v0.3 migration](docs/api-v03-migration.md) for examples and test status.
 
 - **`cbvault::query`: the "Game data" page of ChessBase's search dialog**, every field combined, over classic and 2CBH databases: White and Black (last name and forename, from their start or anywhere), ignore colours, wins only, tournament (title or place), annotator, date ranges to the day, ECO ranges with sub-codes, move count, Elo in the modes one, both and average with a rating difference, results 1-0, 0-1, ½ and 0-0, mate, stalemate and check on the final position, guiding texts, any text with "not", and the time control (2CBH). Names resolve to id sets once and the header scan compares integers; only mate, stalemate and check replay games, and only the ones the scan kept. Texts compare without case and accents. The module builds on the bridge's public API only; a bridge `Filter` can be one more criterion. See `docs/search.md`.
 - **`cbvault search`**, the same query from the command line, printing the matches, JSON, or their PGN.
+
+### Search integration and validation
+
+- Credit [Tulio Vianna's PR #9](https://github.com/itshak/cbvault/pull/9) for Game Data search.
+- Reusable compiled queries and bounded page plans, explicit cancellation and replay failure accounting, Unicode canonical normalization, and specialized all/Elo/tournament/no-match predicates.
+- Reuse selected headers and bounded native positioned read-ahead for final-position queries, while preserving the mapped fast path.
+- All nine cross-platform integration CI jobs passed on the released Rust source. Real-database and independent gold PGN validation passed on the preceding consolidated revision. See [release validation and limitations](docs/v03-release-validation.md); the maintainer directed release without the outstanding full independent ChessBase query manifest or a repeat of the entire private matrix on the last no-match optimization.
 
 ## [0.2.0] - 2026-11-17
 

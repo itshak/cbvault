@@ -33,8 +33,8 @@ Unlike a workflow that requires importing an entire collection into a new databa
 Requires **Rust 1.88+**.
 
 ```bash
-cargo add cbvault@0.2.0
-cargo install cbvault-cli --version 0.2.0
+cargo add cbvault@0.3.0
+cargo install cbvault-cli --version 0.3.0
 ```
 
 Open a database with Rust. Pass either a classic `.cbh` file, a modern `.2cbh` file, or an unambiguous database base path:
@@ -79,7 +79,7 @@ cbvault book verify "MyBook.ctg" --children --json
 
 **Direct database browsing.** List games, inspect player/event metadata, open a game with its annotations and variations, or export a selected record to PGN. Headers can be read independently of move decoding.
 
-**Search and preparation.** Filter by players, ECO, result, year, rating or round. `cbvault::query` and `cbvault search` answer every field of the "Game data" page of ChessBase's search dialog, combined: names with "ignore colours" and "wins only", tournament, annotator, date and ECO ranges, move count, Elo in each mode with a rating difference, results including mate, stalemate and check, guiding texts, "any text" and the time control ([docs/search.md](docs/search.md)). Resolve multiple matching player IDs instead of silently picking one. Scan positions with legal replay, stop when enough results are found, or generate Polyglot keys for a separate opening index.
+**Search and preparation.** Filter by players, ECO, result, year, rating or round. `cbvault::query` and `cbvault search` support composable ChessBase-style Game data criteria: names with "ignore colours" and "wins only", tournament, annotator, date and ECO ranges, move count, Elo in each mode with a rating difference, results including mate, stalemate and check, guiding texts, "any text" and native 2CBH time control ([docs/search.md](docs/search.md)). Resolve multiple matching player IDs instead of silently picking one. Scan positions with legal replay, stop when enough results are found, or generate Polyglot keys for a separate opening index.
 
 **High-throughput data pipelines.** Use `GameSink` with `for_each_game`, `for_each_range` or `convert_parallel`. Each callback receives borrowed game data; the sink can request moves, keys and/or native annotations as needed. Parallel processing **preserves source record order**, so consumers do not need to reorder games afterward.
 
@@ -90,6 +90,23 @@ cbvault book verify "MyBook.ctg" --children --json
 **Archive migration and recovery.** List or extract `.cbv`/`.cbz` members without implementing a ChessBase archive reader yourself. On the tested reference archive, cbvault reproduced **all 3,871 members (3.61 GB extracted) byte-for-byte** against the reference extraction.
 
 See [Rust API documentation](https://docs.rs/cbvault), [CLI crate](https://crates.io/crates/cbvault-cli), and the [consumer API guide](https://github.com/itshak/cbvault/blob/main/docs/bridge.md).
+
+## v0.3 search performance
+
+Game Data search was originally contributed by [Tulio Vianna](https://github.com/tuliovianna-lab) in [PR #9](https://github.com/itshak/cbvault/pull/9). The integrated version adds reusable query/page plans, Unicode normalization, positioned I/O support, specialized header predicates and faster ending replay.
+
+Median speedups from [cross-platform CI run 46332645439](https://github.com/itshak/cbvault/actions/runs/46332645439) on generated databases (candidate `f7822cd`):
+
+| Workload | Linux | macOS | Windows |
+|---|---:|---:|---:|
+| No-match search | 13.68× | 12.62× | 12.26× |
+| Name search | 3.15× | 2.74× | 2.55× |
+| Combined search | 5.91× | 3.51× | 8.09× |
+| Checkmate search | 5.10× | 6.80× | 5.88× |
+| Bridge IDs | 2.17× | 2.23× | 2.13× |
+| Bridge pagination | 2.20× | 2.01× | 1.95× |
+
+Ratios are medians of per-configuration speedups (reciprocal median latency ratio across equivalent configurations); new queries compare with original PR #9, existing bridge operations with pre-integration v0.3. Linux uses 20k/100k/1M records and seven samples, macOS/Windows use 20k and 41 samples; both I/O modes and 1/4 workers. These are not general speed guarantees or claims of superiority to ChessBase itself. See [v0.3 release validation](docs/v03-release-validation.md) for private results, remaining timing variability and unverified ChessBase semantics.
 
 ## Verification: measured, not assumed
 
