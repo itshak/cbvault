@@ -150,7 +150,7 @@ CBVault uses GigaChess Rust for legal move replay and moves2 conversion rather t
 
 Board96 v1 is a canonical 96-byte little-endian position format shared by GigaChess JS/TS and Rust, alongside the 16-bit `moves2` encoding. A web or desktop frontend and a Rust backend can exchange compatible positions using the checked binary codecs instead of repeatedly formatting and parsing FEN. This is a wire-format contract, not a guarantee about JavaScript object size, native memory layout, network latency or compatibility with older releases.
 
-All four projects are MIT-licensed and can be used independently; choose only the components your application needs.
+All four projects are MIT-licensed and separately distributed. You do not need to adopt the entire stack; each package brings only its own dependencies.
 
 ## Provenance and license — important
 
