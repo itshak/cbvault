@@ -126,7 +126,11 @@ JSON path on the licensed database host. Do not commit it. Schema 1 has
 native and special. Each dataset has `db` (absolute header path), `records`,
 `reference_revision`, `id_mapping` (description of how reference game IDs were
 mapped to physical 1-based CBVault records), `members` (all member paths and
-SHA-256 hashes), and `cases`. Each case contains a unique `name`, `covers`
+SHA-256 hashes), and `cases`. Fingerprint the actual same-stem reader
+members, including classic annotations (`.cba`) and every present optional
+reader member (classic `.cbj`, `.cbe`, `.flags`, `.cbtt`, `.cbl`; native
+`.2cba`, `.2lgd`, `.2lcd`). Reject case-insensitively ambiguous names or
+a different database's file even if its extension matches. Each case contains a unique `name`, `covers`
 (array of coverage labels enforced by the script), `args` (search criteria,
 no execution options), `ids_file` (relative to the manifest, one sorted
 physical game ID per line), `ids_sha256`, `expected_count`, and optional

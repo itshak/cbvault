@@ -24,6 +24,57 @@ ALLOWED_VALUES = {"--white", "--black", "--names", "--texts", "--tournament", "-
                   "--elo-diff-min", "--elo-diff-max", "--result", "--time-control"}
 ALLOWED_FLAGS = {"--ignore-colours", "--ignore-colors", "--wins-only", "--not", "--text"}
 
+# Match the actual reader's mandatory/optional members, not merely suffixes
+# occurring somewhere in the same directory. Include annotations and optional
+# wide offsets: a different file of the same extension is not the same source.
+MEMBERS = {
+    ".cbh": (
+        {".cbh", ".cbg", ".cba", ".cbp", ".cbt", ".cbc", ".cbs"},
+        {".cbj", ".cbe", ".flags", ".cbtt", ".cbl"},
+    ),
+    ".2cbh": (
+        {".2cbh", ".2cbg", ".2lid"},
+        {".2cba", ".2lgd", ".2lcd"},
+    ),
+}
+
+
+def validate_members(dataset):
+    db = Path(dataset["db"])
+    suffix = db.suffix.lower()
+    role = dataset["role"]
+    if suffix not in MEMBERS or (role == "classic" and suffix != ".cbh") or (role == "native" and suffix != ".2cbh"):
+        raise ValueError("database generation does not match manifest role")
+    if not db.is_absolute() or not db.is_file():
+        raise ValueError("missing private database header")
+    mandatory, optional = MEMBERS[suffix]
+    stem = db.stem.lower()
+    siblings = {}
+    for entry in db.parent.iterdir():
+        ext = entry.suffix.lower()
+        if entry.stem.lower() == stem and ext in mandatory | optional:
+            if ext in siblings:
+                raise ValueError("ambiguous case-insensitive database members")
+            siblings[ext] = entry
+    if not mandatory.issubset(siblings):
+        raise ValueError("missing mandatory database member")
+    declared = {}
+    for member in dataset["members"]:
+        path = Path(member["path"])
+        ext = path.suffix.lower()
+        if not path.is_absolute() or path.parent != db.parent or path.stem.lower() != stem:
+            raise ValueError("source member is not a sibling of the selected database")
+        if ext in declared:
+            raise ValueError("duplicate source member extension")
+        if ext in mandatory | optional and path != siblings.get(ext):
+            raise ValueError("manifest source member does not match reader member")
+        if not path.is_file() or sha256(path) != member["sha256"]:
+            raise ValueError("source member missing or changed")
+        declared[ext] = path
+    if not set(siblings).issubset(declared) or declared.get(suffix) != db:
+        raise ValueError("missing fingerprint for an actual mandatory or present optional member")
+
+
 
 def sha256(path):
     with open(path, "rb") as f:
@@ -31,11 +82,13 @@ def sha256(path):
 
 
 def validate_args(flags):
+    if not isinstance(flags, list) or not all(isinstance(flag, str) for flag in flags):
+        raise ValueError("manifest arguments must be a list of strings")
     i = 0
     while i < len(flags):
         if flags[i] in ALLOWED_FLAGS:
             i += 1
-        elif flags[i] in ALLOWED_VALUES and i + 1 < len(flags):
+        elif flags[i] in ALLOWED_VALUES and i + 1 < len(flags) and not flags[i + 1].startswith("--"):
             i += 2
         else:
             raise ValueError("manifest contains unsupported or execution-related arguments")
@@ -97,7 +150,7 @@ def main():
         p.error("manifest must declare independent ChessBase reference provenance")
     datasets = m["datasets"]
     by_role = {d["role"]: d for d in datasets}
-    if len(by_role) != len(datasets) or not {"classic", "native", "special"}.issubset(by_role):
+    if len(by_role) != len(datasets) or set(by_role) != {"classic", "native", "special"}:
         p.error("manifest requires classic, native and special source sets")
     # Existing private acceptance and query acceptance must use identical main databases.
     for role, variable in [("classic", "CBVAULT_TEST_DB"), ("native", "CBVAULT_TEST_DB_2CBH")]:
@@ -111,16 +164,7 @@ def main():
     try:
         for dataset in datasets:
             db = Path(dataset["db"])
-            if not db.is_absolute() or not db.is_file():
-                raise ValueError("missing private database header")
-            suffixes = {".cbh", ".cbg", ".cbp", ".cbt", ".cbc", ".cbs"} if db.suffix.lower() == ".cbh" else {".2cbh", ".2cbg", ".2lid"}
-            members = dataset["members"]
-            if not suffixes.issubset({Path(x["path"]).suffix.lower() for x in members}):
-                raise ValueError("missing mandatory source member fingerprint")
-            for member in members:
-                member_path = Path(member["path"])
-                if not member_path.is_absolute() or member_path.parent != db.parent or sha256(member_path) != member["sha256"]:
-                    raise ValueError("source member missing, outside dataset or changed")
+            validate_members(dataset)
             cases = dataset["cases"]
             names = {c["name"] for c in cases}
             if len(names) != len(cases):
@@ -131,9 +175,27 @@ def main():
                 raise ValueError(f"missing cases for {dataset['role']}: {sorted(required-coverage)}")
             if not dataset.get("reference_revision") or not dataset.get("id_mapping"):
                 raise ValueError("missing independent oracle revision/ID mapping")
-            n = int(dataset["records"])
-            if n <= 0:
-                raise ValueError("invalid record count")
+            n = dataset["records"]
+            if type(n) is not int or not 0 < n <= 0xffffffff:
+                raise ValueError("invalid physical record count")
+            for case in cases:
+                validate_args(case["args"])
+                if not isinstance(case["name"], str) or not case["name"].strip():
+                    raise ValueError("invalid case name")
+                if Path(case["ids_file"]).is_absolute():
+                    raise ValueError("reference IDs must use a relative path")
+                count = case["expected_count"]
+                failed = case.get("expected_failed", 0)
+                if type(count) is not int or type(failed) is not int or min(count, failed) < 0 or count + failed > n:
+                    raise ValueError("invalid expected membership or failure count")
+                ref = (args.manifest.parent / case["ids_file"]).resolve()
+                if sha256(ref) != case["ids_sha256"]:
+                    raise ValueError("reference ID fingerprint mismatch")
+        # Validate all source and case metadata before any expensive searches.
+        for dataset in datasets:
+            db = Path(dataset["db"])
+            n = dataset["records"]
+            cases = dataset["cases"]
             for mode in ("mapped", "positioned"):
                 for threads in sorted({1,4,min(10,os.cpu_count() or 1)}):
                     for case in cases:
