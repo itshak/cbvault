@@ -13,6 +13,7 @@
 - [x] 2.2 A fragment standing only in a variation does not match
 - [x] 2.3 Refusals and cancellation
 - [x] 2.4 CLI options and bad options
+- [x] 2.6 Review follow-up: 2CBH variation, both mirrors, a set-up start (Black to move, move 10), Length up to Last, Look for / Exclude on one square, a corrupt move right after Last, and an exhaustive square-by-square gigachess reference (every man on every square, plus 2,000 pseudo-random combinations)
 - [ ] 2.5 Spot checks against ChessBase's own counts on Mega Database 2026: the axis of each mirror, how the "Or" board combines with "Look for", and whether the start position counts
 
 ## 3. Measurements

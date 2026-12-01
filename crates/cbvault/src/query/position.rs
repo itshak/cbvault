@@ -282,6 +282,14 @@ impl<'a> Tracker<'a> {
         }
     }
 
+    /// The move to come is `next_move`: past "Last", the answer is known.
+    #[inline]
+    pub(crate) fn passed(&mut self, next_move: u16) {
+        if self.decided.is_none() && next_move > self.pattern.last {
+            self.decided = Some(false);
+        }
+    }
+
     /// Whether the answer is known before the main line ends.
     #[inline]
     pub(crate) fn decided(&self) -> bool {

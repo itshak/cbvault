@@ -86,36 +86,36 @@ fn position(set: impl FnOnce(&mut PositionQuery)) -> GameDataQuery {
     GameDataQuery { position: Some(p), ..GameDataQuery::default() }
 }
 
-fn board(text: &str) -> cbvault::query::Fragment {
+fn board_of(text: &str) -> cbvault::query::Fragment {
     parse_fragment(text).expect("a board")
 }
 
 /// The checks both generations must pass alike.
 fn shared_checks(db: &Database) {
     // "Look for": every man on its square, other squares free.
-    assert_eq!(ids(db, &position(|p| p.look_for = board("Bc4"))), [1, 3]);
-    assert_eq!(ids(db, &position(|p| p.look_for = board("Bc4 bc5"))), [3]);
-    assert_eq!(ids(db, &position(|p| p.look_for = board("qh4 Pf3g4"))), [2]);
+    assert_eq!(ids(db, &position(|p| p.look_for = board_of("Bc4"))), [1, 3]);
+    assert_eq!(ids(db, &position(|p| p.look_for = board_of("Bc4 bc5"))), [3]);
+    assert_eq!(ids(db, &position(|p| p.look_for = board_of("qh4 Pf3g4"))), [2]);
     // The start position counts, and so does a game without moves.
-    assert_eq!(ids(db, &position(|p| p.look_for = board("Ke1 Pe2"))), [1, 2, 3, 4]);
+    assert_eq!(ids(db, &position(|p| p.look_for = board_of("Ke1 Pe2"))), [1, 2, 3, 4]);
 
     // Jokers: any white man on f3 (a knight in 1 and 3, a pawn in 2).
-    assert_eq!(ids(db, &position(|p| p.look_for = board("Xf3"))), [1, 2, 3]);
-    assert_eq!(ids(db, &position(|p| p.look_for = board("xf3"))), [] as [u32; 0]);
+    assert_eq!(ids(db, &position(|p| p.look_for = board_of("Xf3"))), [1, 2, 3]);
+    assert_eq!(ids(db, &position(|p| p.look_for = board_of("xf3"))), [] as [u32; 0]);
 
     // "Or": at least one of its men, together with "Look for".
     let or = position(|p| {
-        p.look_for = board("Ke1");
-        p.or = board("Bc4 qh4");
+        p.look_for = board_of("Ke1");
+        p.or = board_of("Bc4 qh4");
     });
     assert_eq!(ids(db, &or), [1, 2, 3]);
-    assert_eq!(ids(db, &position(|p| p.or = board("bc5 qh4"))), [2, 3]);
+    assert_eq!(ids(db, &position(|p| p.or = board_of("bc5 qh4"))), [2, 3]);
 
     // "Exclude": none of its men; several may share a square.
     let exclude = |men: &str| {
         position(|p| {
-            p.look_for = board("Bc4");
-            p.exclude = board(men);
+            p.look_for = board_of("Bc4");
+            p.exclude = board_of(men);
         })
     };
     assert_eq!(ids(db, &exclude("bc5")), [1, 3], "game 3 has Bc4 before ...Bc5 too");
@@ -125,8 +125,8 @@ fn shared_checks(db: &Database) {
         ids(
             db,
             &position(|p| {
-                p.look_for = board("Bc4");
-                p.exclude = board("bc5");
+                p.look_for = board_of("Bc4");
+                p.exclude = board_of("bc5");
                 p.length = 2;
             })
         ),
@@ -136,12 +136,12 @@ fn shared_checks(db: &Database) {
 
     // Mirrors: horizontal reflects left to right; vertical top to bottom with
     // the colours swapped.
-    assert_eq!(ids(db, &position(|p| p.look_for = board("Bf4"))), [] as [u32; 0]);
+    assert_eq!(ids(db, &position(|p| p.look_for = board_of("Bf4"))), [] as [u32; 0]);
     assert_eq!(
         ids(
             db,
             &position(|p| {
-                p.look_for = board("Bf4");
+                p.look_for = board_of("Bf4");
                 p.mirror_horizontal = true;
             })
         ),
@@ -151,7 +151,7 @@ fn shared_checks(db: &Database) {
         ids(
             db,
             &position(|p| {
-                p.look_for = board("Qh5");
+                p.look_for = board_of("Qh5");
                 p.mirror_vertical = true;
             })
         ),
@@ -162,7 +162,7 @@ fn shared_checks(db: &Database) {
     // First, Length, Last: moves, and consecutive positions.
     let window = |first, length, last| {
         position(|p| {
-            p.look_for = board("qh4");
+            p.look_for = board_of("qh4");
             (p.first, p.length, p.last) = (first, length, last);
         })
     };
@@ -172,7 +172,7 @@ fn shared_checks(db: &Database) {
     assert_eq!(ids(db, &window(1, 2, 40)), [] as [u32; 0], "the game ends as she arrives");
     let bishop = |length| {
         position(|p| {
-            p.look_for = board("Bc4");
+            p.look_for = board_of("Bc4");
             p.length = length;
         })
     };
@@ -180,13 +180,13 @@ fn shared_checks(db: &Database) {
     assert_eq!(ids(db, &bishop(4)), [] as [u32; 0]);
 
     // Combined with the "Game data" page: names, results and endings.
-    let mut q = position(|p| p.look_for = board("qh4"));
+    let mut q = position(|p| p.look_for = board_of("qh4"));
     q.endings = Endings { mate: true, ..Endings::default() };
     assert_eq!(ids(db, &q), [2]);
-    let mut q = position(|p| p.look_for = board("Bc4"));
+    let mut q = position(|p| p.look_for = board_of("Bc4"));
     q.endings = Endings { mate: true, ..Endings::default() };
     assert_eq!(ids(db, &q), [] as [u32; 0]);
-    let mut q = position(|p| p.look_for = board("Ke1"));
+    let mut q = position(|p| p.look_for = board_of("Ke1"));
     q.white = PlayerName::parse("Anderssen");
     assert_eq!(ids(db, &q), [2]);
 
@@ -196,7 +196,7 @@ fn shared_checks(db: &Database) {
     assert!(matches!(refused(position(|_| {})), QueryError::Invalid(_)));
     assert!(matches!(
         refused(position(|p| {
-            p.look_for = board("Ke1");
+            p.look_for = board_of("Ke1");
             (p.first, p.last) = (10, 5);
         })),
         QueryError::Invalid(_)
@@ -211,8 +211,8 @@ fn every_position_feature_works_on_a_classic_database() {
     let temp = classic_db("query_position_variation", true);
     let db = Database::open(temp.base()).expect("open");
     // Only the main line is searched: game 5 has Bc4 in a variation only.
-    assert_eq!(ids(&db, &position(|p| p.look_for = board("Nf3"))), [1, 3, 5]);
-    assert_eq!(ids(&db, &position(|p| p.look_for = board("Bc4"))), [1, 3]);
+    assert_eq!(ids(&db, &position(|p| p.look_for = board_of("Nf3"))), [1, 3, 5]);
+    assert_eq!(ids(&db, &position(|p| p.look_for = board_of("Bc4"))), [1, 3]);
 }
 
 #[test]
@@ -226,10 +226,240 @@ fn every_position_feature_works_on_a_twocbh_database() {
 fn cancelled_position_search_reports_incomplete() {
     let temp = twocbh_db("query_position_cancel");
     let db = Database::open(temp.base()).expect("open");
-    let q = position(|p| p.look_for = board("Ke1"));
+    let q = position(|p| p.look_for = board_of("Ke1"));
     let stop = || true;
     let options = cbvault::query::SearchOptions { threads: 2, cancelled: Some(&stop), ..Default::default() };
     let found = cbvault::query::search_with(&db, &q, options).expect("a cancelled search is not an error");
     assert!(!found.complete);
     assert!(found.ids.is_empty());
+}
+
+/// A 2CBH database of `games`, each a list of raw move words.
+fn twocbh_words_db(name: &str, games: &[Vec<u16>]) -> cbvault_fixtures::TempDb {
+    let temp = cbvault_fixtures::TempDb::create(name);
+    let mut b = twocbh::Builder::new();
+    b.player("Morphy", "Paul");
+    b.player("Anderssen", "Adolf");
+    b.tournament_with_type("Paris", "FRA", 0, 0);
+    let moves: Vec<i64> = games.iter().map(|w| b.moves(1, w)).collect();
+    for m in moves {
+        let rec = b.game(m);
+        twocbh::set_entities(rec, 0, 1, 0);
+        rec[0x30..0x40].copy_from_slice(&[0xff; 16]);
+    }
+    b.write_to(&temp);
+    temp
+}
+
+#[test]
+fn twocbh_variations_are_not_searched() {
+    // 1.e4 e5 2.Nf3 (2.Bc4): Bc4 stands in the variation only.
+    let mut board = Board::startpos();
+    let mut words = twocbh::words(&mut board, "e2e4 e7e5");
+    let mut after = board;
+    words.extend(twocbh::words(&mut board, "g1f3"));
+    words.extend([0xfffd, 0xffff]);
+    words.extend(twocbh::words(&mut after, "f1c4"));
+    words.push(0xffff);
+    let temp = twocbh_words_db("query_position_twocbh_variation", &[words]);
+    let db = Database::open(temp.base()).expect("open");
+    assert_eq!(ids(&db, &position(|p| p.look_for = board_of("Nf3"))), [1]);
+    assert_eq!(ids(&db, &position(|p| p.look_for = board_of("Bc4"))), [] as [u32; 0]);
+}
+
+#[test]
+fn the_search_stops_at_last_before_a_corrupt_move() {
+    use cbvault_chess::movetable::{Color as MColor, Piece as MPiece};
+    // 1.e4 e5, then a word that is not a legal move for White's move 2.
+    let mut board = Board::startpos();
+    let mut words = twocbh::words(&mut board, "e2e4 e7e5");
+    words.push(twocbh::quiet(MColor::White, MPiece::Queen, "d1", "d8"));
+    let temp = twocbh_words_db("query_position_corrupt_after_last", &[words]);
+    let db = Database::open(temp.base()).expect("open");
+    let q = position(|p| {
+        p.look_for = board_of("Nf3");
+        p.last = 1;
+    });
+    let found = search(&db, &q, 1).expect("a search");
+    assert!(found.ids.is_empty());
+    assert_eq!(found.failed, 0, "the move after Last is never decoded");
+    let q = position(|p| p.look_for = board_of("Nf3"));
+    assert_eq!(search(&db, &q, 1).expect("a search").failed, 1, "without the bound it is");
+}
+
+#[test]
+fn boundaries_mirrors_and_conflicts() {
+    let temp = twocbh_db("query_position_boundaries");
+    let db = Database::open(temp.base()).expect("open");
+    // Both mirrors add the reflection through the centre: a white queen on a5
+    // becomes the black queen on h4 of game 2, which neither mirror alone finds.
+    let qa5 = |h, v| {
+        position(|p| {
+            p.look_for = board_of("Qa5");
+            (p.mirror_horizontal, p.mirror_vertical) = (h, v);
+        })
+    };
+    assert_eq!(ids(&db, &qa5(true, false)), [] as [u32; 0]);
+    assert_eq!(ids(&db, &qa5(false, true)), [] as [u32; 0]);
+    assert_eq!(ids(&db, &qa5(true, true)), [2]);
+    // Length up to Last: in game 3, Bc4 stands after 3.Bc4, 3...Bc5 and 4.d3.
+    let span = |last| {
+        position(|p| {
+            p.look_for = board_of("Bc4");
+            p.length = 3;
+            p.last = last;
+        })
+    };
+    assert_eq!(ids(&db, &span(3)), [] as [u32; 0]);
+    assert_eq!(ids(&db, &span(4)), [3]);
+    // The same man on one square in "Look for" and "Exclude" never matches;
+    // other men on that square in "Exclude" do not get in the way.
+    let conflict = |exclude: &str| {
+        position(|p| {
+            p.look_for = board_of("Bc4");
+            p.exclude = board_of(exclude);
+        })
+    };
+    assert_eq!(ids(&db, &conflict("Bc4")), [] as [u32; 0]);
+    assert_eq!(ids(&db, &conflict("bc4 Nc4")), [1, 3]);
+}
+
+#[test]
+fn a_set_up_start_counts_with_its_own_move_number() {
+    use gigachess::{Color, Role};
+    // Black to move on move 10: 10...Kd8 11.e4 Ke8.
+    let board = gigachess::fen::parse_fen("4k3/8/8/8/8/8/4P3/4K3 b - - 0 10").expect("a FEN");
+    let pieces = [("e8", Role::King, Color::Black), ("e2", Role::Pawn, Color::White), ("e1", Role::King, Color::White)];
+    let mut setup = classic::start_position(&pieces, true, 0, 0);
+    setup[3] = 10;
+    let toks = [Tok::Mv("e8d8"), Tok::Mv("e2e4"), Tok::Mv("d8e8"), Tok::End];
+    let record = classic::move_record(0x40 | 4, Some(&setup), None, &classic::encode(&board, &toks, 4, false));
+    let mut b = Builder::new();
+    b.game(&record);
+    let temp = b.write("query_position_setup");
+    let db = Database::open(temp.base()).expect("open");
+    let window = |men: &str, first, last| {
+        position(|p| {
+            p.look_for = board_of(men);
+            (p.first, p.last) = (first, last);
+        })
+    };
+    assert_eq!(ids(&db, &window("Pe2 ke8", 10, 10)), [1], "the start position is move 10's");
+    assert_eq!(ids(&db, &window("Pe2", 1, 9)), [] as [u32; 0]);
+    assert_eq!(ids(&db, &window("Pe4 kd8", 11, 11)), [1]);
+    assert_eq!(ids(&db, &window("Pe4", 10, 10)), [] as [u32; 0]);
+}
+
+/// The fragment, tested square by square: the reference the bitboards must equal.
+fn reference_holds(q: &PositionQuery, board: &Board) -> bool {
+    use cbvault::query::Man;
+    [(false, false), (true, false), (false, true), (true, true)].iter().any(|&(h, v)| {
+        if (h && !q.mirror_horizontal) || (v && !q.mirror_vertical) {
+            return false;
+        }
+        let on = |sq: u8, man: Man| {
+            let sq = if h { sq ^ 7 } else { sq };
+            let (sq, man) = if v {
+                let swapped = match man {
+                    Man::Piece(c, r) => Man::Piece(c.other(), r),
+                    Man::Any(c) => Man::Any(c.other()),
+                };
+                (sq ^ 56, swapped)
+            } else {
+                (sq, man)
+            };
+            match (board.piece_at(gigachess::Square::new(sq)), man) {
+                (Some(p), Man::Piece(c, r)) => p.color == c && p.role == r,
+                (Some(p), Man::Any(c)) => p.color == c,
+                (None, _) => false,
+            }
+        };
+        q.look_for.men.iter().all(|&(s, m)| on(s, m))
+            && (q.or.men.is_empty() || q.or.men.iter().any(|&(s, m)| on(s, m)))
+            && !q.exclude.men.iter().any(|&(s, m)| on(s, m))
+    })
+}
+
+/// The games of [`LINES`] matching `q`, by replaying each with gigachess.
+fn reference(q: &PositionQuery) -> Vec<u32> {
+    let mut out = Vec::new();
+    for (i, line) in LINES.iter().enumerate() {
+        let mut board = Board::startpos();
+        let mut positions = vec![(board, board.fullmove_number())];
+        for uci in line.split_whitespace() {
+            let number = board.fullmove_number();
+            let mv = board.legal_moves().into_iter().find(|m| m.to_string() == uci).expect("a legal move");
+            board.play(mv).expect("legal");
+            positions.push((board, number));
+        }
+        let (mut run, mut hit) = (0, false);
+        for (b, n) in positions {
+            if n < q.first || n > q.last {
+                continue;
+            }
+            run = if reference_holds(q, &b) { run + 1 } else { 0 };
+            hit |= run >= q.length;
+        }
+        if hit {
+            out.push(i as u32 + 1);
+        }
+    }
+    out
+}
+
+#[test]
+fn bitboards_equal_an_exhaustive_square_by_square_reference() {
+    use cbvault::query::{Fragment, Man};
+    use gigachess::{Color, Role};
+    let temp = twocbh_db("query_position_reference");
+    let db = Database::open(temp.base()).expect("open");
+    let run = |q: &PositionQuery| {
+        let query = GameDataQuery { position: Some(q.clone()), ..GameDataQuery::default() };
+        assert_eq!(search(&db, &query, 1).expect("a search").ids, reference(q), "{q:?}");
+    };
+    let roles = [Role::Pawn, Role::Knight, Role::Bishop, Role::Rook, Role::Queen, Role::King];
+    let mut men = Vec::new();
+    for c in [Color::White, Color::Black] {
+        men.push(Man::Any(c));
+        men.extend(roles.iter().map(|&r| Man::Piece(c, r)));
+    }
+    // Every man on every square, alone.
+    for &man in &men {
+        for sq in 0..64u8 {
+            run(&PositionQuery { look_for: Fragment { men: vec![(sq, man)] }, ..PositionQuery::default() });
+        }
+    }
+    // Pseudo-random combinations of the three boards, mirrors and windows.
+    let mut seed = 0x2545_f491_4f6c_dd1du64;
+    let mut next = |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % n
+    };
+    let mut combined = 0;
+    while combined < 2000 {
+        let counts = (next(3), next(3), next(3));
+        let mut fragment = |count: u64| Fragment {
+            men: (0..count).map(|_| (next(64) as u8, men[next(men.len() as u64) as usize])).collect(),
+        };
+        let (look_for, or, exclude) = (fragment(counts.0), fragment(counts.1), fragment(counts.2));
+        let twice = look_for.men.iter().enumerate().any(|(i, a)| look_for.men[..i].iter().any(|b| a.0 == b.0));
+        if twice || (look_for.is_empty() && or.is_empty() && exclude.is_empty()) {
+            continue;
+        }
+        let first = 1 + next(3) as u16;
+        run(&PositionQuery {
+            look_for,
+            or,
+            exclude,
+            mirror_horizontal: next(2) == 1,
+            mirror_vertical: next(2) == 1,
+            first,
+            last: first + next(4) as u16,
+            length: 1 + next(3) as u16,
+            sacrifice: false,
+        });
+        combined += 1;
+    }
 }

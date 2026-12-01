@@ -84,10 +84,15 @@ impl MoveSink for MainLine<'_> {
                 self.last = Some(*board);
             }
             self.position.position(board, self.move_number);
+            // The next move is past "Last": no counted position can follow.
+            self.position.passed(board.fullmove_number());
         }
     }
     fn branch(&mut self) {}
-    fn resume(&mut self) {}
+    fn resume(&mut self) {
+        // The main line has ended; a variation takes over.
+        self.main = false;
+    }
     fn stopped(&self) -> bool {
         let stop = self.stopped.get() || self.cancelled.is_some_and(|f| f());
         self.stopped.set(stop);
