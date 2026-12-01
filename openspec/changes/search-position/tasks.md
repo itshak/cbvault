@@ -3,7 +3,7 @@
 ## 1. Implement
 
 - [x] 1.1 `PositionQuery`, `Fragment`, `Man`; validation and the `Sacrifice` refusal
-- [x] 1.2 Bitboard compilation per orientation (horizontal, vertical with colours swapped, both)
+- [x] 1.2 Bitboard compilation per orientation (vertical a↔h, horizontal 1↔8 with colours swapped, both)
 - [x] 1.3 One replay for endings and fragment, main line only, with early stop
 - [x] 1.4 `parse_fragment` and the `cbvault search` options
 

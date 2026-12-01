@@ -16,7 +16,7 @@ oracle; this change delivers the dialog's page as one such predicate.
 - `cbvault::query::PositionQuery`, one value per control of the page, set on
   `GameDataQuery::position` and combined with every "Game data" field:
   - `Fragment`s of `Man`s (a piece of a colour, or a joker) on squares;
-  - `mirror_horizontal`, `mirror_vertical` (colours swapped);
+  - `mirror_horizontal` (ranks, colours swapped), `mirror_vertical` (files);
   - `first`, `length`, `last`, with the dialog's defaults (1, 1, 40);
   - `sacrifice`, refused with `QueryError::Unsupported` (ChessBase's own
     look-ahead; not established).

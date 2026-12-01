@@ -134,7 +134,7 @@ fn shared_checks(db: &Database) {
         "in game 3 the second position with Bc4 has ...Bc5"
     );
 
-    // Mirrors: horizontal reflects left to right; vertical top to bottom with
+    // Mirrors: vertical reflects left to right; horizontal top to bottom with
     // the colours swapped.
     assert_eq!(ids(db, &position(|p| p.look_for = board_of("Bf4"))), [] as [u32; 0]);
     assert_eq!(
@@ -142,7 +142,7 @@ fn shared_checks(db: &Database) {
             db,
             &position(|p| {
                 p.look_for = board_of("Bf4");
-                p.mirror_horizontal = true;
+                p.mirror_vertical = true;
             })
         ),
         [1, 3]
@@ -152,7 +152,7 @@ fn shared_checks(db: &Database) {
             db,
             &position(|p| {
                 p.look_for = board_of("Qh5");
-                p.mirror_vertical = true;
+                p.mirror_horizontal = true;
             })
         ),
         [2],
@@ -296,7 +296,7 @@ fn boundaries_mirrors_and_conflicts() {
     let qa5 = |h, v| {
         position(|p| {
             p.look_for = board_of("Qa5");
-            (p.mirror_horizontal, p.mirror_vertical) = (h, v);
+            (p.mirror_vertical, p.mirror_horizontal) = (h, v);
         })
     };
     assert_eq!(ids(&db, &qa5(true, false)), [] as [u32; 0]);
@@ -354,7 +354,7 @@ fn a_set_up_start_counts_with_its_own_move_number() {
 fn reference_holds(q: &PositionQuery, board: &Board) -> bool {
     use cbvault::query::Man;
     [(false, false), (true, false), (false, true), (true, true)].iter().any(|&(h, v)| {
-        if (h && !q.mirror_horizontal) || (v && !q.mirror_vertical) {
+        if (h && !q.mirror_vertical) || (v && !q.mirror_horizontal) {
             return false;
         }
         let on = |sq: u8, man: Man| {
@@ -453,8 +453,8 @@ fn bitboards_equal_an_exhaustive_square_by_square_reference() {
             look_for,
             or,
             exclude,
-            mirror_horizontal: next(2) == 1,
             mirror_vertical: next(2) == 1,
+            mirror_horizontal: next(2) == 1,
             first,
             last: first + next(4) as u16,
             length: 1 + next(3) as u16,

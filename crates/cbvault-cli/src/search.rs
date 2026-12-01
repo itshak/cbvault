@@ -32,8 +32,8 @@ position (the \"Position\" page; replays the main line of the games kept above):
   --look-for BOARD   --or BOARD   --exclude BOARD
       BOARD is men and squares: KQRBNP White, kqrbnp Black, X/x any white/black man,
       e.g. \"Kg1 Rf1 Pf2g2h2 bh7\"; Or/Exclude may name a square more than once
-  --mirror h|v|hv     also look for the fragment reflected left-right (h) or,
-                      colours swapped, top-bottom (v)
+  --mirror h|v|hv     also look for the fragment reflected top-bottom with the
+                      colours swapped (h) or left-right (v)
   --first-move N   --length N   --last-move N   (defaults 1, 1, 40, as in ChessBase;
                       Length counts consecutive positions, i.e. plies)
 

@@ -139,11 +139,11 @@ fn position_options_reach_the_query() {
     // d4 reflected left to right is e4.
     let (_, json) = search(&temp, &["--look-for", "Pd4", "--white", "Carlsen", "--json"]);
     assert!(json.starts_with("{\"matches\":0,"), "{json}");
-    let (_, json) = search(&temp, &["--look-for", "Pd4", "--mirror", "h", "--white", "Carlsen", "--json"]);
+    let (_, json) = search(&temp, &["--look-for", "Pd4", "--mirror", "v", "--white", "Carlsen", "--json"]);
     assert!(json.starts_with("{\"matches\":1,") && json.contains("\"id\":3,"), "{json}");
-    // The vertical mirror swaps colours: a black pawn on e4 becomes a white
+    // The horizontal mirror swaps colours: a black pawn on e4 becomes a white
     // pawn on e5, not the black pawn that stands there.
-    let (_, json) = search(&temp, &["--look-for", "pe4", "--mirror", "v", "--last-move", "1", "--json"]);
+    let (_, json) = search(&temp, &["--look-for", "pe4", "--mirror", "h", "--last-move", "1", "--json"]);
     assert!(json.starts_with("{\"matches\":0,"), "{json}");
     let (_, json) = search(&temp, &["--look-for", "pe4", "--mirror", "hv", "--last-move", "1", "--json"]);
     assert!(json.starts_with("{\"matches\":0,"), "{json}");

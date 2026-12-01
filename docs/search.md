@@ -62,7 +62,7 @@ partial position that must stand on the board at some point of the main line.
 It combines with every field above, which are checked first, on the header.
 
 ```bash
-cbvault search "Mega Database 2026.2cbh" --look-for "Bh7 kg8" --mirror h \
+cbvault search "Mega Database 2026.2cbh" --look-for "Bh7 kg8" --mirror v \
   --elo 2600- --elo-mode both --result 1-0
 ```
 
@@ -72,8 +72,8 @@ cbvault search "Mega Database 2026.2cbh" --look-for "Bh7 kg8" --mirror h \
 | "Or" board | `or` | `--or BOARD` | At least one of its men stands on its square, together with "Look for". A square may hold several men |
 | "Exclude" board | `exclude` | `--exclude BOARD` | None of its men stands on its square. A square may hold several men |
 | White and black jokers | `Man::Any(colour)` | `X`, `x` | Any man of that colour, pawn or piece |
-| Mirror: Horizontal | `mirror_horizontal` | `--mirror h` | Also the fragment reflected left to right (a↔h) |
-| Mirror: Vertical | `mirror_vertical` | `--mirror v` | Also the fragment reflected top to bottom (1↔8), with the colours swapped. Both boxes add the reflection through the centre as well |
+| Mirror: Horizontal | `mirror_horizontal` | `--mirror h` | Also the fragment reflected across the horizontal axis (1↔8), with the colours swapped |
+| Mirror: Vertical | `mirror_vertical` | `--mirror v` | Also the fragment reflected across the vertical axis (a↔h). Both boxes add the reflection through the centre as well |
 | First, Last | `first`, `last` | `--first-move N`, `--last-move N` | Only the positions of these moves count: the position after a move has that move's number; the start position has the number of the first move to come. Defaults 1 and 40, as in the dialog |
 | Length | `length` | `--length N` | The fragment stands in this many consecutive counted positions (plies). Default 1 |
 | Sacrifice | `sacrifice` | `--sacrifice` | Refused with `QueryError::Unsupported`: ChessBase's sacrifice detection is its own look-ahead, and which sacrifices it finds is not established |
@@ -165,13 +165,13 @@ Run `scripts/query-paired-bench.py --report /absolute/private/report.json` for t
   uses is not established; they are not offered.
 - **In repertoire** needs a repertoire database's positions; it is not offered yet.
 - **Sacrifice** on the "Position" page: ChessBase's own look-ahead, refused.
-- The **Position** page is searched in the **main line** only. Not yet
-  compared with ChessBase's own counts: whether it also looks into
-  variations, the axis of each mirror (here horizontal is a↔h, vertical is
-  1↔8 with the colours swapped, as the help's "bishop on h7 or h2" example
-  suggests), whether "Or" combines with "Look for" as "and at least one of"
-  (here) rather than as a second whole fragment, and whether the start
-  position counts as move 1 (here it does).
+- The **Position** page is searched in the **main line** only, as ChessBase
+  does unless "Include lines in search" is ticked (not offered here). Compared
+  with ChessBase's own counts on Mega Database 2026: the mirror axes (white
+  bishop on h7 with "Horizontal": ChessBase 344,642, cbvault 342,106; with
+  "Vertical": 395,103 and 389,913). The axes match; ChessBase finds 0.7-1.3%
+  more games, for a reason not established yet. Still to compare: how "Or"
+  combines with "Look for", and whether the start position counts as move 1.
 - Matching rules compared with ChessBase's own counts on Mega Database 2026 so
   far, all equal: White `Carlsen` (4,363 games), White `Carlsen` and Black
   `Caruana` with ignored colours (212), White `Gonzalez` without the accent

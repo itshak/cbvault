@@ -18,8 +18,8 @@ thread count and SHALL equal an exhaustive gigachess replay of the main line.
 
 #### Scenario: Mirrors
 - **WHEN** "Horizontal" is set
-- **THEN** the fragment reflected left to right also matches
-- **AND** with "Vertical" set, the fragment reflected top to bottom with the colours swapped also matches.
+- **THEN** the fragment reflected across the horizontal axis (ranks 1↔8), with the colours swapped, also matches
+- **AND** with "Vertical" set, the fragment reflected across the vertical axis (files a↔h) also matches.
 
 #### Scenario: First, Length and Last
 - **WHEN** First, Length and Last are given

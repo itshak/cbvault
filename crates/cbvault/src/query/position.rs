@@ -8,8 +8,9 @@
 //!   may hold several alternatives.
 //! - **Exclude**: none of the men set here stands on its square. A square may
 //!   hold several.
-//! - **Mirror**: the fragment is also looked for reflected left to right
-//!   (horizontal) and, with the colours swapped, top to bottom (vertical).
+//! - **Mirror**: the fragment is also looked for reflected across the
+//!   horizontal axis, top to bottom with the colours swapped (horizontal), and
+//!   across the vertical axis, left to right (vertical).
 //! - **First, Length, Last**: only the positions of moves `first..=last` count,
 //!   and the fragment must stand in `length` consecutive positions of them.
 //!
@@ -67,10 +68,11 @@ pub struct PositionQuery {
     pub or: Fragment,
     /// The "Exclude" board.
     pub exclude: Fragment,
-    /// "Mirror: Horizontal": also look for the fragment reflected left to right.
+    /// "Mirror: Horizontal": also look for the fragment reflected across the
+    /// horizontal axis (ranks 1↔8), with the colours swapped.
     pub mirror_horizontal: bool,
-    /// "Mirror: Vertical": also look for the fragment reflected top to bottom,
-    /// with the colours swapped.
+    /// "Mirror: Vertical": also look for the fragment reflected across the
+    /// vertical axis (files a↔h).
     pub mirror_vertical: bool,
     /// "First": the first move whose positions count.
     pub first: u16,
@@ -228,10 +230,13 @@ impl Pattern {
             }
         };
         add(false, false);
-        if query.mirror_horizontal {
+        // The axis is the one each box names: "Vertical" reflects the files
+        // across the vertical axis, "Horizontal" the ranks (and colours)
+        // across the horizontal one.
+        if query.mirror_vertical {
             add(true, false);
         }
-        if query.mirror_vertical {
+        if query.mirror_horizontal {
             add(false, true);
         }
         if query.mirror_horizontal && query.mirror_vertical {
@@ -355,10 +360,10 @@ mod tests {
         let mut q =
             PositionQuery { look_for: frag(&[("h7", Man::Piece(W, Role::Bishop))]), ..PositionQuery::default() };
         assert!(!holds(&q, a7) && !holds(&q, h2_black));
-        q.mirror_horizontal = true;
-        assert!(holds(&q, a7) && !holds(&q, h2_black));
-        q.mirror_horizontal = false;
         q.mirror_vertical = true;
+        assert!(holds(&q, a7) && !holds(&q, h2_black));
+        q.mirror_vertical = false;
+        q.mirror_horizontal = true;
         assert!(!holds(&q, a7) && holds(&q, h2_black));
     }
 
