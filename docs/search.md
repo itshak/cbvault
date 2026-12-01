@@ -166,12 +166,19 @@ Run `scripts/query-paired-bench.py --report /absolute/private/report.json` for t
 - **In repertoire** needs a repertoire database's positions; it is not offered yet.
 - **Sacrifice** on the "Position" page: ChessBase's own look-ahead, refused.
 - The **Position** page is searched in the **main line** only, as ChessBase
-  does unless "Include lines in search" is ticked (not offered here). Compared
-  with ChessBase's own counts on Mega Database 2026: the mirror axes (white
-  bishop on h7 with "Horizontal": ChessBase 344,642, cbvault 342,106; with
-  "Vertical": 395,103 and 389,913). The axes match; ChessBase finds 0.7-1.3%
-  more games, for a reason not established yet. Still to compare: how "Or"
-  combines with "Look for", and whether the start position counts as move 1.
+  does unless "Include lines in search" is ticked (not offered here).
+  Compared with ChessBase's own counts on Mega Database 2026, these rules
+  agree: the mirror axes, "Or" as "Look for and at least one Or man", and the
+  start position counting as move 1. The **end of the Last window** does not:
+  ChessBase counts positions past move Last, with no simple rule found yet.
+
+  | Search (defaults unless stated) | ChessBase | cbvault, Last | Last + 1 | Last + 2 |
+  |---|---:|---:|---:|---:|
+  | wBh7, Horizontal | 344,642 | 342,106 | 346,764 | |
+  | wBh7, Vertical | 395,103 | 389,913 | 395,089 | 399,847 |
+  | wBc4, Or wNf5 | 47,245 | 47,023 | 47,244 | |
+  | wPe2, Last 1 | 11,737,625 | 11,737,194 | | |
+  | wPe4 bPe5 wNf3, Last 1 | 1,323,164 | 2 | 1,265,229 | 1,344,870 |
 - Matching rules compared with ChessBase's own counts on Mega Database 2026 so
   far, all equal: White `Carlsen` (4,363 games), White `Carlsen` and Black
   `Caruana` with ignored colours (212), White `Gonzalez` without the accent
