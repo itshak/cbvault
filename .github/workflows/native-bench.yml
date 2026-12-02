@@ -43,6 +43,8 @@ jobs:
               needed += 4 * 1024**3
           elif os.environ["TIER"] == "standard":
               needed += 2 * 1024**3
+          if os.environ.get("GITHUB_HEAD_REF") == "integration/position-search-pr11":
+              needed += 2 * 1024**3  # contributor comparison build
           assert shutil.disk_usage(os.environ["RUNNER_TEMP"]).free >= needed, "insufficient runner disk"
           PY
       - uses: actions/checkout@v4
@@ -78,10 +80,25 @@ jobs:
           mkdir -p benchmark-report
           { rustc --version; uname -a; lscpu; echo "base=${{ steps.corpus.outputs.baseline }}"; git rev-parse HEAD; } > benchmark-report/environment.txt
           python3 scripts/bench-corpus/native-bench.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --base "$RUNNER_TEMP/base-target/release/cbvault" --head "$RUNNER_TEMP/head-target/release/cbvault" --base-workload "$RUNNER_TEMP/base-target/release/examples/native_workload" --head-workload "$RUNNER_TEMP/head-target/release/examples/native_workload" --report benchmark-report/results.json --repetitions 5
+      - uses: actions/checkout@v4
+        if: github.head_ref == 'integration/position-search-pr11'
+        with:
+          ref: 0c6e42642eb06809bb2a114f6fd81059f1573adc
+          path: position-reference-src
+          persist-credentials: false
+      - name: Build original position-search contributor revision
+        if: github.head_ref == 'integration/position-search-pr11'
+        run: |
+          cargo +1.97.1 build --locked --release -p cbvault-cli --manifest-path position-reference-src/Cargo.toml --target-dir "$RUNNER_TEMP/position-reference-target"
       - name: Position search correctness and timing diagnostics
         if: matrix.tier == 'smoke' || matrix.tier == 'extreme'
         run: |
-          python3 scripts/bench-corpus/position-bench.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --cli "$RUNNER_TEMP/head-target/release/cbvault" --report benchmark-report/position-search.json
+          reference=()
+          if [[ -x "$RUNNER_TEMP/position-reference-target/release/cbvault" ]]; then
+            reference=(--reference-cli "$RUNNER_TEMP/position-reference-target/release/cbvault")
+            echo "position-reference=0c6e42642eb06809bb2a114f6fd81059f1573adc" >> benchmark-report/environment.txt
+          fi
+          python3 scripts/bench-corpus/position-bench.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --cli "$RUNNER_TEMP/head-target/release/cbvault" --report benchmark-report/position-search.json "${reference[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

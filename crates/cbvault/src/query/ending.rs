@@ -68,7 +68,7 @@ struct MainLine<'a> {
 
 impl MainLine<'_> {
     fn start(&mut self, board: &Board) -> bool {
-        self.position.position(board, board.fullmove_number(), false);
+        self.position.start(board);
         self.stopped()
     }
 }

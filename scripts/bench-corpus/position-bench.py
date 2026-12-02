@@ -46,6 +46,7 @@ def run(cli, db, args, threads, mode, slots):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--cli", type=Path, required=True)
+    p.add_argument("--reference-cli", type=Path, help="Optional contributor revision supporting compatible queries")
     p.add_argument("--fixtures", type=Path, required=True)
     p.add_argument("--tier", choices=["smoke", "extreme"], required=True)
     p.add_argument("--report", type=Path, required=True)
@@ -60,24 +61,38 @@ def main():
     try:
         for ext in ("cbh", "2cbh"):
             db = a.fixtures / (manifest["stem"] + "." + ext)
+            # The 2CBH native manifest counts slot 0 (the file header).
+            # Search uses one-based game IDs and excludes that physical slot.
+            records = manifest["slots"][ext] - (ext == "2cbh")
             for name, args in CASES.items():
                 expected = None
                 for mode in ("mapped", "positioned"):
                     for threads in (1, 4):
-                        samples = []
+                        executables = {"candidate": a.cli.resolve()}
+                        if a.reference_cli and "--position-window" not in args:
+                            executables["contributor"] = a.reference_cli.resolve()
+                        samples = {side: [] for side in executables}
                         for rep in range(-1, a.repetitions):
-                            stats = run(a.cli.resolve(), db, args, threads, mode, manifest["slots"][ext])
-                            signature = (stats["matches"], stats["ids_sha256"], stats["replayed"], stats["failed"])
-                            if expected is None:
-                                expected = signature
-                            if signature != expected:
-                                raise ValueError(f"membership or replay diagnostics differ: {ext}/{name}/{mode}/{threads}")
-                            if rep >= 0:
-                                samples.append(stats["seconds"])
+                            order = list(executables)
+                            if rep % 2 == 0:
+                                order.reverse()
+                            for side in order:
+                                stats = run(executables[side], db, args, threads, mode, records)
+                                signature = (stats["matches"], stats["ids_sha256"], stats["replayed"], stats["failed"])
+                                if expected is None:
+                                    expected = signature
+                                if signature != expected:
+                                    raise ValueError(f"membership or replay diagnostics differ: {side}/{ext}/{name}/{mode}/{threads}: {signature} != {expected}")
+                                if rep >= 0:
+                                    samples[side].append(stats["seconds"])
                         row = dict(format=ext, query=name, args=args, mode=mode, threads=threads,
                                    matches=expected[0], ids_sha256=expected[1], replayed=expected[2],
-                                   failed=expected[3], median_seconds=statistics.median(samples),
-                                   seconds=samples)
+                                   failed=expected[3], median_seconds=statistics.median(samples["candidate"]),
+                                   seconds=samples["candidate"])
+                        if "contributor" in samples:
+                            row["contributor_seconds"] = samples["contributor"]
+                            row["contributor_median_seconds"] = statistics.median(samples["contributor"])
+                            row["candidate_speedup"] = row["contributor_median_seconds"] / max(row["median_seconds"], 1e-9)
                         report["cases"].append(row)
                         print(json.dumps(row), flush=True)
                 if name in counts and counts[name] != expected[0]:

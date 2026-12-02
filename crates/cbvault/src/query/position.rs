@@ -297,6 +297,21 @@ impl<'a> Tracker<'a> {
         Tracker { pattern, run: 0, decided: None }
     }
 
+    /// The initial board is labelled with its own fullmove number. If a
+    /// custom start is immediately before the compatibility window's final
+    /// extra White move, the initial board is outside the window but that
+    /// move's resulting position is still eligible.
+    #[inline]
+    pub(crate) fn start(&mut self, board: &Board) {
+        if self.pattern.window == PositionWindow::ChessBaseCompatible
+            && self.pattern.end.checked_add(1) == Some(board.fullmove_number())
+            && board.turn() == Color::White
+        {
+            return;
+        }
+        self.position(board, board.fullmove_number(), false);
+    }
+
     /// A position of the main line, in order: `move_number` is the number of
     /// the move that led to it (for the start position, the number of the
     /// first move to come), and `after_white` whether White's move led to it.
@@ -457,5 +472,42 @@ mod tests {
         assert!(q.validate().is_ok());
         q.sacrifice = true;
         assert!(matches!(q.validate(), Err(crate::query::QueryError::Unsupported(_))));
+    }
+
+    #[test]
+    fn custom_start_at_extra_white_move() {
+        let mut q = PositionQuery {
+            look_for: frag(&[("e4", Man::Piece(W, Role::Pawn))]),
+            first: 1,
+            last: 2,
+            ..PositionQuery::default()
+        };
+        let before = parse_fen("4k3/8/8/8/8/8/4P3/4K3 w - - 0 3").unwrap();
+        let after = parse_fen("4k3/8/8/8/4P3/8/8/4K3 b - - 0 3").unwrap();
+        let pattern = Pattern::new(&q);
+        let mut tracker = Tracker::new(&pattern);
+        tracker.start(&before);
+        assert!(!tracker.decided());
+        tracker.position(&after, 3, true);
+        assert!(tracker.matched());
+
+        q.look_for = frag(&[("e2", Man::Piece(W, Role::Pawn))]);
+        let pattern = Pattern::new(&q);
+        let mut tracker = Tracker::new(&pattern);
+        tracker.start(&before);
+        assert!(!tracker.decided());
+        tracker.position(&after, 3, true);
+        assert!(tracker.decided() && !tracker.matched());
+
+        let black = parse_fen("4k3/8/8/8/8/8/4P3/4K3 b - - 0 3").unwrap();
+        let mut tracker = Tracker::new(&pattern);
+        tracker.start(&black);
+        assert!(tracker.decided() && !tracker.matched());
+
+        q.window = PositionWindow::Strict;
+        let pattern = Pattern::new(&q);
+        let mut tracker = Tracker::new(&pattern);
+        tracker.start(&before);
+        assert!(tracker.decided() && !tracker.matched());
     }
 }

@@ -643,6 +643,8 @@ fn chess960_start_is_not_the_standard_board() {
     record[0x30..0x40].copy_from_slice(&[0xff; 16]);
     b.write_to(&temp);
     let db = Database::open(temp.base()).expect("open");
-    assert_eq!(ids(&db, &position(|p| p.look_for = board_of("Kf1 Ba1"))), [1]);
+    // Scharnagl index 0 is BBQNNRKR, not BBNNRKRQ.
+    assert_eq!(ids(&db, &position(|p| p.look_for = board_of("Kg1 Ba1 Qc1"))), [1]);
+    assert_eq!(ids(&db, &position(|p| p.look_for = board_of("Kg1 Pd4"))), [1]);
     assert!(ids(&db, &position(|p| p.look_for = board_of("Ke1"))).is_empty());
 }

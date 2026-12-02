@@ -215,7 +215,7 @@ fn test_twocbh_960_and_variations() {
     let temp = TempDb::create("twocbh_960_var_test");
     let mut builder = Builder::new();
 
-    // 1. Chess960 game (position 0: BBNNRKRQ)
+    // 1. Chess960 game (position 0: BBQNNRKR)
     let mut b960 = cbvault_chess::start::start_board(&cbvault_chess::start::Start::Chess960(0)).unwrap();
     let move_words_960 = cbvault_fixtures::twocbh::words_960(&mut b960, 0, "d2d4");
     let mut c960 = Vec::new();

@@ -112,7 +112,10 @@ thread: `query_mate_1_thread` 3.60 ms before, 3.53 ms after;
 The public native-corpus CI additionally measures the candidate position search
 on both generations, in mapped/positioned mode with 1/4 workers, comparing exact
 ordered membership fingerprints within each generation and match counts across
-the equivalent corpora. Timings are diagnostics, not universal speed gates.
+the equivalent corpora. Integration PR CI also alternates candidate and original
+contributor binaries on common compatible queries, checks identical membership
+and records median timings. Strict windows are candidate-only. Timings are
+diagnostics, not universal speed gates.
 
 ## How it runs
 
@@ -200,6 +203,7 @@ The private membership gate requires `CBVAULT_QUERY_GOLD_MANIFEST`, an absolute
 JSON path on the licensed database host. Do not commit it. Schema 1 has
 `oracle: "independent-chessbase"` and a `datasets` array with roles classic,
 native and special. Each dataset has `db` (absolute header path), `records`,
+(one-based searchable records, excluding reserved file header slot 0),
 `reference_revision`, `id_mapping` (description of how reference game IDs were
 mapped to physical 1-based CBVault records), `members` (all member paths and
 SHA-256 hashes), and `cases`. Fingerprint the actual same-stem reader
