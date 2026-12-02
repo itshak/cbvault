@@ -1,5 +1,5 @@
 # Private position-search acceptance (maintainer)
- 
+
 Use a licensed local ChessBase installation and matching immutable source files.
 Never upload proprietary databases, private IDs, or their fingerprints to GitHub.
 The CI corpora are public CC0 fixtures; they are not substitutes for this oracle.
