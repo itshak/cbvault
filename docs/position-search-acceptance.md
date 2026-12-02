@@ -176,3 +176,21 @@ licensed comparison task open until complete independent ID lists, controlled
 ChessBase behavior, and an explanation or regression fix for every difference
 are available. Strict mode is separately specified; do not silently change it
 to imitate unexpected commercial search behavior.
+
+For an executable exact-key replay comparator (one unique source ID per line):
+
+```sh
+cargo build --locked --release -p cbvault --example exact_position_ids
+FEN="independent witness FEN here"
+target/release/examples/exact_position_ids "$DB" "$FEN" 4 "$OUT/exact-replay.ids" 2> "$OUT/exact-replay.json"
+"$PY" scripts/position-audit.py compare --actual "$OUT/exact-replay.ids" \
+  --reference "$OUT/exact-index.ids" --records SEARCHABLE_RECORD_COUNT \
+  --out "$OUT/exact-comparison"
+```
+
+Export exact-index.ids using the downstream index lookup for the identical FEN,
+as sorted unique original game IDs. Check the index manifest against the same
+source snapshot. exact_position_ids reports replay failures separately; a
+complete search with failures is not evidence of index completeness. Inspect
+differing games and full boards, rather than treating key equality as collision-
+free proof.

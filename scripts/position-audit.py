@@ -446,8 +446,20 @@ def main():
             c.add_argument("--ids", type=Path, required=True)
             c.add_argument("--direction", choices=["missing", "extra"], required=True)
             c.add_argument("--chessbase-pgn-dir", type=Path)
+    c = sub.add_parser("compare", help="compare any independently verified ordered ID lists")
+    c.add_argument("--actual", type=Path, required=True)
+    c.add_argument("--reference", type=Path, required=True)
+    c.add_argument("--records", type=int, required=True)
+    c.add_argument("--out", type=Path, required=True)
     a = p.parse_args()
-    if a.command == "fixture":
+    if a.command == "compare":
+        if a.records < 1:
+            p.error("positive searchable record count required")
+        a.out.mkdir(parents=True, exist_ok=False)
+        stats = compare_files(a.actual, a.reference, a.records, a.out / "comparison")
+        (a.out / "comparison.json").write_text(json.dumps(stats, indent=2) + "\n")
+        print(json.dumps(stats))
+    elif a.command == "fixture":
         fixture(a.out)
     elif a.command == "collect":
         if a.chessbase_ids and not (a.id_mapping or "").strip():
