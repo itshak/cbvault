@@ -147,8 +147,16 @@ fn position_options_reach_the_query() {
     assert!(json.starts_with("{\"matches\":0,"), "{json}");
     let (_, json) = search(&temp, &["--look-for", "pe4", "--mirror", "hv", "--last-move", "1", "--json"]);
     assert!(json.starts_with("{\"matches\":0,"), "{json}");
+    let (_, json) = search(&temp, &["--look-for", "Pe2", "--first-move", "2", "--last-move", "2", "--json"]);
+    assert!(json.starts_with("{\"matches\":3,"), "{json}");
+    let (_, json) = search(
+        &temp,
+        &["--look-for", "Pe2", "--first-move", "2", "--last-move", "2", "--position-window", "strict", "--json"],
+    );
+    assert!(json.starts_with("{\"matches\":0,"), "{json}");
     for bad in [
         &["--look-for", "Ki9"][..],
+        &["--look-for", "Ke1", "--position-window", "invalid"],
         &["--mirror", "x", "--look-for", "Ke1"],
         &["--look-for", "Ke1", "--sacrifice"],
         &["--first-move", "5", "--last-move", "2", "--look-for", "Ke1"],

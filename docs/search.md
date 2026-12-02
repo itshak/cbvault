@@ -213,7 +213,11 @@ Use the same licensed main databases as existing private gold tests. The
 script checks source and reference fingerprints, exact ordered membership,
 counts and failure diagnostics across mapped/positioned reads and 1/4/10
 workers (bounded by available hardware). This is a correctness gate, not a
-substitute for private paired performance and resource acceptance.
+substitute for private paired performance and resource acceptance. Position
+criteria can be included in the manifest; `--position-only` runs just those
+cases on one or more independently fingerprinted sources as a diagnostic,
+not as a substitute for the full gate. Reports give exact missing/extra
+counts and bounded samples of physical IDs for local adjudication.
 
 ## Continuous GitHub acceptance
 

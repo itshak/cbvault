@@ -86,6 +86,21 @@ class ManifestTests(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 gate.validate_args(args)
         gate.validate_args(["--white", "Morphy", "--elo", "2700-"])
+        gate.validate_args(["--look-for", "Bh7", "--or", "Nf5", "--exclude", "pg6", "--mirror", "hv",
+                            "--first-move", "1", "--last-move", "40", "--length", "2",
+                            "--position-window", "chessbase"])
+        with self.assertRaises(ValueError):
+            gate.validate_args(["--look-for", "--threads", "4"])
+
+    def test_streaming_membership_counts(self):
+        result = gate.compare_membership(["1", "3", "7", "9"], ["1", "2", "3", "8", "9"], 10, 1)
+        self.assertEqual((result["count"], result["reference_count"]), (4, 5))
+        self.assertEqual((result["missing"], result["extra"]), (2, 1))
+        self.assertEqual((result["missing_sample"], result["extra_sample"]), ([2], [7]))
+        self.assertTrue(result["ordered"])
+        self.assertFalse(gate.compare_membership(["3", "1"], ["1", "3"], 10)["ordered"])
+        self.assertFalse(gate.compare_membership(["1", "1"], ["1"], 10)["ordered"])
+        self.assertFalse(gate.compare_membership(["11"], ["11"], 10)["ordered"])
 
     def test_exact_membership_and_diagnostics(self):
         ref = self.root / "ids.txt"

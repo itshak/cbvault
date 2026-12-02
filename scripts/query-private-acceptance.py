@@ -4,7 +4,6 @@ Never use this script in public CI. Source files and all case IDs stay local.
 """
 import argparse
 import hashlib
-import itertools
 import json
 import os
 from pathlib import Path
@@ -21,7 +20,9 @@ REQUIRED = {
 NATIVE = {"time_classical", "time_rapid", "time_blitz", "time_correspondence"}
 ALLOWED_VALUES = {"--white", "--black", "--names", "--texts", "--tournament", "--annotator",
                   "--any-text", "--year", "--eco", "--moves", "--elo", "--elo-mode",
-                  "--elo-diff-min", "--elo-diff-max", "--result", "--time-control"}
+                  "--elo-diff-min", "--elo-diff-max", "--result", "--time-control",
+                  "--look-for", "--or", "--exclude", "--mirror", "--first-move", "--length",
+                  "--last-move", "--position-window"}
 ALLOWED_FLAGS = {"--ignore-colours", "--ignore-colors", "--wins-only", "--not", "--text"}
 
 # Match the actual reader's mandatory/optional members, not merely suffixes
@@ -94,6 +95,45 @@ def validate_args(flags):
             raise ValueError("manifest contains unsupported or execution-related arguments")
 
 
+def compare_membership(actual, expected, records, sample_limit=32):
+    """Merge two ordered ID streams in bounded memory; keep only small samples."""
+    valid = True
+
+    def ordered(lines):
+        nonlocal valid
+        previous = 0
+        for line in lines:
+            value = int(line.strip())
+            if not previous < value <= records:
+                valid = False
+            previous = value
+            yield value
+
+    left, right = iter(ordered(actual)), iter(ordered(expected))
+    a, e = next(left, None), next(right, None)
+    count = reference_count = missing = extra = 0
+    missing_sample, extra_sample = [], []
+    while a is not None or e is not None:
+        if a is not None and (e is None or a < e):
+            count += 1
+            extra += 1
+            if len(extra_sample) < sample_limit:
+                extra_sample.append(a)
+            a = next(left, None)
+        elif e is not None and (a is None or e < a):
+            reference_count += 1
+            missing += 1
+            if len(missing_sample) < sample_limit:
+                missing_sample.append(e)
+            e = next(right, None)
+        else:
+            count += 1
+            reference_count += 1
+            a, e = next(left, None), next(right, None)
+    return dict(count=count, reference_count=reference_count, missing=missing, extra=extra,
+                missing_sample=missing_sample, extra_sample=extra_sample, ordered=valid)
+
+
 def run_case(cli, db, case, manifest_dir, threads, mode, expected_records):
     flags = case["args"]
     validate_args(flags)
@@ -108,19 +148,8 @@ def run_case(cli, db, case, manifest_dir, threads, mode, expected_records):
     env.pop("CBVAULT_MMAP", None)
     with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as err, reference.open(encoding="utf-8") as gold:
         proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=err, text=True, env=env)
-        count = 0
-        previous = 0
-        mismatch = False
         try:
-            for actual, expected in itertools.zip_longest(proc.stdout, gold):
-                if actual is None or expected is None:
-                    mismatch = True
-                    continue
-                aid, eid = int(actual.strip()), int(expected.strip())
-                if aid != eid or eid <= previous or eid > expected_records:
-                    mismatch = True
-                previous = eid
-                count += 1
+            membership = compare_membership(proc.stdout, gold, expected_records)
         except BaseException:
             proc.kill()
             proc.wait()
@@ -130,11 +159,12 @@ def run_case(cli, db, case, manifest_dir, threads, mode, expected_records):
         code = proc.wait()
         err.seek(0)
         stats = json.loads(err.read())
-    passed = (code == 0 and not mismatch and stats["complete"] is True
-              and count == case["expected_count"] == stats["matches"]
+    passed = (code == 0 and membership["ordered"] and not membership["missing"]
+              and not membership["extra"] and stats["complete"] is True
+              and membership["count"] == membership["reference_count"] == case["expected_count"] == stats["matches"]
               and stats["records"] == expected_records
               and stats["failed"] == case.get("expected_failed", 0))
-    return dict(case=case["name"], mode=mode, threads=threads, count=count, stats=stats, passed=passed)
+    return dict(case=case["name"], mode=mode, threads=threads, **membership, stats=stats, passed=passed)
 
 
 def main():
@@ -142,6 +172,8 @@ def main():
     p.add_argument("--manifest", required=True, type=Path)
     p.add_argument("--cli", required=True, type=Path)
     p.add_argument("--report", required=True, type=Path)
+    p.add_argument("--position-only", action="store_true",
+                   help="Diagnostic subset: run only position cases from independently mapped datasets")
     args = p.parse_args()
     if not args.manifest.is_absolute() or not args.report.is_absolute():
         p.error("use absolute private paths")
@@ -150,17 +182,23 @@ def main():
         p.error("manifest must declare independent ChessBase reference provenance")
     datasets = m["datasets"]
     by_role = {d["role"]: d for d in datasets}
-    if len(by_role) != len(datasets) or set(by_role) != {"classic", "native", "special"}:
+    roles = {"classic", "native", "special"}
+    if len(by_role) != len(datasets) or not by_role or not set(by_role).issubset(roles):
+        p.error("invalid or duplicate source roles")
+    if not args.position_only and set(by_role) != roles:
         p.error("manifest requires classic, native and special source sets")
     # Existing private acceptance and query acceptance must use identical main databases.
     for role, variable in [("classic", "CBVAULT_TEST_DB"), ("native", "CBVAULT_TEST_DB_2CBH")]:
+        if role not in by_role:
+            continue
         path = Path(os.environ[variable]).resolve()
         suffix = ".cbh" if role == "classic" else ".2cbh"
         header = path if path.suffix.lower() == suffix else Path(str(path) + suffix)
         if Path(by_role[role]["db"]).resolve() != header.resolve():
             p.error("query manifest source does not match existing private acceptance")
     results = []
-    report = {"schema": 1, "scope": "private membership gate (not performance gate)", "passed": False, "results": results}
+    report = {"schema": 1, "scope": "private position diagnostic" if args.position_only else "private membership gate (not performance gate)",
+              "passed": False, "results": results}
     try:
         for dataset in datasets:
             db = Path(dataset["db"])
@@ -171,7 +209,12 @@ def main():
                 raise ValueError("duplicate case names")
             coverage = {k for c in cases for k in c["covers"]}
             required = REQUIRED | (NATIVE if dataset["role"] == "native" else set()) if dataset["role"] != "special" else {"mate","stalemate","check","chess960","custom_setup","corrupt"}
-            if not required.issubset(coverage):
+            if args.position_only:
+                cases = [case for case in cases if set(case["args"]) & {"--look-for", "--or", "--exclude"}]
+                if not cases:
+                    raise ValueError(f"no position cases for {dataset['role']}")
+                dataset["cases"] = cases
+            elif not required.issubset(coverage):
                 raise ValueError(f"missing cases for {dataset['role']}: {sorted(required-coverage)}")
             if not dataset.get("reference_revision") or not dataset.get("id_mapping"):
                 raise ValueError("missing independent oracle revision/ID mapping")
