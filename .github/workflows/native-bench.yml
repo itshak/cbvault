@@ -99,6 +99,20 @@ jobs:
             echo "position-reference=0c6e42642eb06809bb2a114f6fd81059f1573adc" >> benchmark-report/environment.txt
           fi
           python3 scripts/bench-corpus/position-bench.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --cli "$RUNNER_TEMP/head-target/release/cbvault" --report benchmark-report/position-search.json "${reference[@]}"
+      - name: Independent PGN fragment matcher and controlled ChessBase fixtures
+        if: matrix.tier == 'smoke'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/audit-venv"
+          "$RUNNER_TEMP/audit-venv/bin/pip" install --no-cache-dir -r scripts/requirements-position-audit.txt
+          audit="$RUNNER_TEMP/audit-venv/bin/python"
+          "$audit" scripts/test-position-audit.py
+          "$audit" scripts/position-audit.py fixture --out benchmark-report/controlled-position-fixture
+          for ext in cbh 2cbh; do
+            db="$RUNNER_TEMP/native/realistic-25000.$ext"
+            cli="$RUNNER_TEMP/head-target/release/cbvault"
+            "$cli" pgn "$db" "$RUNNER_TEMP/audit-$ext.pgn" --from 1 --to 512 --threads 1
+            "$audit" scripts/position-audit.py oracle --pgn "$RUNNER_TEMP/audit-$ext.pgn" --first-id 1 --expected-games 512 --controlled --cli "$cli" --db "$db" --out "benchmark-report/independent-$ext"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

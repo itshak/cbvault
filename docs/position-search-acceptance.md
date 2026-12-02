@@ -88,3 +88,91 @@ are a separate library contract, not a ChessBase parity claim.
 A release decision requires exact memberships or individually explained
 differences, public CI, and fresh performance measurements. Preserve the
 contributor's original results as historical measurements.
+
+## Automated local audit
+
+Use a separate worktree for the contributor (pinned revision
+`0c6e42642eb06809bb2a114f6fd81059f1573adc`). Build each executable independently,
+and use its absolute path. Keep the database closed for edits throughout the
+audit. The following outputs may include licensed game data and must stay local.
+
+```sh
+python3 -m venv "$OUT/position-venv"
+"$OUT/position-venv/bin/pip" install -r scripts/requirements-position-audit.txt
+PY="$OUT/position-venv/bin/python"
+CANDIDATE="/absolute/candidate/target/release/cbvault"
+CONTRIBUTOR="/absolute/contributor/target/release/cbvault"
+"$PY" scripts/position-audit.py fixture --out "$OUT/controlled"
+"$PY" scripts/position-audit.py collect --db "$DB" --candidate "$CANDIDATE" \
+  --contributor "$CONTRIBUTOR" --case pe2-last1 --out "$OUT/pe2-initial"
+```
+
+Start with Pe2 before spending time on all eleven cases. The collector records
+binary and source SHA-256 hashes, statistics, complete ordered IDs and exact
+missing/extra lists. Native record counts exclude the reserved header slot 0.
+It checks source file size and modification time after scanning. This is an
+additional immutability check, not a replacement for keeping the DB closed.
+
+Import controlled.pgn into **new scratch databases** in both ChessBase formats.
+Use the unique CBV-audit-* Event tags for identity, not copied row numbers.
+expected.json gives candidate semantics and alternative fixed-orientation
+semantics independently evaluated with python-chess. The zero-move import may
+be dropped by ChessBase: record that as an import limitation. Create analysis,
+deleted and guiding-text records separately in the ChessBase GUI; PGN cannot
+preserve these record kinds. Record all settings and observed memberships.
+Do not claim that expected.json is actual ChessBase output.
+
+For the real source, place one independently mapped sorted physical ID per line
+in each ChessBase result file, named by case (for example pe2-last1.ids).
+Do not copy result-list row numbers. Verify source identity and mapping against
+a representative selection of original records. If there is no reliable
+mapping, record counts only and keep the exact-membership gate blocked.
+
+```sh
+"$PY" scripts/position-audit.py collect --db "$DB" --candidate "$CANDIDATE" \
+  --contributor "$CONTRIBUTOR" --chessbase-ids "$OUT/chessbase-ids" \
+  --id-mapping "Describe the verified mapping method here" --out "$OUT/full-comparison"
+"$PY" scripts/position-audit.py inspect --db "$DB" --candidate "$CANDIDATE" \
+  --contributor "$CONTRIBUTOR" --case pe2-last1 --direction missing \
+  --ids "$OUT/full-comparison/pe2-last1.vs-chessbase.missing.ids" \
+  --out "$OUT/pe2-missing-inspection"
+```
+
+Repeat inspect for the extra ID file with --direction extra. Where possible,
+export each disputed original game directly from ChessBase to a separate
+<physical-id>.pgn file, in UTF-8, and rerun inspect into a new output directory
+with --chessbase-pgn-dir pointing to those exports. evidence.jsonl contains
+record-kind/deletion metadata, per-record search results from each revision,
+independent replay witnesses of the exported PGN and a provisional classification.
+Corruption, invalid PGN and absent independent exports are evidence gaps, not
+proof of a false negative. Compare game identity before interpreting a decoder
+discrepancy. Classifications require human adjudication; the script does not
+automatically certify either search engine.
+
+The public CI smoke tier runs a separate python-chess oracle on 512 verified
+contiguous records per format. This independently tests fragment evaluation,
+not decoding: its PGN is exported by the candidate. Independent ChessBase PGN
+is needed for decoder adjudication. The controlled fixtures and their expected
+results are published only as synthetic CI artifacts. The private collector
+and inspection output must not be uploaded.
+
+## Exact-position index cross-check
+
+The downstream hash index stores distinct Polyglot keys and game IDs, not
+fragment masks or ply ordinals. For disputed games, extract the exact witness
+FEN from independent replay and query the existing index for that FEN. Compare
+membership with a full exact-position replay, under the same mainline and record
+eligibility policies. Verify full positions to rule out hash collisions and
+remember that Polyglot includes turn, castling and en passant state but not
+move counters. The witness need not represent every board satisfying a fragment.
+An index derived from CBVault is not an independent decoder oracle, and complete
+game indexing can exclude a game whose early fragment matched before corruption.
+Never require a full Mega index rebuild to start this investigation.
+
+## Merge gate
+
+Public tests, including the paired benchmarks, passed at 57c5153. Keep the
+licensed comparison task open until complete independent ID lists, controlled
+ChessBase behavior, and an explanation or regression fix for every difference
+are available. Strict mode is separately specified; do not silently change it
+to imitate unexpected commercial search behavior.
