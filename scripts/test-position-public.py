@@ -52,6 +52,7 @@ def main():
     keys = {name: chess.polyglot.zobrist_hash(chess.Board(fen)) for name, fen in fens.items()}
     expected = {name: [] for name in keys}
     pe2 = []
+    sample_id = None
     count = 0
     fragment = audit.compile_query(audit.CASES["pe2-last1"])
     with pgn.open(encoding="utf-8") as source:
@@ -74,9 +75,14 @@ def main():
             initial = game.board().piece_at(chess.E2)
             if initial == chess.Piece(chess.PAWN, chess.WHITE) or audit.evaluate(game, fragment)["match"]:
                 pe2.append(count)
+                # A divergent first move needs a game with an existing move.
+                # The corpus also contains zero-move games.
+                if sample_id is None and game.next() is not None:
+                    sample_id = count
     require(count == manifest["games"], "public game count differs")
     pgn.unlink()
-    require(all(expected.values()) and pe2, "public test needs nonempty memberships")
+    require(all(expected.values()) and pe2 and sample_id is not None,
+            "public test needs nonempty memberships and a nonempty inspection game")
     summary = {"source_games": count, "formats": {}}
     for db in dbs:
         ext = db.suffix[1:]
@@ -120,12 +126,12 @@ def main():
             require(case["versus_contributor"]["missing"] == case["versus_contributor"]["extra"] == 0,
                     f"contributor membership differs: {ext}")
         one = a.out / f"{ext}-sample.ids"
-        one.write_text(str(pe2[0]) + "\n")
+        one.write_text(str(sample_id) + "\n")
         inspected = a.out / f"{ext}-inspect"
         run(sys.executable, script, "inspect", "--db", db, "--candidate", a.cli,
             *contributor, "--case", "pe2-last1", "--ids", one, "--direction", "extra", "--out", inspected)
         evidence = json.loads((inspected / "evidence.jsonl").read_text())
-        require(evidence["id"] == pe2[0] and evidence["metadata"]["kind"] == "Game"
+        require(evidence["id"] == sample_id and evidence["metadata"]["kind"] == "Game"
                 and evidence["candidate"]["matches"] == 1 and evidence["cbvault_export_replay"]["match"]
                 and evidence["classification"] == "independent-export-required",
                 f"inspection failed or overclaimed independence: {ext}")
@@ -160,8 +166,8 @@ def main():
         # while preserving all tags. Both paths must retain explicit evidence.
         fake_exports = a.out / f"{ext}-synthetic-exports"
         fake_exports.mkdir()
-        raw = (inspected / f"{pe2[0]}.cbvault.pgn").read_text(encoding="utf-8")
-        path = fake_exports / f"{pe2[0]}.pgn"
+        raw = (inspected / f"{sample_id}.cbvault.pgn").read_text(encoding="utf-8")
+        path = fake_exports / f"{sample_id}.pgn"
         path.write_text(raw, encoding="utf-8")
         def compare_export(suffix):
             dest = a.out / f"{ext}-inspect-{suffix}"
