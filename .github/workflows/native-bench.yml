@@ -113,6 +113,15 @@ jobs:
             "$cli" pgn "$db" "$RUNNER_TEMP/audit-$ext.pgn" --from 1 --to 512 --threads 1
             "$audit" scripts/position-audit.py oracle --pgn "$RUNNER_TEMP/audit-$ext.pgn" --first-id 1 --expected-games 512 --controlled --cli "$cli" --db "$db" --out "benchmark-report/independent-$ext"
           done
+      - name: Independent exact-key replay and audit-tool end-to-end checks
+        if: matrix.tier == 'smoke'
+        run: |
+          cargo +1.97.1 build --locked --release -p cbvault --example exact_position_ids --target-dir "$RUNNER_TEMP/head-target"
+          reference=()
+          if [[ -x "$RUNNER_TEMP/position-reference-target/release/cbvault" ]]; then
+            reference=(--contributor "$RUNNER_TEMP/position-reference-target/release/cbvault")
+          fi
+          "$RUNNER_TEMP/audit-venv/bin/python" scripts/test-position-public.py --cli "$RUNNER_TEMP/head-target/release/cbvault" --exact "$RUNNER_TEMP/head-target/release/examples/exact_position_ids" --fixtures "$RUNNER_TEMP/native" --out benchmark-report/public-exact-audit "${reference[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -194,3 +194,10 @@ source snapshot. exact_position_ids reports replay failures separately; a
 complete search with failures is not evidence of index completeness. Inspect
 differing games and full boards, rather than treating key equality as collision-
 free proof.
+
+The public smoke gate additionally verifies the full pinned 25,000-game PGN
+against three independent python-chess Polyglot-key memberships, in both
+formats and both I/O modes, with one and four workers. It exercises the actual
+collector and per-record inspector against public data. Equivalent public
+native generations must agree on ordered fragment IDs, not just counts.
+These tests do not establish licensed ChessBase parity.

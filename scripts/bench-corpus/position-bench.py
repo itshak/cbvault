@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Public native-corpus position diagnostics; timings are observations, not gates.
 No proprietary fixtures. Compare exact ordered IDs across execution modes and
-worker counts within each generation, and counts between equivalent corpora.
+worker counts within each generation, and exact ordered IDs between equivalent corpora.
 """
 import argparse
 import hashlib
@@ -57,7 +57,7 @@ def main():
     manifest = json.loads(Path(__file__).with_name("native-manifest.json").read_text())["tiers"][a.tier]
     report = {"tier": a.tier, "archive_sha256": manifest["sha256"], "private_gold": "NOT RUN",
               "passed": False, "cases": []}
-    counts = {}
+    memberships = {}
     try:
         for ext in ("cbh", "2cbh"):
             db = a.fixtures / (manifest["stem"] + "." + ext)
@@ -95,9 +95,10 @@ def main():
                             row["candidate_speedup"] = row["contributor_median_seconds"] / max(row["median_seconds"], 1e-9)
                         report["cases"].append(row)
                         print(json.dumps(row), flush=True)
-                if name in counts and counts[name] != expected[0]:
-                    raise ValueError(f"cross-generation match counts differ: {name}")
-                counts[name] = expected[0]
+                membership = expected[:2]
+                if name in memberships and memberships[name] != membership:
+                    raise ValueError(f"cross-generation ordered membership differs: {name}")
+                memberships[name] = membership
         report["passed"] = True
     finally:
         a.report.parent.mkdir(parents=True, exist_ok=True)
