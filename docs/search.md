@@ -1,8 +1,8 @@
-# Searching a database: the "Game data" page
+# Searching a database: the "Game data" and "Position" pages
 
-`cbvault::query` answers the supported fields of the **Game data** page of ChessBase's
-search dialog, combined, over a raw classic (`.cbh`) or 2CBH (`.2cbh`)
-database. `cbvault search` is the same query from the command line.
+`cbvault::query` answers the supported fields of the **Game data** and
+**Position** pages of ChessBase's search dialog, combined, over a raw classic
+(`.cbh`) or 2CBH (`.2cbh`) database. `cbvault search` is the same query from the command line.
 
 ```rust,no_run
 use cbvault::bridge::{Database, Range};
@@ -54,6 +54,60 @@ removed, so `gonzalez` finds `González` and the decomposed Latin spelling. Cano
 
 A bridge `Filter` can be added as one more criterion with
 `GameDataQuery::extra`.
+
+## The "Position" page
+
+`GameDataQuery::position` (a `PositionQuery`) adds the "Position" page: a
+partial position that must stand on the board at some point of the main line.
+It combines with every field above, which are checked first, on the header.
+
+```bash
+cbvault search "Mega Database 2026.2cbh" --look-for "Bh7 kg8" --mirror v \
+  --elo 2600- --elo-mode both --result 1-0
+```
+
+| Dialog | `PositionQuery` | `cbvault search` | Meaning |
+|---|---|---|---|
+| "Look for" board | `look_for` (`Fragment`) | `--look-for BOARD` | Every man set stands on its square; other squares are free |
+| "Or" board | `or` | `--or BOARD` | At least one of its men stands on its square, together with "Look for". A square may hold several men |
+| "Exclude" board | `exclude` | `--exclude BOARD` | None of its men stands on its square. A square may hold several men |
+| White and black jokers | `Man::Any(colour)` | `X`, `x` | Any man of that colour, pawn or piece |
+| Mirror: Horizontal | `mirror_horizontal` | `--mirror h` | Also the fragment reflected across the horizontal axis (1↔8), with the colours swapped |
+| Mirror: Vertical | `mirror_vertical` | `--mirror v` | Also the fragment reflected across the vertical axis (a↔h). Both boxes add the reflection through the centre as well |
+| First, Last | `first`, `last` | `--first-move N`, `--last-move N` | As ChessBase answers them (measured, see below): every position from the start through move `max(Last, First + 1)` counts, and so does the position after White's following move. The position after a move has that move's number; the start position, the number of the first move to come. Defaults 1 and 40 |
+| Length | `length` | `--length N` | The fragment stands in this many consecutive counted positions (plies). Default 1 |
+| Sacrifice | `sacrifice` | `--sacrifice` | Refused with `QueryError::Unsupported`: ChessBase's sacrifice detection is its own look-ahead, and which sacrifices it finds is not established |
+
+`BOARD` is men and squares separated by spaces or commas: `KQRBNP` are White's
+pieces, `kqrbnp` Black's, `X` and `x` the jokers; one letter may take several
+squares (`Kg1 Rf1 Pf2g2h2 bh7`). `parse_fragment` reads the same text.
+
+Only the **main line** is searched, from its start position. A board with two
+men on one "Look for" square, empty boards, or First after Last are refused
+with `QueryError::Invalid`.
+
+The fragment compiles to bitboards, one set per orientation, so testing a
+position is a dozen integer operations. The main line is replayed with the
+same walk as the ending stage, and stops as soon as the answer is known: at
+the first match (unless the final position is also asked for), at the first
+position after "Last", or at the end of the main line.
+
+Measured on Mega Database 2026 (2CBH, 11,740,862 records), warm,
+`CBVAULT_QUERY_REPORT=1 cargo bench -p cbvault --bench query`:
+
+| Query | Matches | 1 thread | 10 threads |
+|---|---:|---:|---:|
+| White bishop on h7, moves 1-40 (replays every game) | 211,902 | 44.680 s | 7.120 s |
+| White pawn on e2, move 1 (stops after the first move) | 11,737,194 | 2.597 s | 0.448 s |
+| White bishop on h7, Elo ≥ 2700 both (the header stage keeps 35,561) | 611 | 0.440 s | 0.084 s |
+
+A fragment over the whole database costs about what a full main-line replay
+costs (ADR-007 §3); header criteria in the same query cut it to the games they
+keep. An ending-only query keeps its own sink: "mate, 2025 on" measured
+2.70 s / 0.416 s before this change and 2.67 s / 0.407 s after (one / ten
+threads, mean of three alternating runs). On the 20,000-game fixture, one
+thread: `query_mate_1_thread` 3.60 ms before, 3.53 ms after;
+`query_position_1_thread` 4.01 ms.
 
 ## How it runs
 
@@ -109,14 +163,31 @@ Run `scripts/query-paired-bench.py --report /absolute/private/report.json` for t
   query refuses it rather than guessing.
 - **Good games / Beautiful games**: which header, flag or medal bits ChessBase
   uses is not established; they are not offered.
-- **In repertoire** needs a position search, which this page does not cover.
-- Matching rules compared with ChessBase's own counts on Mega Database 2026 so
-  far, all equal: White `Carlsen` (4,363 games), White `Carlsen` and Black
-  `Caruana` with ignored colours (212), White `Gonzalez` without the accent
-  (22,438) and Annotator `Kasparov` (67). Still to compare: "wins only", the
-  Elo modes with a missing rating, whether "Difference" is an upper or a lower
-  bound, whether "Check" includes mate, a tournament text in the middle of
-  a title, mixed score/ending selections, and missing/unknown time-control flags.
+- **In repertoire** needs a repertoire database's positions; it is not offered yet.
+- **Sacrifice** on the "Position" page: ChessBase's own look-ahead, refused.
+- The **Position** page is searched in the **main line** only, as ChessBase
+  does unless "Include lines in search" is ticked (not offered here). Its
+  rules were set from ChessBase's own counts on Mega Database 2026: the mirror
+  axes, "Or" as "Look for and at least one Or man", the start position, and
+  the window of moves. The last one is not what the dialog's labels suggest:
+  ChessBase looks at every position from the start through move
+  `max(Last, First + 1)`, plus the position after White's following move.
+
+  | Search (defaults unless stated) | ChessBase | cbvault |
+  |---|---:|---:|
+  | wBh7, Horizontal | 344,642 | 344,630 |
+  | wBh7, Vertical | 395,103 | 395,089 |
+  | wBc4, Or wNf5 | 47,245 | 47,244 |
+  | wPe2, Last 1 | 11,737,625 | 11,737,194 |
+  | wPe4 bPe5 wNf3, Last 1 | 1,323,164 | 1,323,125 |
+  | wPe4 bPe5 wNf3, Last 2 | 1,323,164 | 1,323,125 |
+  | wKg1, Last 5 | 2,125,503 | 2,125,073 |
+  | wKg1, Last 10 | 7,308,826 | 7,308,249 |
+  | bKg8, Last 10 | 6,702,349 | 6,701,773 |
+  | wKg1, First 10, Last 10 | 7,794,831 | 7,794,229 |
+  | wKg1, First 10, Last 40 | 9,239,530 | 9,239,209 |
+
+  The remaining differences (at most 0.03%) are not explained yet.
 
 ## Local reference manifest (private only)
 

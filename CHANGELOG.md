@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The project is pre-1.0.
 
+## [Unreleased]
+
+### Added
+
+- **The "Position" page of the search.** `GameDataQuery::position` takes a `PositionQuery`: "Look for", "Or" and "Exclude" boards of men (a piece, or a joker for any man of a colour), horizontal and vertical mirrors, and First, Length and Last with the dialog's defaults; it combines with every "Game data" field. The fragment compiles to bitboards and is tested on each main-line position in the same replay as mate, stalemate and check, which stops as soon as the answer is known. "Sacrifice" is refused as unsupported. `cbvault search` gains `--look-for`, `--or`, `--exclude`, `--mirror`, `--first-move`, `--length` and `--last-move`; `parse_fragment` reads the same board text (`Kg1 Rf1 Pf2g2h2 bh7`).
+
 ## [0.3.0] - 2026-11-30
 
 ### Breaking

@@ -1,5 +1,5 @@
-//! `cbvault search <db> [options]`: the "Game data" page of ChessBase's search
-//! dialog, as options. A thin shell over [`cbvault::query`]: it reads the
+//! `cbvault search <db> [options]`: the "Game data" and "Position" pages of
+//! ChessBase's search dialog, as options. A thin shell over [`cbvault::query`]: it reads the
 //! options into a [`GameDataQuery`], runs it, and prints the count, the first
 //! matches, or their PGN.
 
@@ -8,8 +8,8 @@ use std::time::Instant;
 
 use cbvault::bridge::{Database, Entity, GameBuf, ReadMode};
 use cbvault::query::{
-    AnyText, EloDifference, EloMode, EloQuery, GameDataQuery, PlayerName, SearchOptions, TextMatch, TextsMatch,
-    TimeControl, parse_range,
+    AnyText, EloDifference, EloMode, EloQuery, GameDataQuery, PlayerName, PositionQuery, SearchOptions, TextMatch,
+    TextsMatch, TimeControl, parse_fragment, parse_range,
 };
 
 use crate::json_str;
@@ -28,9 +28,25 @@ criteria (the \"Game data\" page of ChessBase's search dialog; all must hold):
   --text                                search guiding texts instead of games
   --time-control classical|rapid|blitz|correspondence
 
+position (the \"Position\" page; replays the main line of the games kept above):
+  --look-for BOARD   --or BOARD   --exclude BOARD
+      BOARD is men and squares: KQRBNP White, kqrbnp Black, X/x any white/black man,
+      e.g. \"Kg1 Rf1 Pf2g2h2 bh7\"; Or/Exclude may name a square more than once
+  --mirror h|v|hv     also look for the fragment reflected top-bottom with the
+                      colours swapped (h) or left-right (v)
+  --first-move N   --length N   --last-move N   (defaults 1, 1, 40, as in ChessBase;
+                      Length counts consecutive positions, i.e. plies;
+                      as in ChessBase, the window runs from the start through
+                      move max(Last, First+1), plus White's next move)
+
 The count and timings go to stderr; the matches (or --json) to stdout. --limit
 caps the listed matches (default 50, 0 = all); --pgn writes every match as PGN.
 --ids-only omits metadata; text output is one ID per line with JSON statistics on stderr.";
+
+/// The query's "Position" page, created with the dialog's defaults.
+fn position(query: &mut GameDataQuery) -> &mut PositionQuery {
+    query.position.get_or_insert_with(PositionQuery::default)
+}
 
 /// Runs `cbvault search`.
 pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::error::Error>> {
@@ -100,6 +116,22 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
                     other => return Err(format!("unknown --time-control {other:?}").into()),
                 })
             }
+            "--look-for" => position(&mut query).look_for = parse_fragment(&value("--look-for")?)?,
+            "--or" => position(&mut query).or = parse_fragment(&value("--or")?)?,
+            "--exclude" => position(&mut query).exclude = parse_fragment(&value("--exclude")?)?,
+            "--mirror" => {
+                let axes = value("--mirror")?;
+                if axes.is_empty() || !axes.chars().all(|c| c == 'h' || c == 'v') {
+                    return Err(format!("unknown --mirror {axes:?}: use h, v or hv").into());
+                }
+                let p = position(&mut query);
+                p.mirror_horizontal |= axes.contains('h');
+                p.mirror_vertical |= axes.contains('v');
+            }
+            "--first-move" => position(&mut query).first = value("--first-move")?.parse()?,
+            "--length" => position(&mut query).length = value("--length")?.parse()?,
+            "--last-move" => position(&mut query).last = value("--last-move")?.parse()?,
+            "--sacrifice" => position(&mut query).sacrifice = true,
             "--from" => options.first = value("--from")?.parse()?,
             "--to" => options.last = value("--to")?.parse()?,
             "--threads" => options.threads = value("--threads")?.parse()?,

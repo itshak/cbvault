@@ -5,6 +5,7 @@
 use cbvault_format::game::{GameResult, Head, RecordKind};
 
 use super::names::{self, Table};
+use super::position::Pattern;
 use super::text::Needle;
 use super::{
     EcoCode, EloDifference, EloMode, EloQuery, Endings, GameDataQuery, PlayerName, QueryError, QueryResult, ResultSet,
@@ -39,6 +40,7 @@ pub(crate) struct Compiled {
     elo_difference: Option<EloDifference>,
     results: ResultSet,
     pub(crate) endings: Endings,
+    pub(crate) position: Option<Pattern>,
     pub(crate) text_records: bool,
     any_text: Option<AnyIds>,
     time_control: Option<EntityIdSet>,
@@ -163,11 +165,17 @@ impl Compiled {
             elo_difference: query.elo_difference,
             results: query.results,
             endings: query.endings,
+            position: query.position.as_ref().map(Pattern::new),
             text_records: query.text_records,
             any_text,
             time_control,
             extra: query.extra.clone(),
         })
+    }
+
+    /// Whether the games the header stage keeps are replayed.
+    pub(crate) fn replays(&self) -> bool {
+        self.endings.is_set() || self.position.is_some()
     }
 
     /// An empty required entity set makes a match impossible even with
@@ -201,6 +209,7 @@ impl Compiled {
             || self.elo_difference.is_some()
             || !self.results.is_any()
             || self.endings.is_set()
+            || self.position.is_some()
             || self.text_records
             || self.any_text.is_some()
             || self.time_control.is_some()
@@ -229,6 +238,7 @@ impl Compiled {
             || self.elo_difference.is_some()
             || !self.results.is_any()
             || self.endings.is_set()
+            || self.position.is_some()
             || self.text_records
             || self.any_text.is_some()
             || self.time_control.is_some()
