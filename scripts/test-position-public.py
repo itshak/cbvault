@@ -129,7 +129,69 @@ def main():
                 and evidence["candidate"]["matches"] == 1 and evidence["cbvault_export_replay"]["match"]
                 and evidence["classification"] == "independent-export-required",
                 f"inspection failed or overclaimed independence: {ext}")
+        # Exercise the external-ID comparison with deliberately injected
+        # differences. These are synthetic references, NOT ChessBase output.
+        case_name = "bh7-horizontal"
+        rare = json.loads(run(a.cli, "search", db, *audit.CASES[case_name],
+                              "--ids-only", "--limit", 0, "--json").stdout)
+        ids = rare["ids"]
+        require(rare["complete"] and rare["failed"] == 0 and 0 < len(ids) < count,
+                "need a nontrivial public query for negative controls")
+        removed = ids[0]
+        membership = set(ids)
+        added = next(i for i in range(1, count + 1) if i not in membership)
+        reference = a.out / f"{ext}-synthetic-reference"
+        reference.mkdir()
+        (reference / f"{case_name}.ids").write_text(
+            "".join(f"{i}\n" for i in sorted((membership - {removed}) | {added})), encoding="utf-8")
+        injected = a.out / f"{ext}-injected"
+        run(sys.executable, script, "collect", "--db", db, "--candidate", a.cli,
+            *contributor, "--case", case_name, "--chessbase-ids", reference,
+            "--id-mapping", "SYNTHETIC CI negative control; original public physical IDs with one injected difference each way",
+            "--out", injected)
+        injected_report = json.loads((injected / "collection.json").read_text())
+        versus = injected_report["cases"][case_name]["versus_chessbase"]
+        require(injected_report["completed"] and versus["missing"] == versus["extra"] == 1
+                and (injected / f"{case_name}.vs-chessbase.missing.ids").read_text() == f"{added}\n"
+                and (injected / f"{case_name}.vs-chessbase.extra.ids").read_text() == f"{removed}\n",
+                f"collector failed to expose equal-count membership differences: {ext}")
+
+        # Inspect a copied export as a test double, then change its mainline
+        # while preserving all tags. Both paths must retain explicit evidence.
+        fake_exports = a.out / f"{ext}-synthetic-exports"
+        fake_exports.mkdir()
+        raw = (inspected / f"{pe2[0]}.cbvault.pgn").read_text(encoding="utf-8")
+        path = fake_exports / f"{pe2[0]}.pgn"
+        path.write_text(raw, encoding="utf-8")
+        def compare_export(suffix):
+            dest = a.out / f"{ext}-inspect-{suffix}"
+            run(sys.executable, script, "inspect", "--db", db, "--candidate", a.cli,
+                "--case", "pe2-last1", "--ids", one, "--direction", "extra",
+                "--chessbase-pgn-dir", fake_exports, "--out", dest)
+            return json.loads((dest / "evidence.jsonl").read_text())
+        same = compare_export("synthetic-equal")
+        require(same["export_comparison"]["mainline_equal"]
+                and same["export_comparison"]["first_divergence"] is None
+                and same["classification"] in ("chessbase-search-semantics-or-index-discrepancy",
+                                               "source-identity-review-required"),
+                f"equal-export control failed: {ext}")
+        game = audit.read_one_pgn(raw)
+        altered = chess.pgn.Game()
+        altered.headers.update(game.headers)
+        altered.setup(game.board())
+        first = next(game.mainline_moves(), None)
+        replacement = next(move for move in game.board().legal_moves if move != first)
+        altered.add_variation(replacement)
+        path.write_text(str(altered) + "\n", encoding="utf-8")
+        different = compare_export("synthetic-different")
+        comparison = different["export_comparison"]
+        require(not comparison["mainline_equal"] and comparison["first_divergence"]["kind"] == "board-state"
+                and comparison["first_divergence"]["reference"]["ply"] == 1
+                and different["classification"] in ("decoded-position-or-source-mapping-discrepancy",
+                                                    "source-identity-review-required"),
+                f"divergent-export control failed: {ext}")
         row["collector_and_inspector"] = "passed"
+        row["synthetic_external_id_and_export_negative_controls"] = "passed"
     (a.out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(f"Independent exact Polyglot oracle: {count} games, 3 keys, 2 generations, 4 modes each; collector/inspector passed")
 

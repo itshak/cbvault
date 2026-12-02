@@ -222,7 +222,7 @@ def compare_files(actual, reference, records, stem):
 
 
 def invoke(cli, *args):
-    return subprocess.run([str(cli.resolve()), *map(str, args)], capture_output=True, text=True)
+    return subprocess.run([str(cli.resolve()), *map(str, args)], capture_output=True, encoding="utf-8")
 
 
 def identity(cli, db):
@@ -277,7 +277,7 @@ def collect(a):
                 path = a.out / f"{name}.{side}.ids"
                 with path.open("x") as f:
                     p = subprocess.run([str(cli.resolve()), "search", str(a.db), *args, "--threads", str(a.threads),
-                                        "--limit", "0", "--ids-only"], stdout=f, stderr=subprocess.PIPE, text=True)
+                                        "--limit", "0", "--ids-only"], stdout=f, stderr=subprocess.PIPE, encoding="utf-8")
                 p.check_returncode()
                 stats = json.loads(p.stderr)
                 with path.open() as f:
@@ -291,11 +291,14 @@ def collect(a):
                                                            a.out / f"{name}.vs-contributor")
             if a.chessbase_ids:
                 reference = a.chessbase_ids / f"{name}.ids"
+                reference_hash = digest(reference)
                 row["versus_chessbase"] = compare_files(candidate, reference, records, a.out / f"{name}.vs-chessbase")
-                row["chessbase_ids_sha256"] = digest(reference)
                 if a.contributor:
                     row["contributor_versus_chessbase"] = compare_files(a.out / f"{name}.contributor.ids", reference, records,
                                                                         a.out / f"{name}.contributor-vs-chessbase")
+                if digest(reference) != reference_hash:
+                    raise ValueError(f"reference IDs changed during comparison: {name}")
+                row["chessbase_ids_sha256"] = reference_hash
             print(name, json.dumps(row), flush=True)
         report["source_stable"] = snapshot() == before
         if not report["source_stable"]:
@@ -315,6 +318,63 @@ def read_one_pgn(text):
     return game
 
 
+def compare_pgns(candidate, reference):
+    """Identify a first mainline board divergence, not just a search witness.
+    Matching tags are a plausibility check, never proof of physical-ID mapping.
+    Normalize only case, Unicode composition and spacing; do not guess names.
+    Legal en passant normalization avoids exporter-specific FEN conventions.
+    """
+    import unicodedata
+    from itertools import zip_longest
+    def normalize(value):
+        return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+    unknown = {"", "?", "????.??.??", "*", "-"}
+    tags = {}
+    for tag in ("White", "Black", "Event", "Site", "Date", "Round", "Result"):
+        a, b = candidate.headers.get(tag, ""), reference.headers.get(tag, "")
+        x, y = normalize(a), normalize(b)
+        # Partial dates and unknown fields are not evidence against identity.
+        if x in unknown or y in unknown or (tag == "Date" and ("?" in x or "?" in y)):
+            status = "unknown"
+        else:
+            status = "equal" if x == y else "different"
+        tags[tag] = {"candidate": a, "reference": b, "status": status}
+    conflicts = [k for k, v in tags.items() if v["status"] == "different"]
+    equal = [k for k, v in tags.items() if v["status"] == "equal"]
+    identity = "tag-conflict" if conflicts else ("plausible" if {"White", "Black"}.issubset(equal) and
+                                                  any(k in equal for k in ("Event", "Date", "Round")) else "insufficient-tags")
+    def positions(game):
+        board = game.board()
+        yield {"ply": 0, "move": None, "fen": board.fen(en_passant="legal"), "chess960": board.chess960}
+        for ply, move in enumerate(game.mainline_moves(), 1):
+            uci = board.uci(move)
+            board.push(move)
+            yield {"ply": ply, "move": uci, "fen": board.fen(en_passant="legal"), "chess960": board.chess960}
+    first = None
+    lengths = [0, 0]
+    for left, right in zip_longest(positions(candidate), positions(reference)):
+        for i, value in enumerate((left, right)):
+            if value is not None:
+                lengths[i] = value["ply"]
+        if first is None and left != right:
+            # FEN includes move numbers, side to move, castling, legal EP
+            # and halfmove clock; distinguish counter-only differences.
+            if left is None or right is None:
+                kind = "mainline-length"
+            elif left["chess960"] != right["chess960"]:
+                kind = "variant"
+            elif left["fen"].split()[:4] != right["fen"].split()[:4]:
+                kind = "board-state"
+            elif left["fen"] != right["fen"]:
+                kind = "move-counters"
+            else:
+                kind = "move-encoding"
+            first = {"kind": kind, "candidate": left, "reference": right}
+    return {"identity": identity, "tags": tags, "conflicting_tags": conflicts,
+            "candidate_plies": lengths[0], "reference_plies": lengths[1],
+            "mainline_equal": first is None, "first_divergence": first}
+
+
 def inspect(a):
     records, _ = identity(a.candidate, a.db)
     query = compile_query(CASES[a.case])
@@ -330,11 +390,14 @@ def inspect(a):
                     p = invoke(cli, "search", a.db, *CASES[a.case], "--from", record, "--to", record,
                                "--threads", 1, "--ids-only", "--limit", 0, "--json")
                     row[side] = json.loads(p.stdout) if p.returncode == 0 else {"error": p.stderr}
+            own_game = independent_game = None
             p = invoke(a.candidate, "pgn", a.db, "--from", record, "--to", record, "--threads", 1)
             if p.returncode == 0:
-                (a.out / f"{record}.cbvault.pgn").write_text(p.stdout)
+                (a.out / f"{record}.cbvault.pgn").write_text(p.stdout, encoding="utf-8")
                 try:
-                    row["cbvault_export_replay"] = evaluate(read_one_pgn(p.stdout), query)
+                    game = read_one_pgn(p.stdout)
+                    row["cbvault_export_replay"] = evaluate(game, query)
+                    own_game = game
                 except ValueError as e:
                     row["cbvault_export_replay"] = {"error": str(e)}
             else:
@@ -342,9 +405,13 @@ def inspect(a):
             if a.chessbase_pgn_dir:
                 path = a.chessbase_pgn_dir / f"{record}.pgn"
                 try:
-                    row["chessbase_export_replay"] = evaluate(read_one_pgn(path.read_text(encoding="utf-8-sig")), query)
+                    game = read_one_pgn(path.read_text(encoding="utf-8-sig"))
+                    row["chessbase_export_replay"] = evaluate(game, query)
+                    independent_game = game
                 except (OSError, ValueError) as e:
                     row["chessbase_export_replay"] = {"error": str(e)}
+            if own_game is not None and independent_game is not None:
+                row["export_comparison"] = compare_pgns(own_game, independent_game)
             row["classification"] = classify(row, a.direction)
             print(json.dumps(row), file=out, flush=True)
 
@@ -369,12 +436,17 @@ def classify(row, direction):
     reference_match = direction == "missing"
     if candidate_match == reference_match:
         return "membership-input-inconsistent"
-    if independent["match"] == candidate_match:
-        return "chessbase-search-semantics-or-index-discrepancy"
     if "match" not in own:
         return "candidate-export-unreadable"
-    if own["match"] != independent["match"]:
+    comparison = row.get("export_comparison", {})
+    if comparison.get("identity") != "plausible":
+        return "source-identity-review-required"
+    if not comparison.get("mainline_equal"):
         return "decoded-position-or-source-mapping-discrepancy"
+    if own["match"] != independent["match"]:
+        return "oracle-inconsistent-for-equal-mainlines"
+    if independent["match"] == candidate_match:
+        return "chessbase-search-semantics-or-index-discrepancy"
     return "candidate-fragment-matcher-or-eligibility-discrepancy"
 
 

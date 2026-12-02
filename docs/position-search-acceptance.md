@@ -146,7 +146,17 @@ record-kind/deletion metadata, per-record search results from each revision,
 independent replay witnesses of the exported PGN and a provisional classification.
 Corruption, invalid PGN and absent independent exports are evidence gaps, not
 proof of a false negative. Compare game identity before interpreting a decoder
-discrepancy. Classifications require human adjudication; the script does not
+discrepancy. Each pair of readable exports also receives an export_comparison containing
+tag comparisons, mainline lengths, and the first divergent ply with both
+FENs and moves. Counter-only, board-state, variant, move-encoding and
+length differences are distinguished. A tag conflict or insufficient tags
+requires source identity review before blaming either search implementation.
+Legal en passant normalization avoids differences caused only by PGN
+exporter conventions. Matching tags are only a plausibility check, not proof
+of correct physical-ID mapping. A differing mainline takes precedence over
+an apparent agreement in query membership.
+
+Classifications require human adjudication; the script does not
 automatically certify either search engine.
 
 The public CI smoke tier runs a separate python-chess oracle on 512 verified
@@ -171,7 +181,7 @@ Never require a full Mega index rebuild to start this investigation.
 
 ## Merge gate
 
-Public tests, including the paired benchmarks, passed at 57c5153. Keep the
+Public tests, including the paired benchmarks, passed at bff110a (all eight jobs). Keep the
 licensed comparison task open until complete independent ID lists, controlled
 ChessBase behavior, and an explanation or regression fix for every difference
 are available. Strict mode is separately specified; do not silently change it
@@ -201,3 +211,10 @@ formats and both I/O modes, with one and four workers. It exercises the actual
 collector and per-record inspector against public data. Equivalent public
 native generations must agree on ordered fragment IDs, not just counts.
 These tests do not establish licensed ChessBase parity.
+
+The synthetic public negative controls replace one matching ID with one
+nonmatching ID (equal total counts) and compare both identical and deliberately
+altered PGN exports. These are explicitly test doubles, never actual ChessBase
+results. They verify that an apparently correct count cannot hide missing and
+extra memberships and that a differing decoded board is not attributed to
+ChessBase search semantics.

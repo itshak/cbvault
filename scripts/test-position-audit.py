@@ -58,15 +58,53 @@ class AuditTests(unittest.TestCase):
                "cbvault_export_replay":{"match":True}}
         self.assertEqual(audit.classify(row, "missing"), "independent-export-required")
         row["chessbase_export_replay"] = {"match":True}
+        self.assertEqual(audit.classify(row, "missing"), "source-identity-review-required")
+        row["export_comparison"] = {"identity": "plausible", "mainline_equal": True}
         self.assertEqual(audit.classify(row, "missing"), "candidate-fragment-matcher-or-eligibility-discrepancy")
         row["cbvault_export_replay"] = {"match":False}
+        self.assertEqual(audit.classify(row, "missing"), "oracle-inconsistent-for-equal-mainlines")
+        row["export_comparison"]["mainline_equal"] = False
         self.assertEqual(audit.classify(row, "missing"), "decoded-position-or-source-mapping-discrepancy")
         row["chessbase_export_replay"] = {"match":False}
+        # Even when membership agrees with the candidate, differing decoded
+        # mainlines must not be classified as a ChessBase search discrepancy.
+        self.assertEqual(audit.classify(row, "missing"), "decoded-position-or-source-mapping-discrepancy")
+        row["export_comparison"]["mainline_equal"] = True
         self.assertEqual(audit.classify(row, "missing"), "chessbase-search-semantics-or-index-discrepancy")
         row["candidate"]["failed"] = 1
         self.assertEqual(audit.classify(row, "missing"), "candidate-replay-failure")
         row["metadata"]["kind"] = "Analysis"
         self.assertEqual(audit.classify(row, "missing"), "record-kind-policy:Analysis")
+
+    def test_export_comparison(self):
+        header = '[Event "Test"]\n[White "Alpha"]\n[Black "Beta"]\n[Date "2026.01.01"]\n\n'
+        def game(line, tags=header):
+            return audit.read_one_pgn(tags + line + " *")
+        a = game("1. e4 e5 2. Nf3")
+        same = game("1. e4 {comment} e5 (1... c5) 2. Nf3")
+        r = audit.compare_pgns(a, same)
+        self.assertEqual(r["identity"], "plausible")
+        self.assertTrue(r["mainline_equal"])
+        self.assertEqual(r["candidate_plies"], 3)
+        r = audit.compare_pgns(a, game("1. e4 c5 2. Nf3"))
+        self.assertEqual(r["first_divergence"]["kind"], "board-state")
+        self.assertEqual(r["first_divergence"]["reference"]["ply"], 2)
+        r = audit.compare_pgns(a, game("1. e4 e5"))
+        self.assertEqual(r["first_divergence"]["kind"], "mainline-length")
+        self.assertIsNone(r["first_divergence"]["reference"])
+        r = audit.compare_pgns(a, game("1. e4 e5 2. Nf3", header.replace("Beta", "Other")))
+        self.assertEqual(r["identity"], "tag-conflict")
+        self.assertTrue(r["mainline_equal"])
+        self.assertEqual(r["conflicting_tags"], ["Black"])
+        r = audit.compare_pgns(game("1. e4", ""), game("1. e4", ""))
+        self.assertEqual(r["identity"], "insufficient-tags")
+        fen1 = '[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]\n'
+        fen2 = fen1.replace("0 1", "0 10")
+        x = audit.read_one_pgn(fen1 + header + "1. e4 *")
+        y = audit.read_one_pgn(fen2 + header + "10. e4 *")
+        r = audit.compare_pgns(x, y)
+        self.assertEqual(r["first_divergence"]["kind"], "move-counters")
+        self.assertEqual(r["first_divergence"]["reference"]["ply"], 0)
 
     def test_unknown_options_rejected(self):
         for args in (["--elo", "2200-"], ["--look-for", "Pe2", "--last-move", "0"],
