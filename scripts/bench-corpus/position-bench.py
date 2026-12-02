@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Public native-corpus position diagnostics; timings are observations, not gates.
+No proprietary fixtures. Compare exact ordered IDs across execution modes and
+worker counts within each generation, and counts between equivalent corpora.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import statistics
+import subprocess
+
+CASES = {
+    "start": ["--look-for", "Pe2", "--last-move", "1"],
+    "rare": ["--look-for", "Bh7"],
+    "window": ["--look-for", "Kg1", "--first-move", "10", "--last-move", "20",
+               "--position-window", "strict"],
+    "mirrors_length": ["--look-for", "Bh7", "--or", "Nf5 Ng5", "--exclude", "pg6",
+                       "--mirror", "hv", "--length", "2"],
+    "combined": ["--look-for", "Nf3", "--elo", "2200-", "--elo-mode", "both"],
+    "ending": ["--look-for", "Pe2", "--result", "mate"],
+}
+
+
+def run(cli, db, args, threads, mode, slots):
+    cmd = [str(cli), "search", str(db), *args, "--threads", str(threads),
+           "--ids-only", "--limit", "0", "--json"]
+    if mode == "positioned":
+        cmd += ["--no-mmap"]
+    env = dict(os.environ)
+    env.pop("CBVAULT_NO_MMAP", None)
+    env.pop("CBVAULT_MMAP", None)
+    result = subprocess.run(cmd, capture_output=True, text=True, check=True, env=env)
+    stats = json.loads(result.stdout)
+    ids = stats.pop("ids")
+    if (not stats["complete"] or stats["failed"] != 0 or stats["records"] != slots
+            or stats["matches"] != len(ids) or any(not 0 < i <= slots for i in ids)
+            or any(a >= b for a, b in zip(ids, ids[1:]))):
+        raise ValueError(f"invalid corpus query result: {db.name}: {args}: {stats}")
+    stats["ids_sha256"] = hashlib.sha256(
+        b"".join(i.to_bytes(4, "little") for i in ids)).hexdigest()
+    return stats
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--cli", type=Path, required=True)
+    p.add_argument("--fixtures", type=Path, required=True)
+    p.add_argument("--tier", choices=["smoke", "extreme"], required=True)
+    p.add_argument("--report", type=Path, required=True)
+    p.add_argument("--repetitions", type=int, default=3)
+    a = p.parse_args()
+    if a.repetitions < 1:
+        p.error("repetitions must be positive")
+    manifest = json.loads(Path(__file__).with_name("native-manifest.json").read_text())["tiers"][a.tier]
+    report = {"tier": a.tier, "archive_sha256": manifest["sha256"], "private_gold": "NOT RUN",
+              "passed": False, "cases": []}
+    counts = {}
+    try:
+        for ext in ("cbh", "2cbh"):
+            db = a.fixtures / (manifest["stem"] + "." + ext)
+            for name, args in CASES.items():
+                expected = None
+                for mode in ("mapped", "positioned"):
+                    for threads in (1, 4):
+                        samples = []
+                        for rep in range(-1, a.repetitions):
+                            stats = run(a.cli.resolve(), db, args, threads, mode, manifest["slots"][ext])
+                            signature = (stats["matches"], stats["ids_sha256"], stats["replayed"], stats["failed"])
+                            if expected is None:
+                                expected = signature
+                            if signature != expected:
+                                raise ValueError(f"membership or replay diagnostics differ: {ext}/{name}/{mode}/{threads}")
+                            if rep >= 0:
+                                samples.append(stats["seconds"])
+                        row = dict(format=ext, query=name, args=args, mode=mode, threads=threads,
+                                   matches=expected[0], ids_sha256=expected[1], replayed=expected[2],
+                                   failed=expected[3], median_seconds=statistics.median(samples),
+                                   seconds=samples)
+                        report["cases"].append(row)
+                        print(json.dumps(row), flush=True)
+                if name in counts and counts[name] != expected[0]:
+                    raise ValueError(f"cross-generation match counts differ: {name}")
+                counts[name] = expected[0]
+        report["passed"] = True
+    finally:
+        a.report.parent.mkdir(parents=True, exist_ok=True)
+        a.report.write_text(json.dumps(report, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()

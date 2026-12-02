@@ -76,14 +76,14 @@ cbvault search "Mega Database 2026.2cbh" --look-for "Bh7 kg8" --mirror v \
 | Mirror: Vertical | `mirror_vertical` | `--mirror v` | Also the fragment reflected across the vertical axis (a↔h). Both boxes add the reflection through the centre as well |
 | First, Last | `first`, `last` | `--first-move N`, `--last-move N` | As ChessBase answers them (measured, see below): every position from the start through move `max(Last, First + 1)` counts, and so does the position after White's following move. The position after a move has that move's number; the start position, the number of the first move to come. Defaults 1 and 40 |
 | Window | `window` (`PositionWindow`) | `--position-window chessbase\|strict` | Default ChessBase compatibility; strict counts only positions labelled First through Last, including a start position labelled with its own fullmove number |
-| Length | `length` | `--length N` | The fragment stands in this many consecutive counted positions (plies). Default 1 |
+| Length | `length` | `--length N` | The fragment stands in this many consecutive counted positions (plies). Each position may match a different enabled mirror orientation; ChessBase parity for that case remains unverified. Default 1 |
 | Sacrifice | `sacrifice` | `--sacrifice` | Refused with `QueryError::Unsupported`: ChessBase's sacrifice detection is its own look-ahead, and which sacrifices it finds is not established |
 
 `BOARD` is men and squares separated by spaces or commas: `KQRBNP` are White's
 pieces, `kqrbnp` Black's, `X` and `x` the jokers; one letter may take several
 squares (`Kg1 Rf1 Pf2g2h2 bh7`). `parse_fragment` reads the same text.
 
-Only the **main line** is searched, from its start position. A board with two
+Only the **main line** of live game records is searched, from its start position. Analysis/position-only records and guiding texts are not included; whether ChessBase includes analysis records in this dialog remains to be verified. A board with two
 men on one "Look for" square, empty boards, or First after Last are refused
 with `QueryError::Invalid`.
 
@@ -108,6 +108,11 @@ keep. An ending-only query keeps its own sink: "mate, 2025 on" measured
 threads, mean of three alternating runs). On the 20,000-game fixture, one
 thread: `query_mate_1_thread` 3.60 ms before, 3.53 ms after;
 `query_position_1_thread` 4.01 ms.
+
+The public native-corpus CI additionally measures the candidate position search
+on both generations, in mapped/positioned mode with 1/4 workers, comparing exact
+ordered membership fingerprints within each generation and match counts across
+the equivalent corpora. Timings are diagnostics, not universal speed gates.
 
 ## How it runs
 

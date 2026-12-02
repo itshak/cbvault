@@ -33,3 +33,5 @@
 - [ ] 5.4 Cross-platform CI on the integrated candidate.
 - [ ] 5.5 Independent licensed ChessBase exact-membership comparisons, record-kind and replay-failure adjudication, Length/mirror semantics.
 - [ ] 5.6 Final paired performance measurements and release acceptance.
+- [x] 5.7 Add generated special-move, strict oracle, Chess960 and corrupt-alternative regressions.
+- [x] 5.8 Add public native corpus position diagnostics and private acceptance runbook.

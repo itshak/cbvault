@@ -3,7 +3,9 @@
 //! the "Game data" page.
 
 use cbvault::bridge::Database;
-use cbvault::query::{Endings, GameDataQuery, PlayerName, PositionQuery, QueryError, parse_fragment, search};
+use cbvault::query::{
+    Endings, GameDataQuery, PlayerName, PositionQuery, PositionWindow, QueryError, parse_fragment, search,
+};
 use cbvault_fixtures::classic::{self, Builder, Tok};
 use cbvault_fixtures::twocbh;
 use gigachess::Board;
@@ -404,10 +406,17 @@ fn reference(q: &PositionQuery) -> Vec<u32> {
         }
         // ChessBase's window: from the start through move max(Last, First + 1),
         // and the position after White's following move.
-        let end = q.last.max(q.first + 1);
+        let end = match q.window {
+            PositionWindow::ChessBaseCompatible => u32::from(q.last).max(u32::from(q.first) + 1),
+            PositionWindow::Strict => u32::from(q.last),
+        };
         let (mut run, mut hit) = (0, false);
         for (b, n, after_white) in positions {
-            if n > end + 1 || (n == end + 1 && !after_white) {
+            let n = u32::from(n);
+            if q.window == PositionWindow::Strict && n < u32::from(q.first) {
+                continue;
+            }
+            if n > end && !(q.window == PositionWindow::ChessBaseCompatible && n == end + 1 && after_white) {
                 break;
             }
             run = if reference_holds(q, &b) { run + 1 } else { 0 };
@@ -471,7 +480,7 @@ fn bitboards_equal_an_exhaustive_square_by_square_reference() {
             first,
             last: first + next(4) as u16,
             length: 1 + next(3) as u16,
-            window: cbvault::query::PositionWindow::ChessBaseCompatible,
+            window: if next(2) == 0 { PositionWindow::Strict } else { PositionWindow::ChessBaseCompatible },
             sacrifice: false,
         });
         combined += 1;
@@ -501,7 +510,7 @@ fn start_position_match_does_not_decode_corrupt_first_move() {
 #[test]
 fn strict_window_and_execution_paths_agree() {
     use cbvault::bridge::SearchContext;
-    use cbvault::query::{PositionWindow, QueryPlan, SearchOptions};
+    use cbvault::query::{QueryPlan, SearchOptions};
     let temp = twocbh_db("query_position_strict");
     let db = Database::open(temp.base()).expect("open");
     let q = position(|p| {
@@ -540,4 +549,100 @@ fn strict_window_and_execution_paths_agree() {
     assert_eq!(pages.page(0, 1).expect("page"), [1]);
     assert_eq!(pages.page(1, 1).expect("page"), [3]);
     assert!(pages.page(2, 1).expect("page").is_empty());
+}
+
+/// Exercise actual replay occupancy changes, not just static FEN predicates.
+#[test]
+fn special_moves_update_the_fragment_in_both_generations() {
+    let mut lines = vec![
+        "e2e4 a7a6 e4e5 d7d5 e5d6".to_owned(), // en passant
+        "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 e1g1 f8c5 d2d3 e8g8".to_owned(),
+        "e2e4 -- g1f3 --".to_owned(),
+    ];
+    // Both sides promote by capturing the original rook. Cover every role.
+    for role in ['q', 'r', 'b', 'n'] {
+        lines.push(format!("a2a4 h7h5 a4a5 h5h4 a5a6 h4h3 a6b7 h3g2 b7a8{role} g2h1{role}"));
+    }
+    let mut classic = Builder::new();
+    let mut native = twocbh::Builder::new();
+    let native_temp = cbvault_fixtures::TempDb::create("query_special_native");
+    native.player("White", "Test");
+    native.player("Black", "Test");
+    native.tournament_with_type("Test", "ISR", 0, 0);
+    for line in &lines {
+        let mut toks: Vec<_> =
+            line.split_whitespace().map(|m| Tok::Mv(if m == "e1g1" || m == "e8g8" { "O-O" } else { m })).collect();
+        toks.push(Tok::End);
+        let stream = classic::encode(&Board::startpos(), &toks, 0, false);
+        classic.game(&classic::move_record(0, None, None, &stream));
+        let words = twocbh::words(&mut Board::startpos(), line);
+        let offset = native.moves(1, &words);
+        let record = native.game(offset);
+        twocbh::set_entities(record, 0, 1, 0);
+        record[0x30..0x40].copy_from_slice(&[0xff; 16]);
+    }
+    let classic_temp = classic.write("query_special_classic");
+    native.write_to(&native_temp);
+    for temp in [&classic_temp, &native_temp] {
+        let db = Database::open(temp.base()).expect("open");
+        let cases = [
+            ("Pd6", "Xd5 xd5", 1, vec![1]),
+            ("Kg1 Rf1 kg8 rf8", "", 1, vec![2]),
+            ("Pe4 Nf3 pe7", "", 2, vec![3]),
+            ("Qa8 qh1", "", 1, vec![4]),
+            ("Ra8 rh1", "", 1, vec![5]),
+            ("Ba8 bh1", "", 1, vec![6]),
+            ("Na8 nh1", "", 1, vec![7]),
+        ];
+        for (look, exclude, length, expected) in cases {
+            let q = position(|p| {
+                p.look_for = board_of(look);
+                if !exclude.is_empty() {
+                    p.exclude = board_of(exclude);
+                }
+                p.length = length;
+            });
+            let found = search(&db, &q, 1).expect("search");
+            assert_eq!(found.failed, 0, "{look}");
+            assert_eq!(found.ids, expected, "{look}");
+            assert_eq!(ids(&db, &q), expected, "{look}");
+        }
+    }
+}
+
+#[test]
+fn corrupt_alternative_is_not_needed_for_position_and_ending() {
+    use cbvault_chess::movetable::{Color as MColor, Piece as MPiece};
+    let mut words = twocbh::words(&mut Board::startpos(), "f2f3 e7e5 g2g4 d8h4");
+    words.extend([0xfffd, 0xffff]);
+    words.push(twocbh::quiet(MColor::Black, MPiece::Queen, "d8", "d1"));
+    words.push(0xffff);
+    let temp = twocbh_words_db("query_bad_alternative", &[words]);
+    let db = Database::open(temp.base()).expect("open");
+    let mut q = position(|p| p.look_for = board_of("Pe2"));
+    q.endings = Endings { mate: true, ..Endings::default() };
+    let found = search(&db, &q, 1).expect("search");
+    assert_eq!(found.ids, [1]);
+    assert_eq!(found.failed, 0);
+}
+
+#[test]
+fn chess960_start_is_not_the_standard_board() {
+    let temp = cbvault_fixtures::TempDb::create("query_chess960_start");
+    let mut b = twocbh::Builder::new();
+    b.player("White", "Test");
+    b.player("Black", "Test");
+    b.tournament_with_type("Test", "ISR", 0, 0);
+    let mut board = cbvault_chess::start::start_board(&cbvault_chess::start::Start::Chess960(0)).unwrap();
+    let mut words = vec![0xfffb, 0, 0xfffc];
+    words.extend(twocbh::words_960(&mut board, 0, "d2d4"));
+    words.push(0xffff);
+    let offset = b.moves(2, &words);
+    let record = b.game(offset);
+    twocbh::set_entities(record, 0, 1, 0);
+    record[0x30..0x40].copy_from_slice(&[0xff; 16]);
+    b.write_to(&temp);
+    let db = Database::open(temp.base()).expect("open");
+    assert_eq!(ids(&db, &position(|p| p.look_for = board_of("Kf1 Ba1"))), [1]);
+    assert!(ids(&db, &position(|p| p.look_for = board_of("Ke1"))).is_empty());
 }

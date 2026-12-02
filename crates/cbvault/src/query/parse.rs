@@ -136,7 +136,7 @@ pub fn parse_range(text: &str) -> Result<Range, ParseError> {
 pub fn parse_fragment(text: &str) -> Result<Fragment, ParseError> {
     let bad = || error("a board (letter and squares, such as Kg1 Pf2g2h2)", text);
     let mut men = Vec::new();
-    for token in text.split([' ', ',', ';']).filter(|t| !t.is_empty()) {
+    for token in text.split(|c: char| c.is_whitespace() || c == ',' || c == ';').filter(|t| !t.is_empty()) {
         let mut chars = token.chars();
         let letter = chars.next().ok_or_else(bad)?;
         let colour = if letter.is_ascii_uppercase() { Color::White } else { Color::Black };
@@ -175,6 +175,7 @@ mod tests {
     #[test]
     fn boards_read_with_pieces_jokers_and_several_squares() {
         let f = parse_fragment("Kg1, Pf2g2h2 bh7 xe5").unwrap();
+        assert_eq!(f, parse_fragment("Kg1,\tPf2g2h2\nbh7;xe5").unwrap());
         assert_eq!(f.men.len(), 6);
         assert_eq!(f.men[0], (6, Man::Piece(Color::White, Role::King)));
         assert_eq!(f.men[3], (15, Man::Piece(Color::White, Role::Pawn)));
