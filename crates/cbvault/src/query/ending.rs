@@ -73,7 +73,7 @@ impl MoveSink for MainLine<'_> {
         if !self.moved {
             self.moved = true;
             // The start position, before the first move.
-            self.position.position(board, board.fullmove_number());
+            self.position.position(board, board.fullmove_number(), false);
         }
         self.main = main;
         self.move_number = board.fullmove_number();
@@ -83,7 +83,7 @@ impl MoveSink for MainLine<'_> {
             if self.endings {
                 self.last = Some(*board);
             }
-            self.position.position(board, self.move_number);
+            self.position.position(board, self.move_number, board.turn() == gigachess::Color::Black);
             // The next move is past "Last": no counted position can follow.
             self.position.passed(board.fullmove_number());
         }
@@ -145,7 +145,7 @@ pub(crate) fn matches_replay(
     };
     if !sink.moved {
         // A game without moves: its start position is its only one.
-        sink.position.position(&initial, initial.fullmove_number());
+        sink.position.position(&initial, initial.fullmove_number(), false);
     }
     if !sink.position.matched() {
         return Ok(Some(false));

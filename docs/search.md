@@ -74,7 +74,7 @@ cbvault search "Mega Database 2026.2cbh" --look-for "Bh7 kg8" --mirror v \
 | White and black jokers | `Man::Any(colour)` | `X`, `x` | Any man of that colour, pawn or piece |
 | Mirror: Horizontal | `mirror_horizontal` | `--mirror h` | Also the fragment reflected across the horizontal axis (1↔8), with the colours swapped |
 | Mirror: Vertical | `mirror_vertical` | `--mirror v` | Also the fragment reflected across the vertical axis (a↔h). Both boxes add the reflection through the centre as well |
-| First, Last | `first`, `last` | `--first-move N`, `--last-move N` | Only the positions of these moves count: the position after a move has that move's number; the start position has the number of the first move to come. Defaults 1 and 40, as in the dialog |
+| First, Last | `first`, `last` | `--first-move N`, `--last-move N` | As ChessBase answers them (measured, see below): every position from the start through move `max(Last, First + 1)` counts, and so does the position after White's following move. The position after a move has that move's number; the start position, the number of the first move to come. Defaults 1 and 40 |
 | Length | `length` | `--length N` | The fragment stands in this many consecutive counted positions (plies). Default 1 |
 | Sacrifice | `sacrifice` | `--sacrifice` | Refused with `QueryError::Unsupported`: ChessBase's sacrifice detection is its own look-ahead, and which sacrifices it finds is not established |
 
@@ -166,26 +166,28 @@ Run `scripts/query-paired-bench.py --report /absolute/private/report.json` for t
 - **In repertoire** needs a repertoire database's positions; it is not offered yet.
 - **Sacrifice** on the "Position" page: ChessBase's own look-ahead, refused.
 - The **Position** page is searched in the **main line** only, as ChessBase
-  does unless "Include lines in search" is ticked (not offered here).
-  Compared with ChessBase's own counts on Mega Database 2026, these rules
-  agree: the mirror axes, "Or" as "Look for and at least one Or man", and the
-  start position counting as move 1. The **end of the Last window** does not:
-  ChessBase counts positions past move Last, with no simple rule found yet.
+  does unless "Include lines in search" is ticked (not offered here). Its
+  rules were set from ChessBase's own counts on Mega Database 2026: the mirror
+  axes, "Or" as "Look for and at least one Or man", the start position, and
+  the window of moves. The last one is not what the dialog's labels suggest:
+  ChessBase looks at every position from the start through move
+  `max(Last, First + 1)`, plus the position after White's following move.
 
-  | Search (defaults unless stated) | ChessBase | cbvault, Last | Last + 1 | Last + 2 |
-  |---|---:|---:|---:|---:|
-  | wBh7, Horizontal | 344,642 | 342,106 | 346,764 | |
-  | wBh7, Vertical | 395,103 | 389,913 | 395,089 | 399,847 |
-  | wBc4, Or wNf5 | 47,245 | 47,023 | 47,244 | |
-  | wPe2, Last 1 | 11,737,625 | 11,737,194 | | |
-  | wPe4 bPe5 wNf3, Last 1 | 1,323,164 | 2 | 1,265,229 | 1,344,870 |
-- Matching rules compared with ChessBase's own counts on Mega Database 2026 so
-  far, all equal: White `Carlsen` (4,363 games), White `Carlsen` and Black
-  `Caruana` with ignored colours (212), White `Gonzalez` without the accent
-  (22,438) and Annotator `Kasparov` (67). Still to compare: "wins only", the
-  Elo modes with a missing rating, whether "Difference" is an upper or a lower
-  bound, whether "Check" includes mate, a tournament text in the middle of
-  a title, mixed score/ending selections, and missing/unknown time-control flags.
+  | Search (defaults unless stated) | ChessBase | cbvault |
+  |---|---:|---:|
+  | wBh7, Horizontal | 344,642 | 344,630 |
+  | wBh7, Vertical | 395,103 | 395,089 |
+  | wBc4, Or wNf5 | 47,245 | 47,244 |
+  | wPe2, Last 1 | 11,737,625 | 11,737,194 |
+  | wPe4 bPe5 wNf3, Last 1 | 1,323,164 | 1,323,125 |
+  | wPe4 bPe5 wNf3, Last 2 | 1,323,164 | 1,323,125 |
+  | wKg1, Last 5 | 2,125,503 | 2,125,073 |
+  | wKg1, Last 10 | 7,308,826 | 7,308,249 |
+  | bKg8, Last 10 | 6,702,349 | 6,701,773 |
+  | wKg1, First 10, Last 10 | 7,794,831 | 7,794,229 |
+  | wKg1, First 10, Last 40 | 9,239,530 | 9,239,209 |
+
+  The remaining differences (at most 0.03%) are not explained yet.
 
 ## Local reference manifest (private only)
 

@@ -11,8 +11,10 @@
 //! - **Mirror**: the fragment is also looked for reflected across the
 //!   horizontal axis, top to bottom with the colours swapped (horizontal), and
 //!   across the vertical axis, left to right (vertical).
-//! - **First, Length, Last**: only the positions of moves `first..=last` count,
-//!   and the fragment must stand in `length` consecutive positions of them.
+//! - **First, Length, Last**: as ChessBase answers them, the positions from
+//!   the start through move `max(last, first + 1)` count, and the one after
+//!   White's following move; the fragment must stand in `length` consecutive
+//!   positions of them.
 //!
 //! A man is a piece of a colour, or the dialog's "joker": any man of a colour.
 //!
@@ -74,11 +76,13 @@ pub struct PositionQuery {
     /// "Mirror: Vertical": also look for the fragment reflected across the
     /// vertical axis (files a↔h).
     pub mirror_vertical: bool,
-    /// "First": the first move whose positions count.
+    /// "First". As ChessBase answers it, it does not cut the positions before
+    /// it: it only makes the window reach at least move `first + 1`.
     pub first: u16,
     /// "Length": how many consecutive positions the fragment must stand in.
     pub length: u16,
-    /// "Last": the last move whose positions count.
+    /// "Last": the last move whose positions all count; the position after
+    /// White's following move counts too, as in ChessBase.
     pub last: u16,
     /// "Sacrifice": ChessBase's own sacrifice detection. Not established, so
     /// a query that sets it is refused.
@@ -211,7 +215,21 @@ pub(crate) struct Pattern {
     orientations: Vec<Oriented>,
     first: u16,
     length: u16,
-    last: u16,
+    /// The last move whose positions all count: see [`window_end`].
+    end: u16,
+}
+
+/// Whether "First" cuts the positions before it. ChessBase does not (see
+/// [`window_end`]); kept as a switch so that the measurement can be repeated.
+const FIRST_IS_LOWER_BOUND: bool = false;
+
+/// The last move whose positions all count, as ChessBase answers the dialog.
+///
+/// Measured on Mega Database 2026 (`docs/search.md`): ChessBase looks at every
+/// position from the start through move `max(Last, First + 1)`, and at the
+/// position after White's following move as well. "First" only pushes that end.
+fn window_end(first: u16, last: u16) -> u16 {
+    last.max(first.saturating_add(1))
 }
 
 impl Pattern {
@@ -242,7 +260,7 @@ impl Pattern {
         if query.mirror_horizontal && query.mirror_vertical {
             add(true, true);
         }
-        Pattern { orientations, first: query.first, length: query.length, last: query.last }
+        Pattern { orientations, first: query.first, length: query.length, end: window_end(query.first, query.last) }
     }
 
     #[inline]
@@ -267,13 +285,16 @@ impl<'a> Tracker<'a> {
 
     /// A position of the main line, in order: `move_number` is the number of
     /// the move that led to it (for the start position, the number of the
-    /// first move to come).
+    /// first move to come), and `after_white` whether White's move led to it.
     #[inline]
-    pub(crate) fn position(&mut self, board: &Board, move_number: u16) {
-        if self.decided.is_some() || move_number < self.pattern.first {
+    pub(crate) fn position(&mut self, board: &Board, move_number: u16, after_white: bool) {
+        if self.decided.is_some() || (FIRST_IS_LOWER_BOUND && move_number < self.pattern.first) {
             return;
         }
-        if move_number > self.pattern.last {
+        let end = self.pattern.end;
+        // The position after White's move following the window still counts.
+        let extra = after_white && move_number == end.saturating_add(1);
+        if move_number > end && !extra {
             self.decided = Some(false);
             return;
         }
@@ -285,12 +306,15 @@ impl<'a> Tracker<'a> {
         } else {
             self.run = 0;
         }
+        if extra && self.decided.is_none() {
+            self.decided = Some(false);
+        }
     }
 
-    /// The move to come is `next_move`: past "Last", the answer is known.
+    /// The move to come is `next_move`: past the window, the answer is known.
     #[inline]
     pub(crate) fn passed(&mut self, next_move: u16) {
-        if self.decided.is_none() && next_move > self.pattern.last {
+        if self.decided.is_none() && next_move > self.pattern.end.saturating_add(1) {
             self.decided = Some(false);
         }
     }
@@ -379,21 +403,27 @@ mod tests {
         let p = Pattern::new(&q);
         let board = parse_fen("4k3/8/8/8/8/8/8/4K3 w - - 0 1").unwrap();
         let other = parse_fen("4k3/8/8/8/8/8/8/3K4 w - - 0 1").unwrap();
+        // As ChessBase answers: First does not cut the start, and the position
+        // after White's move following Last still counts.
         let mut t = Tracker::new(&p);
-        for n in [1, 1, 2, 2] {
-            t.position(&board, n);
+        t.position(&board, 1, false);
+        t.position(&board, 1, true);
+        assert!(t.matched(), "First does not cut the positions before it");
+        let mut t = Tracker::new(&p);
+        for (n, white) in [(3, true), (3, false), (4, true), (4, false)] {
+            t.position(&other, n, white);
         }
-        assert!(!t.decided(), "before First nothing counts");
-        t.position(&board, 3);
-        t.position(&other, 3);
-        t.position(&board, 4);
         assert!(!t.decided());
-        t.position(&board, 4);
-        assert!(t.matched(), "two in a row within the window");
+        t.position(&board, 5, true);
+        assert!(t.decided() && !t.matched(), "one position after Last is not two in a row");
         let mut t = Tracker::new(&p);
-        t.position(&board, 4);
-        t.position(&board, 5);
-        assert!(t.decided() && !t.matched(), "after Last nothing counts");
+        t.position(&other, 4, true);
+        t.position(&board, 4, false);
+        t.position(&board, 5, true);
+        assert!(t.matched(), "the position after White's move 5 counts");
+        let mut t = Tracker::new(&p);
+        t.position(&board, 5, false);
+        assert!(t.decided() && !t.matched(), "after Black's move 5 nothing counts");
     }
 
     #[test]

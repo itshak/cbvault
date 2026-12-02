@@ -35,7 +35,9 @@ position (the \"Position\" page; replays the main line of the games kept above):
   --mirror h|v|hv     also look for the fragment reflected top-bottom with the
                       colours swapped (h) or left-right (v)
   --first-move N   --length N   --last-move N   (defaults 1, 1, 40, as in ChessBase;
-                      Length counts consecutive positions, i.e. plies)
+                      Length counts consecutive positions, i.e. plies;
+                      as in ChessBase, the window runs from the start through
+                      move max(Last, First+1), plus White's next move)
 
 The count and timings go to stderr; the matches (or --json) to stdout. --limit
 caps the listed matches (default 50, 0 = all); --pgn writes every match as PGN.

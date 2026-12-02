@@ -159,7 +159,9 @@ fn shared_checks(db: &Database) {
         "the white queen on h5, reflected, is the black queen on h4"
     );
 
-    // First, Length, Last: moves, and consecutive positions.
+    // First, Length, Last, as ChessBase answers them: every position from the
+    // start through move max(Last, First + 1), and the one after White's
+    // following move.
     let window = |first, length, last| {
         position(|p| {
             p.look_for = board_of("qh4");
@@ -167,8 +169,16 @@ fn shared_checks(db: &Database) {
         })
     };
     assert_eq!(ids(db, &window(1, 1, 40)), [2]);
-    assert_eq!(ids(db, &window(1, 1, 1)), [] as [u32; 0], "the queen arrives on move 2");
-    assert_eq!(ids(db, &window(3, 1, 40)), [] as [u32; 0]);
+    assert_eq!(ids(db, &window(1, 1, 1)), [2], "Last 1 reaches move 2, where the queen arrives");
+    assert_eq!(ids(db, &window(3, 1, 40)), [2], "First does not cut the positions before it");
+    let last2 = |men: &str| {
+        position(|p| {
+            p.look_for = board_of(men);
+            p.last = 2;
+        })
+    };
+    assert_eq!(ids(db, &last2("Bc4")), [1, 3], "after White's move 3 still counts");
+    assert_eq!(ids(db, &last2("bc5")), [] as [u32; 0], "after Black's move 3 does not");
     assert_eq!(ids(db, &window(1, 2, 40)), [] as [u32; 0], "the game ends as she arrives");
     let bishop = |length| {
         position(|p| {
@@ -270,20 +280,20 @@ fn twocbh_variations_are_not_searched() {
 #[test]
 fn the_search_stops_at_last_before_a_corrupt_move() {
     use cbvault_chess::movetable::{Color as MColor, Piece as MPiece};
-    // 1.e4 e5, then a word that is not a legal move for White's move 2.
+    // 1.e4 e5 2.Nf3 Nc6 3.Bc4, then a word that is not a legal move for Black.
     let mut board = Board::startpos();
-    let mut words = twocbh::words(&mut board, "e2e4 e7e5");
-    words.push(twocbh::quiet(MColor::White, MPiece::Queen, "d1", "d8"));
+    let mut words = twocbh::words(&mut board, "e2e4 e7e5 g1f3 b8c6 f1c4");
+    words.push(twocbh::quiet(MColor::Black, MPiece::Queen, "d8", "d1"));
     let temp = twocbh_words_db("query_position_corrupt_after_last", &[words]);
     let db = Database::open(temp.base()).expect("open");
     let q = position(|p| {
-        p.look_for = board_of("Nf3");
+        p.look_for = board_of("Nc3");
         p.last = 1;
     });
     let found = search(&db, &q, 1).expect("a search");
     assert!(found.ids.is_empty());
-    assert_eq!(found.failed, 0, "the move after Last is never decoded");
-    let q = position(|p| p.look_for = board_of("Nf3"));
+    assert_eq!(found.failed, 0, "the last position counted is after 3.Bc4: the next move is never decoded");
+    let q = position(|p| p.look_for = board_of("Nc3"));
     assert_eq!(search(&db, &q, 1).expect("a search").failed, 1, "without the bound it is");
 }
 
@@ -310,8 +320,8 @@ fn boundaries_mirrors_and_conflicts() {
             p.last = last;
         })
     };
-    assert_eq!(ids(&db, &span(3)), [] as [u32; 0]);
-    assert_eq!(ids(&db, &span(4)), [3]);
+    assert_eq!(ids(&db, &span(2)), [] as [u32; 0], "Last 2 counts only the position after 3.Bc4");
+    assert_eq!(ids(&db, &span(3)), [3], "Last 3 counts 3.Bc4, 3...Bc5 and 4.d3");
     // The same man on one square in "Look for" and "Exclude" never matches;
     // other men on that square in "Exclude" do not get in the way.
     let conflict = |exclude: &str| {
@@ -347,7 +357,7 @@ fn a_set_up_start_counts_with_its_own_move_number() {
     assert_eq!(ids(&db, &window("Pe2 ke8", 10, 10)), [1], "the start position is move 10's");
     assert_eq!(ids(&db, &window("Pe2", 1, 9)), [] as [u32; 0]);
     assert_eq!(ids(&db, &window("Pe4 kd8", 11, 11)), [1]);
-    assert_eq!(ids(&db, &window("Pe4", 10, 10)), [] as [u32; 0]);
+    assert_eq!(ids(&db, &window("Pe4", 1, 9)), [] as [u32; 0], "the game starts after the window");
 }
 
 /// The fragment, tested square by square: the reference the bitboards must equal.
@@ -385,17 +395,20 @@ fn reference(q: &PositionQuery) -> Vec<u32> {
     let mut out = Vec::new();
     for (i, line) in LINES.iter().enumerate() {
         let mut board = Board::startpos();
-        let mut positions = vec![(board, board.fullmove_number())];
+        let mut positions = vec![(board, board.fullmove_number(), false)];
         for uci in line.split_whitespace() {
             let number = board.fullmove_number();
             let mv = board.legal_moves().into_iter().find(|m| m.to_string() == uci).expect("a legal move");
             board.play(mv).expect("legal");
-            positions.push((board, number));
+            positions.push((board, number, board.turn() == gigachess::Color::Black));
         }
+        // ChessBase's window: from the start through move max(Last, First + 1),
+        // and the position after White's following move.
+        let end = q.last.max(q.first + 1);
         let (mut run, mut hit) = (0, false);
-        for (b, n) in positions {
-            if n < q.first || n > q.last {
-                continue;
+        for (b, n, after_white) in positions {
+            if n > end + 1 || (n == end + 1 && !after_white) {
+                break;
             }
             run = if reference_holds(q, &b) { run + 1 } else { 0 };
             hit |= run >= q.length;
