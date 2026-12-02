@@ -26,6 +26,7 @@ thread count and SHALL equal an exhaustive gigachess replay of the main line.
 - **WHEN** First, Length and Last are given
 - **THEN** the positions from the start through move max(Last, First + 1) count, and the position after White's following move
 - **AND** the fragment must hold in Length consecutive counted positions.
+- **AND** an explicit strict window instead counts only positions labelled with a move number in First..=Last (the start board is labelled with its own fullmove number).
 
 #### Scenario: Only the main line
 - **WHEN** a fragment stands only in a variation
@@ -38,4 +39,5 @@ thread count and SHALL equal an exhaustive gigachess replay of the main line.
 
 #### Scenario: The replay stops early
 - **WHEN** the answer is known before the end of the main line
-- **THEN** the replay of that game stops, unless the final position is also asked for.
+- **THEN** the replay of that game stops, unless a matching fragment still needs the final position checked.
+- **AND** a validated initial board is evaluated before decoding the first move; a corrupt unneeded suffix does not invalidate a settled answer.

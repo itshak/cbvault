@@ -471,8 +471,73 @@ fn bitboards_equal_an_exhaustive_square_by_square_reference() {
             first,
             last: first + next(4) as u16,
             length: 1 + next(3) as u16,
+            window: cbvault::query::PositionWindow::ChessBaseCompatible,
             sacrifice: false,
         });
         combined += 1;
     }
+}
+
+#[test]
+fn start_position_match_does_not_decode_corrupt_first_move() {
+    use cbvault_chess::movetable::{Color as MColor, Piece as MPiece};
+    // The queen cannot move through the d2 pawn.
+    let bad = twocbh::quiet(MColor::White, MPiece::Queen, "d1", "d8");
+    let temp = twocbh_words_db("query_position_bad_first", &[vec![bad, 0xffff]]);
+    let db = Database::open(temp.base()).expect("open");
+    let q = position(|p| p.look_for = board_of("Pe2"));
+    let found = search(&db, &q, 1).expect("search");
+    assert_eq!(found.ids, [1]);
+    assert_eq!(found.failed, 0);
+    let q = position(|p| p.look_for = board_of("Pe4"));
+    let found = search(&db, &q, 1).expect("search");
+    assert!(found.ids.is_empty());
+    assert_eq!(found.failed, 1);
+    let mut q = position(|p| p.look_for = board_of("Pe2"));
+    q.endings = Endings { mate: true, ..Endings::default() };
+    assert_eq!(search(&db, &q, 1).expect("search").failed, 1, "ending still needs replay");
+}
+
+#[test]
+fn strict_window_and_execution_paths_agree() {
+    use cbvault::bridge::SearchContext;
+    use cbvault::query::{PositionWindow, QueryPlan, SearchOptions};
+    let temp = twocbh_db("query_position_strict");
+    let db = Database::open(temp.base()).expect("open");
+    let q = position(|p| {
+        p.look_for = board_of("Bc4");
+        p.first = 1;
+        p.last = 2;
+        p.window = PositionWindow::Strict;
+    });
+    assert!(ids(&db, &q).is_empty());
+    let q = position(|p| {
+        p.look_for = board_of("Bc4");
+        p.first = 3;
+        p.last = 3;
+        p.window = PositionWindow::Strict;
+        p.length = 2;
+    });
+    assert_eq!(ids(&db, &q), [3]);
+    let q = position(|p| {
+        p.look_for = board_of("Pe2");
+        p.first = 2;
+        p.last = 2;
+        p.window = PositionWindow::Strict;
+    });
+    assert_eq!(ids(&db, &q), [2]);
+    let q = position(|p| p.look_for = board_of("Bc4"));
+    let expected = ids(&db, &q);
+    let context = SearchContext::new(2).expect("context");
+    let plan = QueryPlan::new(&db, &q).expect("plan");
+    let opts = SearchOptions { threads: 2, ..SearchOptions::default() };
+    let mut visited = Vec::new();
+    let stats = plan.visit(&context, opts, |id| visited.push(id)).expect("visit");
+    assert!(stats.complete);
+    assert_eq!(visited, expected);
+    let pages = plan.prepare_pages(&context, opts).expect("pages");
+    assert_eq!(pages.count(), expected.len() as u64);
+    assert_eq!(pages.page(0, 1).expect("page"), [1]);
+    assert_eq!(pages.page(1, 1).expect("page"), [3]);
+    assert!(pages.page(2, 1).expect("page").is_empty());
 }

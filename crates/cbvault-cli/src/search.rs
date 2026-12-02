@@ -8,8 +8,8 @@ use std::time::Instant;
 
 use cbvault::bridge::{Database, Entity, GameBuf, ReadMode};
 use cbvault::query::{
-    AnyText, EloDifference, EloMode, EloQuery, GameDataQuery, PlayerName, PositionQuery, SearchOptions, TextMatch,
-    TextsMatch, TimeControl, parse_fragment, parse_range,
+    AnyText, EloDifference, EloMode, EloQuery, GameDataQuery, PlayerName, PositionQuery, PositionWindow, SearchOptions,
+    TextMatch, TextsMatch, TimeControl, parse_fragment, parse_range,
 };
 
 use crate::json_str;
@@ -38,6 +38,7 @@ position (the \"Position\" page; replays the main line of the games kept above):
                       Length counts consecutive positions, i.e. plies;
                       as in ChessBase, the window runs from the start through
                       move max(Last, First+1), plus White's next move)
+  --position-window chessbase|strict   strict counts only First through Last
 
 The count and timings go to stderr; the matches (or --json) to stdout. --limit
 caps the listed matches (default 50, 0 = all); --pgn writes every match as PGN.
@@ -131,6 +132,13 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             "--first-move" => position(&mut query).first = value("--first-move")?.parse()?,
             "--length" => position(&mut query).length = value("--length")?.parse()?,
             "--last-move" => position(&mut query).last = value("--last-move")?.parse()?,
+            "--position-window" => {
+                position(&mut query).window = match value("--position-window")?.as_str() {
+                    "chessbase" => PositionWindow::ChessBaseCompatible,
+                    "strict" => PositionWindow::Strict,
+                    other => return Err(format!("unknown --position-window {other:?}").into()),
+                };
+            }
             "--sacrifice" => position(&mut query).sacrifice = true,
             "--from" => options.first = value("--from")?.parse()?,
             "--to" => options.last = value("--to")?.parse()?,

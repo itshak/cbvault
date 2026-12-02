@@ -58,8 +58,6 @@ struct MainLine<'a> {
     stopped: std::cell::Cell<bool>,
     /// Whether the last move reported belongs to the main line.
     main: bool,
-    /// Whether any move has been reported.
-    moved: bool,
     /// The number of the last main-line move reported.
     move_number: u16,
     /// Whether the final position is needed.
@@ -68,13 +66,15 @@ struct MainLine<'a> {
     position: Tracker<'a>,
 }
 
+impl MainLine<'_> {
+    fn start(&mut self, board: &Board) -> bool {
+        self.position.position(board, board.fullmove_number(), false);
+        self.stopped()
+    }
+}
+
 impl MoveSink for MainLine<'_> {
     fn play(&mut self, board: &Board, _: u16, main: bool) {
-        if !self.moved {
-            self.moved = true;
-            // The start position, before the first move.
-            self.position.position(board, board.fullmove_number(), false);
-        }
         self.main = main;
         self.move_number = board.fullmove_number();
     }
@@ -100,7 +100,7 @@ impl MoveSink for MainLine<'_> {
         // A fragment that failed fails the game; one that matched is enough
         // unless the final position is still needed.
         let t = &self.position;
-        stop || (!self.main && self.moved) || t.decided() && (!t.matched() || !self.endings)
+        stop || !self.main || t.decided() && (!t.matched() || !self.endings)
     }
     fn wants_checkers(&self) -> bool {
         self.endings
@@ -130,23 +130,18 @@ pub(crate) fn matches_replay(
         cancelled,
         stopped: std::cell::Cell::new(false),
         main: true,
-        moved: false,
         move_number: 0,
         endings: wanted.is_set(),
         last: None,
         position: Tracker::new(pattern),
     };
-    let initial = replay.walk(header, &mut sink);
+    let initial = replay.walk_with_start(header, &mut sink, MainLine::start);
     if sink.stopped.get() || is_cancelled() {
         return Err(super::QueryError::Cancelled);
     }
     let Ok(initial) = initial else {
         return Ok(None);
     };
-    if !sink.moved {
-        // A game without moves: its start position is its only one.
-        sink.position.position(&initial, initial.fullmove_number(), false);
-    }
     if !sink.position.matched() {
         return Ok(Some(false));
     }

@@ -40,7 +40,7 @@ use crate::bridge::{Database, Filter, Range};
 
 pub use ending::Ending;
 pub use parse::{ParseError, parse_fragment, parse_range};
-pub use position::{Fragment, Man, PositionQuery};
+pub use position::{Fragment, Man, PositionQuery, PositionWindow};
 pub use scan::{Found, QueryPagePlan, QueryPlan, SearchOptions, search, search_with, search_with_context};
 pub use text::TextMatch;
 

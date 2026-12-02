@@ -75,6 +75,7 @@ cbvault search "Mega Database 2026.2cbh" --look-for "Bh7 kg8" --mirror v \
 | Mirror: Horizontal | `mirror_horizontal` | `--mirror h` | Also the fragment reflected across the horizontal axis (1↔8), with the colours swapped |
 | Mirror: Vertical | `mirror_vertical` | `--mirror v` | Also the fragment reflected across the vertical axis (a↔h). Both boxes add the reflection through the centre as well |
 | First, Last | `first`, `last` | `--first-move N`, `--last-move N` | As ChessBase answers them (measured, see below): every position from the start through move `max(Last, First + 1)` counts, and so does the position after White's following move. The position after a move has that move's number; the start position, the number of the first move to come. Defaults 1 and 40 |
+| Window | `window` (`PositionWindow`) | `--position-window chessbase\|strict` | Default ChessBase compatibility; strict counts only positions labelled First through Last, including a start position labelled with its own fullmove number |
 | Length | `length` | `--length N` | The fragment stands in this many consecutive counted positions (plies). Default 1 |
 | Sacrifice | `sacrifice` | `--sacrifice` | Refused with `QueryError::Unsupported`: ChessBase's sacrifice detection is its own look-ahead, and which sacrifices it finds is not established |
 
@@ -89,8 +90,7 @@ with `QueryError::Invalid`.
 The fragment compiles to bitboards, one set per orientation, so testing a
 position is a dozen integer operations. The main line is replayed with the
 same walk as the ending stage, and stops as soon as the answer is known: at
-the first match (unless the final position is also asked for), at the first
-position after "Last", or at the end of the main line.
+the first match (including the validated start board, before decoding moves, unless the final position is also asked for), when the configured window is exhausted, or at the end of the main line.
 
 Measured on Mega Database 2026 (2CBH, 11,740,862 records), warm,
 `CBVAULT_QUERY_REPORT=1 cargo bench -p cbvault --bench query`:

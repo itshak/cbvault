@@ -58,6 +58,16 @@ impl Fragment {
     }
 }
 
+/// Interpretation of the move-number window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PositionWindow {
+    /// Reproduce the window observed in ChessBase's Position dialog.
+    #[default]
+    ChessBaseCompatible,
+    /// Count only positions labelled with a move number in First..=Last.
+    Strict,
+}
+
 /// The "Position" page of the search dialog.
 ///
 /// The default is the dialog's: empty boards, no mirror, moves 1 to 40, a
@@ -76,14 +86,16 @@ pub struct PositionQuery {
     /// "Mirror: Vertical": also look for the fragment reflected across the
     /// vertical axis (files a↔h).
     pub mirror_vertical: bool,
-    /// "First". As ChessBase answers it, it does not cut the positions before
-    /// it: it only makes the window reach at least move `first + 1`.
+    /// Lower move bound in strict mode; in compatibility mode it only
+    /// makes the window reach at least move `first + 1`.
     pub first: u16,
     /// "Length": how many consecutive positions the fragment must stand in.
     pub length: u16,
-    /// "Last": the last move whose positions all count; the position after
-    /// White's following move counts too, as in ChessBase.
+    /// Last move number; compatibility mode also counts the extra positions
+    /// observed in ChessBase.
     pub last: u16,
+    /// How to interpret First and Last.
+    pub window: PositionWindow,
     /// "Sacrifice": ChessBase's own sacrifice detection. Not established, so
     /// a query that sets it is refused.
     pub sacrifice: bool,
@@ -100,6 +112,7 @@ impl Default for PositionQuery {
             first: 1,
             length: 1,
             last: 40,
+            window: PositionWindow::default(),
             sacrifice: false,
         }
     }
@@ -217,11 +230,8 @@ pub(crate) struct Pattern {
     length: u16,
     /// The last move whose positions all count: see [`window_end`].
     end: u16,
+    window: PositionWindow,
 }
-
-/// Whether "First" cuts the positions before it. ChessBase does not (see
-/// [`window_end`]); kept as a switch so that the measurement can be repeated.
-const FIRST_IS_LOWER_BOUND: bool = false;
 
 /// The last move whose positions all count, as ChessBase answers the dialog.
 ///
@@ -260,7 +270,11 @@ impl Pattern {
         if query.mirror_horizontal && query.mirror_vertical {
             add(true, true);
         }
-        Pattern { orientations, first: query.first, length: query.length, end: window_end(query.first, query.last) }
+        let end = match query.window {
+            PositionWindow::ChessBaseCompatible => window_end(query.first, query.last),
+            PositionWindow::Strict => query.last,
+        };
+        Pattern { orientations, first: query.first, length: query.length, end, window: query.window }
     }
 
     #[inline]
@@ -288,12 +302,15 @@ impl<'a> Tracker<'a> {
     /// first move to come), and `after_white` whether White's move led to it.
     #[inline]
     pub(crate) fn position(&mut self, board: &Board, move_number: u16, after_white: bool) {
-        if self.decided.is_some() || (FIRST_IS_LOWER_BOUND && move_number < self.pattern.first) {
+        if self.decided.is_some() || (self.pattern.window == PositionWindow::Strict && move_number < self.pattern.first)
+        {
             return;
         }
         let end = self.pattern.end;
         // The position after White's move following the window still counts.
-        let extra = after_white && move_number == end.saturating_add(1);
+        let extra = self.pattern.window == PositionWindow::ChessBaseCompatible
+            && after_white
+            && end.checked_add(1) == Some(move_number);
         if move_number > end && !extra {
             self.decided = Some(false);
             return;
@@ -314,7 +331,11 @@ impl<'a> Tracker<'a> {
     /// The move to come is `next_move`: past the window, the answer is known.
     #[inline]
     pub(crate) fn passed(&mut self, next_move: u16) {
-        if self.decided.is_none() && next_move > self.pattern.end.saturating_add(1) {
+        let limit = match self.pattern.window {
+            PositionWindow::ChessBaseCompatible => self.pattern.end.saturating_add(1),
+            PositionWindow::Strict => self.pattern.end,
+        };
+        if self.decided.is_none() && next_move > limit {
             self.decided = Some(false);
         }
     }

@@ -14,7 +14,7 @@
 - [x] 2.3 Refusals and cancellation
 - [x] 2.4 CLI options and bad options
 - [x] 2.6 Review follow-up: 2CBH variation, both mirrors, a set-up start (Black to move, move 10), Length up to Last, Look for / Exclude on one square, a corrupt move right after Last, and an exhaustive square-by-square gigachess reference (every man on every square, plus 2,000 pseudo-random combinations)
-- [x] 2.5 Spot checks against ChessBase on Mega Database 2026 (counts in `docs/search.md`): mirror axes, "Or" and the start position agree; ChessBase reads past move Last by a rule not yet established, left open
+- [x] 2.5 Spot checks against ChessBase on Mega Database 2026 (counts in `docs/search.md`): mirror axes, "Or" and the start position agree; observed move-window behavior is implemented; exact membership and Length/mirror persistence remain to be checked
 
 ## 3. Measurements
 
@@ -24,3 +24,12 @@
 ## 4. Documentation
 
 - [x] 4.1 `docs/search.md`, README, CHANGELOG, provenance row
+
+## 5. Maintainer integration acceptance
+
+- [x] 5.1 Evaluate the validated start board before decoding moves; retain ending-only behavior.
+- [x] 5.2 Expose an explicit strict move window alongside the default ChessBase-compatible window.
+- [x] 5.3 Add corrupt-first-move, strict-window and ordered visit/page regression cases, and run position tests in positioned-read CI.
+- [ ] 5.4 Cross-platform CI on the integrated candidate.
+- [ ] 5.5 Independent licensed ChessBase exact-membership comparisons, record-kind and replay-failure adjudication, Length/mirror semantics.
+- [ ] 5.6 Final paired performance measurements and release acceptance.

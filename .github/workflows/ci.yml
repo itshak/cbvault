@@ -97,7 +97,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         env:
           CBVAULT_NO_MMAP: "1"
-        run: cargo test -p cbvault --all-features --test twocbh_bridge --test twocbh_parallel_sink --test twocbh_annotation_fail_closed
+        run: cargo test -p cbvault --all-features --test twocbh_bridge --test twocbh_parallel_sink --test twocbh_annotation_fail_closed --test query_position
 
 
       - name: Cargo fmt
