@@ -648,3 +648,53 @@ fn chess960_start_is_not_the_standard_board() {
     assert_eq!(ids(&db, &position(|p| p.look_for = board_of("Kg1 Pd4"))), [1]);
     assert!(ids(&db, &position(|p| p.look_for = board_of("Ke1"))).is_empty());
 }
+
+#[test]
+fn white_null_move_does_not_advance_fullmove_number() {
+    // 1. e4 e5 2. -- Nf6 (Black's knight reaches f6 on move 2, ply 4).
+    // Without tracking fullmove independently of gigachess::Board::make_null_move,
+    // the White null move would advance fullmove_number to 3 instead of 2.
+    let classic_toks = [Tok::Mv("e2e4"), Tok::Mv("e7e5"), Tok::Mv("--"), Tok::Mv("g8f6"), Tok::End];
+    let mut classic = Builder::new();
+    let stream = classic::encode(&Board::startpos(), &classic_toks, 0, false);
+    classic.game(&classic::move_record(0, None, None, &stream));
+    let classic_temp = classic.write("query_white_null_classic");
+
+    let native_temp = cbvault_fixtures::TempDb::create("query_white_null_native");
+    let mut native = twocbh::Builder::new();
+    native.player("White", "Test");
+    native.player("Black", "Test");
+    native.tournament_with_type("Test", "ISR", 0, 0);
+    let words = twocbh::words(&mut Board::startpos(), "e2e4 e7e5 -- g8f6");
+    let offset = native.moves(1, &words);
+    let record = native.game(offset);
+    twocbh::set_entities(record, 0, 1, 0);
+    record[0x30..0x40].copy_from_slice(&[0xff; 16]);
+    native.write_to(&native_temp);
+
+    for temp in [&classic_temp, &native_temp] {
+        let db = Database::open(temp.base()).expect("open");
+        // ChessBase-compatible window: Last=2 includes move 2 Black (2... Nf6),
+        // but excludes move 3 Black (which 2... Nf6 would be if 2. -- bumped fullmove).
+        let cb_hit = position(|p| {
+            p.look_for = board_of("nf6");
+            p.last = 2;
+        });
+        assert_eq!(ids(&db, &cb_hit), [1]);
+        // Strict window: First=2, Last=2 matches 2... Nf6; First=3, Last=3 does not.
+        let strict_hit = position(|p| {
+            p.look_for = board_of("nf6");
+            p.first = 2;
+            p.last = 2;
+            p.window = PositionWindow::Strict;
+        });
+        assert_eq!(ids(&db, &strict_hit), [1]);
+        let strict_miss = position(|p| {
+            p.look_for = board_of("nf6");
+            p.first = 3;
+            p.last = 3;
+            p.window = PositionWindow::Strict;
+        });
+        assert!(ids(&db, &strict_miss).is_empty());
+    }
+}

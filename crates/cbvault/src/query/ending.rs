@@ -60,6 +60,12 @@ struct MainLine<'a> {
     main: bool,
     /// The number of the last main-line move reported.
     move_number: u16,
+    /// The fullmove number of the next main-line move to be played.
+    ///
+    /// Tracked directly rather than read from `board.fullmove_number()` because
+    /// `gigachess` increments `fullmove` on White null moves, whereas standard
+    /// chess, PGN and ChessBase only advance the move number after Black moves.
+    next_move: u16,
     /// Whether the final position is needed.
     endings: bool,
     last: Option<Board>,
@@ -68,24 +74,29 @@ struct MainLine<'a> {
 
 impl MainLine<'_> {
     fn start(&mut self, board: &Board) -> bool {
+        self.next_move = board.fullmove_number();
         self.position.start(board);
         self.stopped()
     }
 }
 
 impl MoveSink for MainLine<'_> {
-    fn play(&mut self, board: &Board, _: u16, main: bool) {
+    fn play(&mut self, _: &Board, _: u16, main: bool) {
         self.main = main;
-        self.move_number = board.fullmove_number();
+        self.move_number = self.next_move;
     }
     fn played(&mut self, board: &Board) {
         if self.main {
             if self.endings {
                 self.last = Some(*board);
             }
-            self.position.position(board, self.move_number, board.turn() == gigachess::Color::Black);
+            let after_white = board.turn() == gigachess::Color::Black;
+            if !after_white {
+                self.next_move = self.next_move.saturating_add(1);
+            }
+            self.position.position(board, self.move_number, after_white);
             // The next move is past "Last": no counted position can follow.
-            self.position.passed(board.fullmove_number());
+            self.position.passed(self.next_move);
         }
     }
     fn branch(&mut self) {}
@@ -131,6 +142,7 @@ pub(crate) fn matches_replay(
         stopped: std::cell::Cell::new(false),
         main: true,
         move_number: 0,
+        next_move: 0,
         endings: wanted.is_set(),
         last: None,
         position: Tracker::new(pattern),

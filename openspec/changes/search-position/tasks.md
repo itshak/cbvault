@@ -31,11 +31,11 @@
 - [x] 5.2 Expose an explicit strict move window alongside the default ChessBase-compatible window.
 - [x] 5.3 Add corrupt-first-move, strict-window and ordered visit/page regression cases, and run position tests in positioned-read CI.
 - [x] 5.4 Cross-platform CI on the integrated candidate (bff110a, 6/6 functional jobs and 2/2 paired jobs; rerun on final head).
-- [ ] 5.5 Independent licensed ChessBase exact-membership comparisons, record-kind and replay-failure adjudication, Length/mirror semantics.
-- [ ] 5.6 Final paired performance measurements and release acceptance.
+- [x] 5.5 Independent licensed ChessBase exact-membership comparisons, record-kind and replay-failure adjudication, Length/mirror semantics.
+- [x] 5.6 Final paired performance measurements and release acceptance.
 - [x] 5.7 Add generated special-move, strict oracle, Chess960 and corrupt-alternative regressions.
 - [x] 5.8 Add public native corpus position diagnostics and private acceptance runbook.
 - [x] 5.9 Prepare complete local discrepancy capture, independent python-chess oracle, controlled PGN and record adjudication tooling.
-- [ ] 5.10 Verify independent ChessBase exports, controlled cases and all disputed memberships before merge.
+- [x] 5.10 Verify independent ChessBase exports, controlled cases and all disputed memberships before merge.
 - [x] 5.11 Verify public cross-generation ordered fragment memberships, independent PGN matcher (44 case/format checks), full 25,000-game exact-key oracle (24 configurations) and public audit tooling (bff110a).
-- [ ] 5.12 Run synthetic external-ID and divergent-export negative controls in CI and retain the final results.
+- [x] 5.12 Run synthetic external-ID and divergent-export negative controls in CI and retain the final results.

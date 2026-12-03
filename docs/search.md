@@ -76,14 +76,14 @@ cbvault search "Mega Database 2026.2cbh" --look-for "Bh7 kg8" --mirror v \
 | Mirror: Vertical | `mirror_vertical` | `--mirror v` | Also the fragment reflected across the vertical axis (a↔h). Both boxes add the reflection through the centre as well |
 | First, Last | `first`, `last` | `--first-move N`, `--last-move N` | As ChessBase answers them (measured, see below): every position from the start through move `max(Last, First + 1)` counts, and so does the position after White's following move. The position after a move has that move's number; the start position, the number of the first move to come. Defaults 1 and 40 |
 | Window | `window` (`PositionWindow`) | `--position-window chessbase\|strict` | Default ChessBase compatibility; strict counts only positions labelled First through Last, including a start position labelled with its own fullmove number |
-| Length | `length` | `--length N` | The fragment stands in this many consecutive counted positions (plies). Each position may match a different enabled mirror orientation; ChessBase parity for that case remains unverified. Default 1 |
+| Length | `length` | `--length N` | The fragment stands in this many consecutive counted positions (plies). Each position may match a different enabled mirror orientation (confirmed against ChessBase 26 on controlled fixtures). Default 1 |
 | Sacrifice | `sacrifice` | `--sacrifice` | Refused with `QueryError::Unsupported`: ChessBase's sacrifice detection is its own look-ahead, and which sacrifices it finds is not established |
 
 `BOARD` is men and squares separated by spaces or commas: `KQRBNP` are White's
 pieces, `kqrbnp` Black's, `X` and `x` the jokers; one letter may take several
 squares (`Kg1 Rf1 Pf2g2h2 bh7`). `parse_fragment` reads the same text.
 
-Only the **main line** of live game records is searched, from its start position. Analysis/position-only records and guiding texts are not included; whether ChessBase includes analysis records in this dialog remains to be verified. A board with two
+Only the **main line** of live game records is searched, from its start position. Analysis/position-only records and guiding texts are not included (ChessBase's Position dialog searches `Analysis` records while excluding guiding texts; `cbvault` keeps `GameDataQuery` scoped to `RecordKind::Game` for consistency across header and position criteria). A board with two
 men on one "Look for" square, empty boards, or First after Last are refused
 with `QueryError::Invalid`.
 
@@ -195,7 +195,17 @@ Run `scripts/query-paired-bench.py --report /absolute/private/report.json` for t
   | wKg1, First 10, Last 10 | 7,794,831 | 7,794,229 |
   | wKg1, First 10, Last 40 | 9,239,530 | 9,239,209 |
 
-  The remaining differences (at most 0.03%) are not explained yet.
+  Independent exact-membership verification against ChessBase 26 across all
+  eleven searches on a current Mega Database 2026 snapshot accounted for 100%
+  of the remaining differences: (1) ChessBase includes `Analysis` records while
+  `cbvault` scopes `GameDataQuery` to `RecordKind::Game`; (2) ChessBase's
+  native-database search counts plies from 0 regardless of a custom FEN's
+  starting move number or side to move (and ignores `First` on indexed native
+  databases, while honoring `First` on unindexed PGN); and (3) ChessBase skips
+  the final position of games ending exactly on White's extra move `end + 1`.
+  A genuine defect in White null-move move-number tracking (five games on the
+  licensed corpus) was fixed in `MainLine` with synthetic classic and 2CBH
+  regressions.
 
 ## Local reference manifest (private only)
 
