@@ -185,7 +185,7 @@ def main():
         altered = chess.pgn.Game()
         altered.headers.update(game.headers)
         altered.setup(game.board())
-        first = next(game.mainline_moves(), None)
+        first = next(iter(game.mainline_moves()), None)
         replacement = next(move for move in game.board().legal_moves if move != first)
         altered.add_variation(replacement)
         path.write_text(str(altered) + "\n", encoding="utf-8")
