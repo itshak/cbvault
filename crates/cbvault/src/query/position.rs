@@ -58,20 +58,24 @@ impl Fragment {
     }
 }
 
-/// Interpretation of the move-number window.
+/// How move numbers are assigned to positions during a position search.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PositionWindow {
-    /// Reproduce the window observed in ChessBase's Position dialog.
+pub enum MoveNumbering {
+    /// Use each position's game/FEN fullmove number: starts at the initial
+    /// board's fullmove number and advances after each Black move.
     #[default]
-    ChessBaseCompatible,
-    /// Count only positions labelled with a move number in First..=Last.
-    Strict,
+    Fen,
+    /// Number moves relative to the start of the record: the initial board and
+    /// first move are labelled move 1 regardless of a custom FEN fullmove
+    /// number, advancing after each Black move (preserving turn semantics).
+    Relative,
 }
 
-/// The "Position" page of the search dialog.
+/// The "Position" search predicate: a partial board that must stand on the
+/// board within the bounded move window `first..=last`.
 ///
-/// The default is the dialog's: empty boards, no mirror, moves 1 to 40, a
-/// length of one position.
+/// Defaults: empty boards, no mirror, moves 1 to 40, `length` 1,
+/// [`MoveNumbering::Fen`], mainline only (`include_variations: false`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PositionQuery {
     /// The "Look for" board.
@@ -86,18 +90,20 @@ pub struct PositionQuery {
     /// "Mirror: Vertical": also look for the fragment reflected across the
     /// vertical axis (files a↔h).
     pub mirror_vertical: bool,
-    /// Lower move bound in strict mode; in compatibility mode it only
-    /// makes the window reach at least move `first + 1`.
+    /// First counted move number (inclusive, >= 1).
     pub first: u16,
-    /// "Length": how many consecutive positions the fragment must stand in.
+    /// "Length": how many consecutive counted positions (plies) within
+    /// `first..=last` the fragment must stand in.
     pub length: u16,
-    /// Last move number; compatibility mode also counts the extra positions
-    /// observed in ChessBase.
+    /// Last counted move number (inclusive, >= `first`).
     pub last: u16,
-    /// How to interpret First and Last.
-    pub window: PositionWindow,
-    /// "Sacrifice": ChessBase's own sacrifice detection. Not established, so
-    /// a query that sets it is refused.
+    /// Whether `first` and `last` refer to FEN fullmove numbers or
+    /// record-relative move numbers.
+    pub numbering: MoveNumbering,
+    /// Also search variation branches (branch-local state; persistence never
+    /// spans unrelated branches). Default `false` (main line only).
+    pub include_variations: bool,
+    /// "Sacrifice": unsupported without an independently specified algorithm.
     pub sacrifice: bool,
 }
 
@@ -112,7 +118,8 @@ impl Default for PositionQuery {
             first: 1,
             length: 1,
             last: 40,
-            window: PositionWindow::default(),
+            numbering: MoveNumbering::default(),
+            include_variations: false,
             sacrifice: false,
         }
     }
@@ -228,18 +235,9 @@ pub(crate) struct Pattern {
     orientations: Vec<Oriented>,
     first: u16,
     length: u16,
-    /// The last move whose positions all count: see [`window_end`].
-    end: u16,
-    window: PositionWindow,
-}
-
-/// The last move whose positions all count, as ChessBase answers the dialog.
-///
-/// Measured on Mega Database 2026 (`docs/search.md`): ChessBase looks at every
-/// position from the start through move `max(Last, First + 1)`, and at the
-/// position after White's following move as well. "First" only pushes that end.
-fn window_end(first: u16, last: u16) -> u16 {
-    last.max(first.saturating_add(1))
+    last: u16,
+    numbering: MoveNumbering,
+    include_variations: bool,
 }
 
 impl Pattern {
@@ -270,11 +268,19 @@ impl Pattern {
         if query.mirror_horizontal && query.mirror_vertical {
             add(true, true);
         }
-        let end = match query.window {
-            PositionWindow::ChessBaseCompatible => window_end(query.first, query.last),
-            PositionWindow::Strict => query.last,
-        };
-        Pattern { orientations, first: query.first, length: query.length, end, window: query.window }
+        Pattern {
+            orientations,
+            first: query.first,
+            length: query.length,
+            last: query.last,
+            numbering: query.numbering,
+            include_variations: query.include_variations,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn include_variations(&self) -> bool {
+        self.include_variations
     }
 
     #[inline]
@@ -283,12 +289,12 @@ impl Pattern {
     }
 }
 
-/// Follows one main line through a [`Pattern`].
+/// Follows a game's line(s) through a [`Pattern`].
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Tracker<'a> {
     pattern: &'a Pattern,
     run: u16,
-    /// `Some` once the answer is known.
+    /// `Some` once the answer for the whole record is known.
     decided: Option<bool>,
 }
 
@@ -297,37 +303,44 @@ impl<'a> Tracker<'a> {
         Tracker { pattern, run: 0, decided: None }
     }
 
-    /// The initial board is labelled with its own fullmove number. If a
-    /// custom start is immediately before the compatibility window's final
-    /// extra White move, the initial board is outside the window but that
-    /// move's resulting position is still eligible.
     #[inline]
-    pub(crate) fn start(&mut self, board: &Board) {
-        if self.pattern.window == PositionWindow::ChessBaseCompatible
-            && self.pattern.end.checked_add(1) == Some(board.fullmove_number())
-            && board.turn() == Color::White
-        {
-            return;
-        }
-        self.position(board, board.fullmove_number(), false);
+    pub(crate) fn numbering(&self) -> MoveNumbering {
+        self.pattern.numbering
     }
 
-    /// A position of the main line, in order: `move_number` is the number of
-    /// the move that led to it (for the start position, the number of the
-    /// first move to come), and `after_white` whether White's move led to it.
     #[inline]
-    pub(crate) fn position(&mut self, board: &Board, move_number: u16, after_white: bool) {
-        if self.decided.is_some() || (self.pattern.window == PositionWindow::Strict && move_number < self.pattern.first)
-        {
+    pub(crate) fn run(&self) -> u16 {
+        self.run
+    }
+
+    /// Restore branch-local persistence run when resuming a pending variation.
+    #[inline]
+    pub(crate) fn restore_branch(&mut self, run: u16) {
+        self.run = run;
+    }
+
+    /// Evaluates the initial board at its configured starting move number.
+    #[inline]
+    pub(crate) fn start(&mut self, board: &Board, start_move: u16) {
+        self.position(board, start_move);
+    }
+
+    /// Evaluates a position at `move_number` against the bounded window
+    /// `first..=last`.
+    #[inline]
+    pub(crate) fn position(&mut self, board: &Board, move_number: u16) {
+        if self.decided.is_some() {
             return;
         }
-        let end = self.pattern.end;
-        // The position after White's move following the window still counts.
-        let extra = self.pattern.window == PositionWindow::ChessBaseCompatible
-            && after_white
-            && end.checked_add(1) == Some(move_number);
-        if move_number > end && !extra {
-            self.decided = Some(false);
+        if move_number < self.pattern.first {
+            self.run = 0;
+            return;
+        }
+        if move_number > self.pattern.last {
+            if !self.pattern.include_variations {
+                self.decided = Some(false);
+            }
+            self.run = 0;
             return;
         }
         if self.pattern.holds(board) {
@@ -338,30 +351,24 @@ impl<'a> Tracker<'a> {
         } else {
             self.run = 0;
         }
-        if extra && self.decided.is_none() {
-            self.decided = Some(false);
-        }
     }
 
-    /// The move to come is `next_move`: past the window, the answer is known.
+    /// The move to come is `next_move`: past `last` on a mainline-only search,
+    /// no further counted position can follow.
     #[inline]
     pub(crate) fn passed(&mut self, next_move: u16) {
-        let limit = match self.pattern.window {
-            PositionWindow::ChessBaseCompatible => self.pattern.end.saturating_add(1),
-            PositionWindow::Strict => self.pattern.end,
-        };
-        if self.decided.is_none() && next_move > limit {
+        if !self.pattern.include_variations && self.decided.is_none() && next_move > self.pattern.last {
             self.decided = Some(false);
         }
     }
 
-    /// Whether the answer is known before the main line ends.
+    /// Whether the answer is known before the walk ends.
     #[inline]
     pub(crate) fn decided(&self) -> bool {
         self.decided.is_some()
     }
 
-    /// The answer once the main line has ended.
+    /// Whether the fragment matched.
     #[inline]
     pub(crate) fn matched(&self) -> bool {
         self.decided == Some(true)
@@ -439,27 +446,23 @@ mod tests {
         let p = Pattern::new(&q);
         let board = parse_fen("4k3/8/8/8/8/8/8/4K3 w - - 0 1").unwrap();
         let other = parse_fen("4k3/8/8/8/8/8/8/3K4 w - - 0 1").unwrap();
-        // As ChessBase answers: First does not cut the start, and the position
-        // after White's move following Last still counts.
+        // Bounded inclusive window First..=Last: positions before First are
+        // skipped and cannot contribute to Length; nothing after Last counts.
         let mut t = Tracker::new(&p);
-        t.position(&board, 1, false);
-        t.position(&board, 1, true);
-        assert!(t.matched(), "First does not cut the positions before it");
+        t.position(&board, 1);
+        t.position(&board, 2);
+        assert!(!t.decided(), "positions before First do not match");
+        t.position(&board, 3);
+        assert!(!t.matched(), "run started at First, needs 2 counted plies");
+        t.position(&board, 3);
+        assert!(t.matched(), "two consecutive plies inside First..=Last match");
+
         let mut t = Tracker::new(&p);
-        for (n, white) in [(3, true), (3, false), (4, true), (4, false)] {
-            t.position(&other, n, white);
-        }
-        assert!(!t.decided());
-        t.position(&board, 5, true);
-        assert!(t.decided() && !t.matched(), "one position after Last is not two in a row");
-        let mut t = Tracker::new(&p);
-        t.position(&other, 4, true);
-        t.position(&board, 4, false);
-        t.position(&board, 5, true);
-        assert!(t.matched(), "the position after White's move 5 counts");
-        let mut t = Tracker::new(&p);
-        t.position(&board, 5, false);
-        assert!(t.decided() && !t.matched(), "after Black's move 5 nothing counts");
+        t.position(&other, 4);
+        t.position(&board, 4);
+        assert!(!t.matched(), "only 1 ply inside Last");
+        t.position(&board, 5);
+        assert!(t.decided() && !t.matched(), "move 5 is strictly outside Last=4");
     }
 
     #[test]
@@ -475,39 +478,24 @@ mod tests {
     }
 
     #[test]
-    fn custom_start_at_extra_white_move() {
+    fn fen_versus_relative_start_numbering() {
+        let board = parse_fen("4k3/8/8/8/8/8/4P3/4K3 w - - 0 10").unwrap();
         let mut q = PositionQuery {
-            look_for: frag(&[("e4", Man::Piece(W, Role::Pawn))]),
+            look_for: frag(&[("e2", Man::Piece(W, Role::Pawn))]),
             first: 1,
             last: 2,
+            numbering: MoveNumbering::Fen,
             ..PositionQuery::default()
         };
-        let before = parse_fen("4k3/8/8/8/8/8/4P3/4K3 w - - 0 3").unwrap();
-        let after = parse_fen("4k3/8/8/8/4P3/8/8/4K3 b - - 0 3").unwrap();
-        let pattern = Pattern::new(&q);
-        let mut tracker = Tracker::new(&pattern);
-        tracker.start(&before);
-        assert!(!tracker.decided());
-        tracker.position(&after, 3, true);
-        assert!(tracker.matched());
+        let p = Pattern::new(&q);
+        let mut t = Tracker::new(&p);
+        t.start(&board, board.fullmove_number());
+        assert!(t.decided() && !t.matched(), "FEN fullmove 10 is outside 1..=2");
 
-        q.look_for = frag(&[("e2", Man::Piece(W, Role::Pawn))]);
-        let pattern = Pattern::new(&q);
-        let mut tracker = Tracker::new(&pattern);
-        tracker.start(&before);
-        assert!(!tracker.decided());
-        tracker.position(&after, 3, true);
-        assert!(tracker.decided() && !tracker.matched());
-
-        let black = parse_fen("4k3/8/8/8/8/8/4P3/4K3 b - - 0 3").unwrap();
-        let mut tracker = Tracker::new(&pattern);
-        tracker.start(&black);
-        assert!(tracker.decided() && !tracker.matched());
-
-        q.window = PositionWindow::Strict;
-        let pattern = Pattern::new(&q);
-        let mut tracker = Tracker::new(&pattern);
-        tracker.start(&before);
-        assert!(tracker.decided() && !tracker.matched());
+        q.numbering = MoveNumbering::Relative;
+        let p = Pattern::new(&q);
+        let mut t = Tracker::new(&p);
+        t.start(&board, 1);
+        assert!(t.matched(), "relative numbering labels the start board move 1");
     }
 }

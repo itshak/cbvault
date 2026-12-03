@@ -27,12 +27,13 @@ CONTROL = {
     "mirror-switch": ["--look-for", "Ke1", "--mirror", "v", "--length", "2", "--last-move", "5"],
     "length2": ["--look-for", "Bc4", "--length", "2", "--last-move", "10"],
     "length3": ["--look-for", "Bc4", "--length", "3", "--last-move", "10"],
-    "extra-white": ["--look-for", "Pe4", "--last-move", "2"],
-    "initial-extra": ["--look-for", "Pe2", "--last-move", "2"],
-    "strict": ["--look-for", "Pe4", "--first-move", "3", "--last-move", "3", "--position-window", "strict"],
+    "bounded-last2": ["--look-for", "Pe4", "--last-move", "2"],
+    "relative-last2": ["--look-for", "Pe4", "--last-move", "2", "--move-numbering", "relative"],
+    "fen-exact3": ["--look-for", "Pe4", "--first-move", "3", "--last-move", "3"],
     "ep": ["--look-for", "Pd6", "--exclude", "Xd5 xd5"],
     "promotion": ["--look-for", "Na8 nh1"],
     "variation": ["--look-for", "Bc4"],
+    "variation-incl": ["--look-for", "Bc4", "--include-variations"],
     "exclude-only": ["--exclude", "Xd5 xd5", "--length", "2"],
     "joker": ["--look-for", "Xf3", "--exclude", "Nf3", "--mirror", "v"],
 }
@@ -59,20 +60,33 @@ def parse_board(text):
 
 def compile_query(args):
     # Only position predicates: never silently ignore a metadata condition.
-    allowed = {"--look-for", "--or", "--exclude", "--mirror", "--length",
-               "--first-move", "--last-move", "--position-window"}
-    if len(args) % 2 or any(k not in allowed for k in args[::2]):
-        raise ValueError("oracle supports only fragment query flags")
-    if len(set(args[::2])) != len(args[::2]):
-        raise ValueError("duplicate query option")
-    q = dict(zip(args[::2], args[1::2]))
+    allowed_values = {"--look-for", "--or", "--exclude", "--mirror", "--length",
+                      "--first-move", "--last-move", "--move-numbering"}
+    allowed_flags = {"--include-variations"}
+    q = {}
+    include_variations = False
+    i = 0
+    while i < len(args):
+        flag = args[i]
+        if flag in allowed_flags:
+            if include_variations:
+                raise ValueError("duplicate query option")
+            include_variations = True
+            i += 1
+        elif flag in allowed_values and i + 1 < len(args):
+            if flag in q:
+                raise ValueError("duplicate query option")
+            q[flag] = args[i + 1]
+            i += 2
+        else:
+            raise ValueError("oracle supports only fragment query flags")
     first, last, length = (int(q.get(k, d)) for k, d in
                            [("--first-move", 1), ("--last-move", 40), ("--length", 1)])
     if not 1 <= first <= last <= 65535 or not 1 <= length <= 65535:
         raise ValueError("invalid window")
-    window = q.get("--position-window", "chessbase")
+    numbering = q.get("--move-numbering", "fen")
     mirror = q.get("--mirror", "")
-    if window not in ("chessbase", "strict") or mirror not in ("", "h", "v", "hv"):
+    if numbering not in ("fen", "relative") or mirror not in ("", "h", "v", "hv"):
         raise ValueError("invalid mode")
     boards = [parse_board(q.get(k, "")) for k in ("--look-for", "--or", "--exclude")]
     if not any(boards) or len({s for s, _, _ in boards[0]}) != len(boards[0]):
@@ -84,50 +98,59 @@ def compile_query(args):
         orientations.append([[(sq ^ (56 if h else 0) ^ (7 if v else 0),
                                color ^ h, role) for sq, color, role in fragment]
                              for fragment in boards])
-    return first, last, length, window, orientations
+    return first, last, length, numbering, include_variations, orientations
 
 
 def evaluate(game, compiled):
-    """Independent square-by-square replay, with witness plies for both
-    union-of-orientations and fixed-orientation persistence semantics."""
+    """Independent canonical square-by-square replay using python-chess.
+    Evaluates the bounded inclusive window first..=last under fen or relative
+    move numbering, optionally traversing variations with branch-local state.
+    """
     if game.errors or not game.board().is_valid():
         raise ValueError("invalid PGN or initial position: " + str(game.errors))
     chess = chess_module()
-    first, last, length, window, orientations = compiled
-    end = min(65535, max(last, first + 1)) if window == "chessbase" else last
-    board = game.board()
-    union = 0
-    runs = [0] * len(orientations)
+    first, last, length, numbering, include_variations, orientations = compiled
     witness = fixed = None
 
-    def check(ply, number, white, initial):
-        nonlocal union, witness, fixed
-        extra = window == "chessbase" and number == end + 1 and white and not initial
-        eligible = (number <= end and (window != "strict" or number >= first)) or extra
-        if not eligible:
-            union = 0
-            runs[:] = [0] * len(runs)
-            return
-        def holds(man):
-            sq, color, role = man
-            piece = board.piece_at(sq)
-            return piece is not None and piece.color == color and (role == "x" or piece.symbol().lower() == role)
-        matched = [all(map(holds, look)) and (not either or any(map(holds, either)))
-                   and not any(map(holds, exclude)) for look, either, exclude in orientations]
+    def holds(board, man):
+        sq, color, role = man
+        piece = board.piece_at(sq)
+        return piece is not None and piece.color == color and (role == "x" or piece.symbol().lower() == role)
+
+    def check(board, ply, number, union, runs):
+        nonlocal witness, fixed
+        if number < first or number > last:
+            return 0, [0] * len(runs)
+        matched = [all(holds(board, m) for m in look)
+                   and (not either or any(holds(board, m) for m in either))
+                   and not any(holds(board, m) for m in exclude)
+                   for look, either, exclude in orientations]
         union = union + 1 if any(matched) else 0
-        for i, hit in enumerate(matched):
-            runs[i] = runs[i] + 1 if hit else 0
+        runs = [r + 1 if hit else 0 for r, hit in zip(runs, matched)]
         if witness is None and union >= length:
-            witness = {"first_ply": ply-length+1, "last_ply": ply, "fen": board.fen()}
+            witness = {"first_ply": ply - length + 1, "last_ply": ply, "fen": board.fen()}
         if fixed is None and max(runs) >= length:
-            fixed = {"first_ply": ply-length+1, "last_ply": ply, "fen": board.fen()}
-    check(0, board.fullmove_number, False, True)
-    for ply, move in enumerate(game.mainline_moves(), 1):
-        number, white = board.fullmove_number, board.turn == chess.WHITE
-        if move not in board.legal_moves and move != chess.Move.null():
-            raise ValueError(f"illegal mainline move at ply {ply}")
-        board.push(move)
-        check(ply, number, white, False)
+            fixed = {"first_ply": ply - length + 1, "last_ply": ply, "fen": board.fen()}
+        return union, runs
+
+    def walk(node, board, ply, next_move, union, runs):
+        children = node.variations if include_variations else node.variations[:1]
+        for child in children:
+            move = child.move
+            if move not in board.legal_moves and move != chess.Move.null():
+                raise ValueError(f"illegal move at ply {ply + 1}")
+            was_white = board.turn == chess.WHITE
+            move_num = next_move
+            child_board = board.copy(stack=False)
+            child_board.push(move)
+            child_next = next_move if was_white else min(65535, next_move + 1)
+            c_union, c_runs = check(child_board, ply + 1, move_num, union, runs)
+            walk(child, child_board, ply + 1, child_next, c_union, c_runs)
+
+    start_board = game.board()
+    start_move = start_board.fullmove_number if numbering == "fen" else 1
+    u0, r0 = check(start_board, 0, start_move, 0, [0] * len(orientations))
+    walk(game, start_board, 0, start_move, u0, r0)
     return {"match": witness is not None, "witness": witness,
             "fixed_orientation_match": fixed is not None, "fixed_witness": fixed}
 

@@ -22,8 +22,9 @@ ALLOWED_VALUES = {"--white", "--black", "--names", "--texts", "--tournament", "-
                   "--any-text", "--year", "--eco", "--moves", "--elo", "--elo-mode",
                   "--elo-diff-min", "--elo-diff-max", "--result", "--time-control",
                   "--look-for", "--or", "--exclude", "--mirror", "--first-move", "--length",
-                  "--last-move", "--position-window"}
-ALLOWED_FLAGS = {"--ignore-colours", "--ignore-colors", "--wins-only", "--not", "--text"}
+                  "--last-move", "--move-numbering", "--records"}
+ALLOWED_FLAGS = {"--ignore-colours", "--ignore-colors", "--wins-only", "--not", "--text",
+                 "--include-variations"}
 
 # Match the actual reader's mandatory/optional members, not merely suffixes
 # occurring somewhere in the same directory. Include annotations and optional
@@ -134,7 +135,7 @@ def compare_membership(actual, expected, records, sample_limit=32):
                 missing_sample=missing_sample, extra_sample=extra_sample, ordered=valid)
 
 
-def run_case(cli, db, case, manifest_dir, threads, mode, expected_records):
+def run_case(cli, db, case, manifest_dir, threads, mode, expected_records, gate_mode="canonical"):
     flags = case["args"]
     validate_args(flags)
     reference = (manifest_dir / case["ids_file"]).resolve()
@@ -159,11 +160,29 @@ def run_case(cli, db, case, manifest_dir, threads, mode, expected_records):
         code = proc.wait()
         err.seek(0)
         stats = json.loads(err.read())
-    passed = (code == 0 and membership["ordered"] and not membership["missing"]
-              and not membership["extra"] and stats["complete"] is True
-              and membership["count"] == membership["reference_count"] == case["expected_count"] == stats["matches"]
-              and stats["records"] == expected_records
-              and stats["failed"] == case.get("expected_failed", 0))
+    base_ok = (code == 0 and membership["ordered"] and stats["complete"] is True
+               and membership["count"] == stats["matches"]
+               and membership["reference_count"] == case["expected_count"]
+               and stats["records"] == expected_records
+               and stats["failed"] == case.get("expected_failed", 0))
+    if gate_mode == "accountability":
+        acc = case.get("accountability")
+        if not isinstance(acc, dict):
+            raise ValueError(f"missing accountability record for case {case['name']}")
+        ev_path = (manifest_dir / acc["evidence_file"]).resolve()
+        if Path(acc["evidence_file"]).is_absolute() or sha256(ev_path) != acc["evidence_sha256"]:
+            raise ValueError(f"accountability evidence fingerprint mismatch for {case['name']}")
+        cats = acc.get("categories", {})
+        accounted_total = sum(cats.values()) if isinstance(cats, dict) else -1
+        passed = (base_ok
+                  and acc.get("cbvault_defects") == 0
+                  and acc.get("unexplained") == 0
+                  and acc.get("expected_missing_accounted") == membership["missing"]
+                  and acc.get("expected_extra_accounted") == membership["extra"]
+                  and accounted_total == membership["missing"] + membership["extra"])
+        return dict(case=case["name"], mode=mode, threads=threads, **membership,
+                    accountability=acc, stats=stats, passed=passed)
+    passed = base_ok and not membership["missing"] and not membership["extra"]
     return dict(case=case["name"], mode=mode, threads=threads, **membership, stats=stats, passed=passed)
 
 
@@ -174,12 +193,15 @@ def main():
     p.add_argument("--report", required=True, type=Path)
     p.add_argument("--position-only", action="store_true",
                    help="Diagnostic subset: run only position cases from independently mapped datasets")
+    p.add_argument("--gate", choices=["canonical", "accountability"], default="canonical",
+                   help="Gate A (canonical: exact 0-diff vs independent oracle) or Gate B (accountability: 100%% audited discrepancy proof vs raw ChessBase)")
     args = p.parse_args()
     if not args.manifest.is_absolute() or not args.report.is_absolute():
         p.error("use absolute private paths")
     m = json.loads(args.manifest.read_text())
-    if m.get("schema") != 1 or m.get("oracle") != "independent-chessbase":
-        p.error("manifest must declare independent ChessBase reference provenance")
+    valid_oracles = {"independent-chessbase"} if args.gate == "accountability" else {"independent-chessbase", "independent-canonical"}
+    if m.get("schema") != 1 or m.get("oracle") not in valid_oracles:
+        p.error(f"manifest must declare valid independent oracle provenance for gate {args.gate}")
     datasets = m["datasets"]
     by_role = {d["role"]: d for d in datasets}
     roles = {"classic", "native", "special"}
@@ -197,7 +219,9 @@ def main():
         if Path(by_role[role]["db"]).resolve() != header.resolve():
             p.error("query manifest source does not match existing private acceptance")
     results = []
-    report = {"schema": 1, "scope": "private position diagnostic" if args.position_only else "private membership gate (not performance gate)",
+    report = {"schema": 1,
+              "gate": args.gate,
+              "scope": "private position diagnostic" if args.position_only else "private membership gate (not performance gate)",
               "passed": False, "results": results}
     try:
         for dataset in datasets:
@@ -242,7 +266,7 @@ def main():
             for mode in ("mapped", "positioned"):
                 for threads in sorted({1,4,min(10,os.cpu_count() or 1)}):
                     for case in cases:
-                        row = run_case(args.cli.resolve(), db, case, args.manifest.parent, threads, mode, n)
+                        row = run_case(args.cli.resolve(), db, case, args.manifest.parent, threads, mode, n, args.gate)
                         row["dataset"] = dataset["role"]
                         results.append(row)
                         print(f"{dataset['role']} {case['name']} {mode} {threads}: {'PASS' if row['passed'] else 'FAIL'}", flush=True)

@@ -8,7 +8,8 @@ use super::names::{self, Table};
 use super::position::Pattern;
 use super::text::Needle;
 use super::{
-    EcoCode, EloDifference, EloMode, EloQuery, Endings, GameDataQuery, PlayerName, QueryError, QueryResult, ResultSet,
+    EcoCode, EloDifference, EloMode, EloQuery, Endings, GameDataQuery, PlayerName, QueryError, QueryResult,
+    RecordScope, ResultSet,
 };
 use crate::bridge::{Database, EntityIdSet, Filter, Range};
 
@@ -42,6 +43,7 @@ pub(crate) struct Compiled {
     pub(crate) endings: Endings,
     pub(crate) position: Option<Pattern>,
     pub(crate) text_records: bool,
+    pub(crate) record_scope: RecordScope,
     any_text: Option<AnyIds>,
     time_control: Option<EntityIdSet>,
     pub(crate) extra: Option<Filter>,
@@ -167,6 +169,7 @@ impl Compiled {
             endings: query.endings,
             position: query.position.as_ref().map(Pattern::new),
             text_records: query.text_records,
+            record_scope: query.record_scope,
             any_text,
             time_control,
             extra: query.extra.clone(),
@@ -211,6 +214,7 @@ impl Compiled {
             || self.endings.is_set()
             || self.position.is_some()
             || self.text_records
+            || self.record_scope != RecordScope::Games
             || self.any_text.is_some()
             || self.time_control.is_some()
             || self.extra.is_some()
@@ -240,6 +244,7 @@ impl Compiled {
             || self.endings.is_set()
             || self.position.is_some()
             || self.text_records
+            || self.record_scope != RecordScope::Games
             || self.any_text.is_some()
             || self.time_control.is_some()
             || self.extra.is_some()
@@ -254,11 +259,18 @@ impl Compiled {
         }
     }
 
-    /// Whether records of `kind` are searched at all: games, or guiding texts
-    /// when the "Text" box is ticked.
+    /// Whether records of `kind` are searched at all.
     #[inline]
     pub(crate) fn wants(&self, kind: RecordKind) -> bool {
-        if self.text_records { kind == RecordKind::Text } else { kind == RecordKind::Game }
+        if self.text_records {
+            kind == RecordKind::Text
+        } else {
+            match self.record_scope {
+                RecordScope::Games => kind == RecordKind::Game,
+                RecordScope::Analysis => kind == RecordKind::Analysis,
+                RecordScope::GamesAndAnalysis => matches!(kind, RecordKind::Game | RecordKind::Analysis),
+            }
+        }
     }
 
     /// Whether the record passes every criterion the header can answer.

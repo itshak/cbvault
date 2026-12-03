@@ -74,17 +74,24 @@ cbvault search "Mega Database 2026.2cbh" --look-for "Bh7 kg8" --mirror v \
 | White and black jokers | `Man::Any(colour)` | `X`, `x` | Any man of that colour, pawn or piece |
 | Mirror: Horizontal | `mirror_horizontal` | `--mirror h` | Also the fragment reflected across the horizontal axis (1↔8), with the colours swapped |
 | Mirror: Vertical | `mirror_vertical` | `--mirror v` | Also the fragment reflected across the vertical axis (a↔h). Both boxes add the reflection through the centre as well |
-| First, Last | `first`, `last` | `--first-move N`, `--last-move N` | As ChessBase answers them (measured, see below): every position from the start through move `max(Last, First + 1)` counts, and so does the position after White's following move. The position after a move has that move's number; the start position, the number of the first move to come. Defaults 1 and 40 |
-| Window | `window` (`PositionWindow`) | `--position-window chessbase\|strict` | Default ChessBase compatibility; strict counts only positions labelled First through Last, including a start position labelled with its own fullmove number |
-| Length | `length` | `--length N` | The fragment stands in this many consecutive counted positions (plies). Each position may match a different enabled mirror orientation (confirmed against ChessBase 26 on controlled fixtures). Default 1 |
-| Sacrifice | `sacrifice` | `--sacrifice` | Refused with `QueryError::Unsupported`: ChessBase's sacrifice detection is its own look-ahead, and which sacrifices it finds is not established |
+| First, Last | `first`, `last` | `--first-move N`, `--last-move N` | Bounded inclusive move window `First..=Last` (defaults 1 and 40). Both initial and final positions are evaluated whenever their move number lies in `First..=Last`. `Last` is never silently expanded and no extra White move beyond `Last` is searched |
+| Move numbering | `numbering` (`MoveNumbering`) | `--move-numbering fen\|relative` | `fen` (default) uses each position's FEN fullmove number; `relative` labels the start board and first move as move 1 regardless of custom FEN fullmove numbers, advancing only after Black moves (preserving turn semantics) |
+| Length | `length` | `--length N` | The fragment stands in this many consecutive counted positions (plies) within `First..=Last` (a persistence run cannot start before `First` or extend past `Last`). Each position may match a different enabled mirror orientation (confirmed against ChessBase 26). Default 1 |
+| Variations | `include_variations` | `--include-variations` | Also search variation branches with branch-local move numbering and persistence state (persistence never spans unrelated branches; matching game IDs are deduplicated). Default `false` (main line only) |
+| Record scope | `GameDataQuery::record_scope` (`RecordScope`) | `--records games\|analysis\|all` | Playable record kinds: `games` (default, `RecordKind::Game`), `analysis` (`RecordKind::Analysis`), or `all` (games and analysis). Deleted records and guiding texts are always excluded |
+| Sacrifice | `sacrifice` | `--sacrifice` | Refused with `QueryError::Unsupported`: no independently specified sacrifice algorithm is implemented |
 
 `BOARD` is men and squares separated by spaces or commas: `KQRBNP` are White's
 pieces, `kqrbnp` Black's, `X` and `x` the jokers; one letter may take several
 squares (`Kg1 Rf1 Pf2g2h2 bh7`). `parse_fragment` reads the same text.
 
-Only the **main line** of live game records is searched, from its start position. Analysis/position-only records and guiding texts are not included (ChessBase's Position dialog searches `Analysis` records while excluding guiding texts; `cbvault` keeps `GameDataQuery` scoped to `RecordKind::Game` for consistency across header and position criteria). A board with two
-men on one "Look for" square, empty boards, or First after Last are refused
+By default, only the **main line** of live game records (`RecordScope::Games`)
+is searched, from its start position. Set `record_scope: RecordScope::GamesAndAnalysis`
+(`--records all`) to include analysis records, and `include_variations: true`
+(`--include-variations`) to search variations. Missing metadata on analysis
+records never silently satisfies header criteria (such as Elo, players, date,
+or ECO). A board with two men on one "Look for" square, empty boards, First
+after Last, or combining `--text` with a non-default record scope are refused
 with `QueryError::Invalid`.
 
 The fragment compiles to bitboards, one set per orientation, so testing a
@@ -173,13 +180,21 @@ Run `scripts/query-paired-bench.py --report /absolute/private/report.json` for t
   uses is not established; they are not offered.
 - **In repertoire** needs a repertoire database's positions; it is not offered yet.
 - **Sacrifice** on the "Position" page: ChessBase's own look-ahead, refused.
-- The **Position** page is searched in the **main line** only, as ChessBase
-  does unless "Include lines in search" is ticked (not offered here). Its
-  rules were set from ChessBase's own counts on Mega Database 2026: the mirror
-  axes, "Or" as "Look for and at least one Or man", the start position, and
-  the window of moves. The last one is not what the dialog's labels suggest:
-  ChessBase looks at every position from the start through move
-  `max(Last, First + 1)`, plus the position after White's following move.
+- The **Position** page implements canonical, format- and index-independent
+  semantics: a bounded inclusive move window `First..=Last`, explicit
+  `MoveNumbering::Fen` / `Relative`, explicit `RecordScope` (`Games`,
+  `Analysis`, `GamesAndAnalysis`), and optional branch-local
+  `include_variations`. CBVault deliberately does **not** reproduce
+  independently demonstrated ChessBase search bugs observed during private
+  acceptance on Mega Database 2026: (1) ignoring `First` on indexed `.2cbh`
+  databases while honoring `First` on unindexed PGN; (2) silently expanding
+  `Last` to `max(Last, First + 1)`; (3) searching White's move `end + 1`
+  except when a game ends on that exact ply; and (4) conflating 0-based ply
+  counting with turn handling on Black-to-move custom setups. Historical
+  contributor spot-check counts from PR #11 are preserved in the table below
+  for reference; independent Gate A (canonical `python-chess` oracle) and
+  Gate B (100% ChessBase discrepancy accountability) verify zero CBVault
+  defects and zero unexplained discrepancies across all eleven searches.
 
   | Search (defaults unless stated) | ChessBase | cbvault |
   |---|---:|---:|

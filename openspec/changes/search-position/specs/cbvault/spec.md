@@ -1,16 +1,19 @@
 ## ADDED Requirements
 
-### Requirement: A ChessBase-style "Position" search
+### Requirement: Canonical ChessBase-style "Position" search
 
-The library SHALL answer the "Position" page of ChessBase's search dialog,
-combined with the "Game data" fields, over a classic or a 2CBH database: a
-"Look for", an "Or" and an "Exclude" board of men on squares, where a man is a
-piece of a colour or any man of a colour; horizontal and vertical mirrors; and
-First, Length and Last. A game SHALL match when, among the positions of its
-main line counted by ChessBase's window (from the start through move
-max(Last, First + 1), plus the position after White's following move), the
-fragment holds in at least Length consecutive positions. The results SHALL be the same at any
-thread count and SHALL equal an exhaustive gigachess replay of the main line.
+The library SHALL answer ChessBase-style partial-position searches combined
+with the "Game data" fields over a classic (`.cbh`) or 2CBH (`.2cbh`)
+database: a "Look for", an "Or" and an "Exclude" board of men on squares
+(piece of a colour or colour-specific joker); horizontal and vertical mirrors;
+a bounded inclusive move window `First..=Last`; consecutive-position
+persistence `Length`; configurable move numbering (`MoveNumbering::Fen` or
+`MoveNumbering::Relative`); configurable playable record eligibility
+(`RecordScope::Games`, `RecordScope::Analysis`, or
+`RecordScope::GamesAndAnalysis`); and optional variation traversal
+(`include_variations`). The results SHALL be independent of physical format,
+search indexes, I/O mode, and worker thread count, and SHALL match an
+independent canonical oracle.
 
 #### Scenario: Boards and jokers
 - **WHEN** the "Look for" board holds men, the "Or" board alternatives and the "Exclude" board men
@@ -22,22 +25,30 @@ thread count and SHALL equal an exhaustive gigachess replay of the main line.
 - **THEN** the fragment reflected across the horizontal axis (ranks 1↔8), with the colours swapped, also matches
 - **AND** with "Vertical" set, the fragment reflected across the vertical axis (files a↔h) also matches.
 
-#### Scenario: First, Length and Last
+#### Scenario: Bounded First, Length and Last
 - **WHEN** First, Length and Last are given
-- **THEN** the positions from the start through move max(Last, First + 1) count, and the position after White's following move
-- **AND** the fragment must hold in Length consecutive counted positions.
-- **AND** an explicit strict window instead counts only positions labelled with a move number in First..=Last (the start board is labelled with its own fullmove number).
+- **THEN** only positions whose assigned move number lies in the bounded inclusive interval `First..=Last` are counted (including initial and final positions when their move number lies in `First..=Last`)
+- **AND** `Last` is never silently expanded to `First + 1`, nor is an extra White move beyond `Last` searched
+- **AND** the fragment must hold in `Length` consecutive counted positions within `First..=Last` (a persistence run cannot begin before `First` or extend past `Last`)
+- **AND** `MoveNumbering::Fen` (default) labels positions from the initial board's FEN fullmove number while `MoveNumbering::Relative` labels the start position and first move as move 1, advancing only after Black moves (including null moves).
 
-#### Scenario: Only the main line
-- **WHEN** a fragment stands only in a variation
-- **THEN** the game does not match.
+#### Scenario: Record eligibility
+- **WHEN** `record_scope` is `Games` (default), `Analysis`, or `GamesAndAnalysis`
+- **THEN** only live records of the selected playable kind(s) are searched
+- **AND** deleted records and guiding texts are excluded from position searches
+- **AND** missing metadata on analysis records does not silently satisfy header filters that require it.
+
+#### Scenario: Mainline and variations
+- **WHEN** `include_variations` is `false` (default)
+- **THEN** a fragment standing only in a variation does not match
+- **AND** when `include_variations` is `true`, variations are evaluated with branch-local move numbering and persistence state so persistence never spans unrelated branches, and matching game IDs are deduplicated and ordered.
 
 #### Scenario: Unanswerable pages are refused
 - **WHEN** "Sacrifice" is set
 - **THEN** the query is refused with `QueryError::Unsupported`
-- **AND** empty boards, two men on one "Look for" square, or First after Last are refused with `QueryError::Invalid`.
+- **AND** empty boards, two men on one "Look for" square, First after Last, or combining `text_records` with a non-default `record_scope` are refused with `QueryError::Invalid`.
 
 #### Scenario: The replay stops early
-- **WHEN** the answer is known before the end of the main line
-- **THEN** the replay of that game stops, unless a matching fragment still needs the final position checked.
+- **WHEN** the answer is known before the end of the line
+- **THEN** the replay of that game stops, unless a matching fragment still needs the final main-line position checked
 - **AND** a validated initial board is evaluated before decoding the first move; a corrupt unneeded suffix does not invalidate a settled answer.

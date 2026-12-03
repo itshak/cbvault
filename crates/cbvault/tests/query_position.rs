@@ -4,7 +4,7 @@
 
 use cbvault::bridge::Database;
 use cbvault::query::{
-    Endings, GameDataQuery, PlayerName, PositionQuery, PositionWindow, QueryError, parse_fragment, search,
+    Endings, GameDataQuery, MoveNumbering, PlayerName, PositionQuery, QueryError, RecordScope, parse_fragment, search,
 };
 use cbvault_fixtures::classic::{self, Builder, Tok};
 use cbvault_fixtures::twocbh;
@@ -161,9 +161,8 @@ fn shared_checks(db: &Database) {
         "the white queen on h5, reflected, is the black queen on h4"
     );
 
-    // First, Length, Last, as ChessBase answers them: every position from the
-    // start through move max(Last, First + 1), and the one after White's
-    // following move.
+    // Bounded inclusive window First..=Last: First defines the start, Last
+    // defines the end, and both initial and final positions count when inside.
     let window = |first, length, last| {
         position(|p| {
             p.look_for = board_of("qh4");
@@ -171,16 +170,25 @@ fn shared_checks(db: &Database) {
         })
     };
     assert_eq!(ids(db, &window(1, 1, 40)), [2]);
-    assert_eq!(ids(db, &window(1, 1, 1)), [2], "Last 1 reaches move 2, where the queen arrives");
-    assert_eq!(ids(db, &window(3, 1, 40)), [2], "First does not cut the positions before it");
+    assert_eq!(ids(db, &window(1, 1, 1)), [] as [u32; 0], "Last 1 stops before move 2");
+    assert_eq!(ids(db, &window(2, 1, 2)), [2], "qh4 arrives on move 2");
+    assert_eq!(ids(db, &window(3, 1, 40)), [] as [u32; 0], "First 3 excludes move 2");
     let last2 = |men: &str| {
         position(|p| {
             p.look_for = board_of(men);
             p.last = 2;
         })
     };
-    assert_eq!(ids(db, &last2("Bc4")), [1, 3], "after White's move 3 still counts");
-    assert_eq!(ids(db, &last2("bc5")), [] as [u32; 0], "after Black's move 3 does not");
+    assert_eq!(ids(db, &last2("Bc4")), [] as [u32; 0], "3.Bc4 is strictly past Last 2");
+    assert_eq!(ids(db, &last2("bc5")), [] as [u32; 0], "3...bc5 is strictly past Last 2");
+    let last3 = |men: &str| {
+        position(|p| {
+            p.look_for = board_of(men);
+            p.last = 3;
+        })
+    };
+    assert_eq!(ids(db, &last3("Bc4")), [1, 3], "3.Bc4 is inside Last 3 (including final position of game 1)");
+    assert_eq!(ids(db, &last3("bc5")), [3], "3...bc5 is inside Last 3");
     assert_eq!(ids(db, &window(1, 2, 40)), [] as [u32; 0], "the game ends as she arrives");
     let bishop = |length| {
         position(|p| {
@@ -222,9 +230,20 @@ fn every_position_feature_works_on_a_classic_database() {
     shared_checks(&db);
     let temp = classic_db("query_position_variation", true);
     let db = Database::open(temp.base()).expect("open");
-    // Only the main line is searched: game 5 has Bc4 in a variation only.
+    // Only the main line is searched by default: game 5 has Bc4 in a variation only.
     assert_eq!(ids(&db, &position(|p| p.look_for = board_of("Nf3"))), [1, 3, 5]);
     assert_eq!(ids(&db, &position(|p| p.look_for = board_of("Bc4"))), [1, 3]);
+    // With include_variations enabled, game 5 matches as well.
+    assert_eq!(
+        ids(
+            &db,
+            &position(|p| {
+                p.look_for = board_of("Bc4");
+                p.include_variations = true;
+            })
+        ),
+        [1, 3, 5]
+    );
 }
 
 #[test]
@@ -277,6 +296,16 @@ fn twocbh_variations_are_not_searched() {
     let db = Database::open(temp.base()).expect("open");
     assert_eq!(ids(&db, &position(|p| p.look_for = board_of("Nf3"))), [1]);
     assert_eq!(ids(&db, &position(|p| p.look_for = board_of("Bc4"))), [] as [u32; 0]);
+    assert_eq!(
+        ids(
+            &db,
+            &position(|p| {
+                p.look_for = board_of("Bc4");
+                p.include_variations = true;
+            })
+        ),
+        [1]
+    );
 }
 
 #[test]
@@ -290,11 +319,11 @@ fn the_search_stops_at_last_before_a_corrupt_move() {
     let db = Database::open(temp.base()).expect("open");
     let q = position(|p| {
         p.look_for = board_of("Nc3");
-        p.last = 1;
+        p.last = 2;
     });
     let found = search(&db, &q, 1).expect("a search");
     assert!(found.ids.is_empty());
-    assert_eq!(found.failed, 0, "the last position counted is after 3.Bc4: the next move is never decoded");
+    assert_eq!(found.failed, 0, "Last 2 stops after 2...Nc6, before 3.Bc4 and the corrupt move");
     let q = position(|p| p.look_for = board_of("Nc3"));
     assert_eq!(search(&db, &q, 1).expect("a search").failed, 1, "without the bound it is");
 }
@@ -322,8 +351,8 @@ fn boundaries_mirrors_and_conflicts() {
             p.last = last;
         })
     };
-    assert_eq!(ids(&db, &span(2)), [] as [u32; 0], "Last 2 counts only the position after 3.Bc4");
-    assert_eq!(ids(&db, &span(3)), [3], "Last 3 counts 3.Bc4, 3...Bc5 and 4.d3");
+    assert_eq!(ids(&db, &span(3)), [] as [u32; 0], "Last 3 counts only 3.Bc4 and 3...Bc5 (2 plies)");
+    assert_eq!(ids(&db, &span(4)), [3], "Last 4 counts 3.Bc4, 3...Bc5 and 4.d3 (3 plies)");
     // The same man on one square in "Look for" and "Exclude" never matches;
     // other men on that square in "Exclude" do not get in the way.
     let conflict = |exclude: &str| {
@@ -404,19 +433,15 @@ fn reference(q: &PositionQuery) -> Vec<u32> {
             board.play(mv).expect("legal");
             positions.push((board, number, board.turn() == gigachess::Color::Black));
         }
-        // ChessBase's window: from the start through move max(Last, First + 1),
-        // and the position after White's following move.
-        let end = match q.window {
-            PositionWindow::ChessBaseCompatible => u32::from(q.last).max(u32::from(q.first) + 1),
-            PositionWindow::Strict => u32::from(q.last),
-        };
+        // Canonical bounded inclusive window First..=Last.
         let (mut run, mut hit) = (0, false);
-        for (b, n, after_white) in positions {
+        for (b, n, _) in positions {
             let n = u32::from(n);
-            if q.window == PositionWindow::Strict && n < u32::from(q.first) {
+            if n < u32::from(q.first) {
+                run = 0;
                 continue;
             }
-            if n > end && !(q.window == PositionWindow::ChessBaseCompatible && n == end + 1 && after_white) {
+            if n > u32::from(q.last) {
                 break;
             }
             run = if reference_holds(q, &b) { run + 1 } else { 0 };
@@ -480,7 +505,8 @@ fn bitboards_equal_an_exhaustive_square_by_square_reference() {
             first,
             last: first + next(4) as u16,
             length: 1 + next(3) as u16,
-            window: if next(2) == 0 { PositionWindow::Strict } else { PositionWindow::ChessBaseCompatible },
+            numbering: if next(2) == 0 { MoveNumbering::Fen } else { MoveNumbering::Relative },
+            include_variations: false,
             sacrifice: false,
         });
         combined += 1;
@@ -517,14 +543,12 @@ fn strict_window_and_execution_paths_agree() {
         p.look_for = board_of("Bc4");
         p.first = 1;
         p.last = 2;
-        p.window = PositionWindow::Strict;
     });
     assert!(ids(&db, &q).is_empty());
     let q = position(|p| {
         p.look_for = board_of("Bc4");
         p.first = 3;
         p.last = 3;
-        p.window = PositionWindow::Strict;
         p.length = 2;
     });
     assert_eq!(ids(&db, &q), [3]);
@@ -532,7 +556,6 @@ fn strict_window_and_execution_paths_agree() {
         p.look_for = board_of("Pe2");
         p.first = 2;
         p.last = 2;
-        p.window = PositionWindow::Strict;
     });
     assert_eq!(ids(&db, &q), [2]);
     let q = position(|p| p.look_for = board_of("Bc4"));
@@ -674,27 +697,199 @@ fn white_null_move_does_not_advance_fullmove_number() {
 
     for temp in [&classic_temp, &native_temp] {
         let db = Database::open(temp.base()).expect("open");
-        // ChessBase-compatible window: Last=2 includes move 2 Black (2... Nf6),
-        // but excludes move 3 Black (which 2... Nf6 would be if 2. -- bumped fullmove).
-        let cb_hit = position(|p| {
-            p.look_for = board_of("nf6");
-            p.last = 2;
-        });
-        assert_eq!(ids(&db, &cb_hit), [1]);
-        // Strict window: First=2, Last=2 matches 2... Nf6; First=3, Last=3 does not.
-        let strict_hit = position(|p| {
+        // 2... Nf6 is move 2 Black: matches 2..=2, misses 3..=3 and 1..=1.
+        let hit = position(|p| {
             p.look_for = board_of("nf6");
             p.first = 2;
             p.last = 2;
-            p.window = PositionWindow::Strict;
         });
-        assert_eq!(ids(&db, &strict_hit), [1]);
-        let strict_miss = position(|p| {
+        assert_eq!(ids(&db, &hit), [1]);
+        let miss_after = position(|p| {
             p.look_for = board_of("nf6");
             p.first = 3;
             p.last = 3;
-            p.window = PositionWindow::Strict;
         });
-        assert!(ids(&db, &strict_miss).is_empty());
+        assert!(ids(&db, &miss_after).is_empty());
+        let miss_before = position(|p| {
+            p.look_for = board_of("nf6");
+            p.first = 1;
+            p.last = 1;
+        });
+        assert!(ids(&db, &miss_before).is_empty());
     }
+}
+
+#[test]
+fn relative_move_numbering_preserves_black_to_move_turns() {
+    use gigachess::{Color, Role};
+    // Black to move on move 10: 10...Kd8 11.e4 Ke8.
+    // Under Relative: start=1, 1...Kd8=1, 2.e4=2, 2...Ke8=2.
+    let board = gigachess::fen::parse_fen("4k3/8/8/8/8/8/4P3/4K3 b - - 0 10").expect("a FEN");
+    let pieces = [("e8", Role::King, Color::Black), ("e2", Role::Pawn, Color::White), ("e1", Role::King, Color::White)];
+    let mut setup = classic::start_position(&pieces, true, 0, 0);
+    setup[3] = 10;
+    let toks = [Tok::Mv("e8d8"), Tok::Mv("e2e4"), Tok::Mv("d8e8"), Tok::End];
+    let record = classic::move_record(0x40 | 4, Some(&setup), None, &classic::encode(&board, &toks, 4, false));
+    let mut b = Builder::new();
+    b.game(&record);
+    let temp = b.write("query_position_relative_btm");
+    let db = Database::open(temp.base()).expect("open");
+
+    // Relative: start and 1...Kd8 are move 1; 2.e4 is move 2.
+    assert_eq!(
+        ids(
+            &db,
+            &position(|p| {
+                p.look_for = board_of("Pe2 kd8");
+                p.first = 1;
+                p.last = 1;
+                p.numbering = MoveNumbering::Relative;
+            })
+        ),
+        [1]
+    );
+    assert!(
+        ids(
+            &db,
+            &position(|p| {
+                p.look_for = board_of("Pe4");
+                p.first = 1;
+                p.last = 1;
+                p.numbering = MoveNumbering::Relative;
+            })
+        )
+        .is_empty(),
+        "2.e4 is move 2 in relative numbering (Black-to-move 1...Kd8 completed move 1)"
+    );
+    assert_eq!(
+        ids(
+            &db,
+            &position(|p| {
+                p.look_for = board_of("Pe4 kd8");
+                p.first = 2;
+                p.last = 2;
+                p.numbering = MoveNumbering::Relative;
+            })
+        ),
+        [1]
+    );
+}
+
+#[test]
+fn variation_persistence_is_branch_local_and_restores_move_numbers() {
+    // 1. e4 e5 2. Nf3 (2. Bc4 Nf6) Nc6 3. d3
+    // In variation: 2. Bc4 (move 2, run=1), 2...Nf6 (move 2, run=2).
+    // Branch-local check: persistence from mainline 2. Nf3 does NOT leak into 2. Bc4,
+    // and move numbers restore to 2 when entering the variation after mainline reaches move 3.
+    let mut board = Board::startpos();
+    let mut words = twocbh::words(&mut board, "e2e4 e7e5");
+    let mut var_board = board;
+    words.extend(twocbh::words(&mut board, "g1f3"));
+    words.push(0xfffd); // branch before 2.Nf3
+    words.extend(twocbh::words(&mut board, "b8c6 d2d3"));
+    words.push(0xffff); // end mainline
+    words.extend(twocbh::words(&mut var_board, "f1c4 g8f6"));
+    words.push(0xffff); // end variation
+    let temp = twocbh_words_db("query_position_var_branch_local", &[words]);
+    let db = Database::open(temp.base()).expect("open");
+
+    // Move 2 only, Length 2 for Bc4: matches inside variation (2.Bc4, 2...Nf6),
+    // proving move number restored from 3 back to 2 on resume().
+    assert_eq!(
+        ids(
+            &db,
+            &position(|p| {
+                p.look_for = board_of("Bc4");
+                p.first = 2;
+                p.last = 2;
+                p.length = 2;
+                p.include_variations = true;
+            })
+        ),
+        [1]
+    );
+    // Mainline-only misses it.
+    assert!(
+        ids(
+            &db,
+            &position(|p| {
+                p.look_for = board_of("Bc4");
+                p.first = 2;
+                p.last = 2;
+                p.length = 2;
+            })
+        )
+        .is_empty()
+    );
+    // Persistence must NOT span unrelated sibling branches:
+    // "Or: Nf3 or Bc4" with Length=2 in 2..=2:
+    // Mainline has 2.Nf3 (hit), 2...Nc6 (Nf3 still there -> hit! Wait, test with a piece that moves away).
+    // Use Or: Pd3 (only mainline move 3) or Bc4 (only variation move 2), Length=2, First=2, Last=3:
+    // Mainline has 3.d3 (1 ply); variation has 2.Bc4, 2...Nf6 (2 plies). Test Length=3:
+    // Neither branch has 3 consecutive plies, even though mainline(1) + variation(2) = 3!
+    assert!(
+        ids(
+            &db,
+            &position(|p| {
+                p.or = board_of("Pd3 Bc4");
+                p.first = 2;
+                p.last = 3;
+                p.length = 3;
+                p.include_variations = true;
+            })
+        )
+        .is_empty(),
+        "persistence must not bridge mainline 3.d3 and variation 2.Bc4"
+    );
+}
+
+#[test]
+fn record_scope_controls_game_and_analysis_eligibility() {
+    use cbvault::bridge::Range;
+    use cbvault::query::{EloMode, EloQuery};
+    let temp = cbvault_fixtures::TempDb::create("query_record_scope");
+    let mut b = twocbh::Builder::new();
+    b.player("Morphy", "Paul");
+    b.player("Anderssen", "Adolf");
+    b.tournament_with_type("Paris", "FRA", 0, 0);
+    // Record 1: Live Game (Elo 2600/2500)
+    let m1 = b.moves(1, &twocbh::words(&mut Board::startpos(), "e2e4 e7e5"));
+    let r1 = b.game(m1);
+    twocbh::set_entities(r1, 0, 1, 0);
+    r1[0x30..0x40].copy_from_slice(&[0xff; 16]);
+    r1[0x60..0x62].copy_from_slice(&2600u16.to_le_bytes());
+    r1[0x70..0x72].copy_from_slice(&2500u16.to_le_bytes());
+    // Record 2: Analysis record (kind byte b[2] = 2, no Elo = 0)
+    let m2 = b.moves(1, &twocbh::words(&mut Board::startpos(), "e2e4 e7e5"));
+    let r2 = b.game(m2);
+    r2[0x02] = 2; // RecordKind::Analysis in 2CBH
+    r2[0x30..0x40].copy_from_slice(&[0xff; 16]);
+    // Record 3: Deleted Game (flag bit 0x80 on b[0])
+    let m3 = b.moves(1, &twocbh::words(&mut Board::startpos(), "e2e4 e7e5"));
+    let r3 = b.game(m3);
+    r3[0x00] |= 0x80;
+    r3[0x30..0x40].copy_from_slice(&[0xff; 16]);
+    // Record 4: Guiding Text (kind byte b[2] = 3)
+    let m4 = b.moves(1, &twocbh::words(&mut Board::startpos(), ""));
+    let r4 = b.game(m4);
+    r4[0x02] = 3;
+    r4[0x30..0x40].copy_from_slice(&[0xff; 16]);
+    b.write_to(&temp);
+
+    let db = Database::open(temp.base()).expect("open");
+    // Default (Games): only record 1.
+    let mut q = position(|p| p.look_for = board_of("Pe4"));
+    assert_eq!(ids(&db, &q), [1]);
+    // Analysis only: only record 2.
+    q.record_scope = RecordScope::Analysis;
+    assert_eq!(ids(&db, &q), [2]);
+    // GamesAndAnalysis: records 1 and 2 (deleted 3 and guiding text 4 excluded).
+    q.record_scope = RecordScope::GamesAndAnalysis;
+    assert_eq!(ids(&db, &q), [1, 2]);
+    // Missing metadata on Analysis record must NOT satisfy an Elo filter.
+    q.elo = Some(EloQuery { range: Range::at_least(2000), mode: EloMode::One });
+    assert_eq!(ids(&db, &q), [1]);
+    // Combining text_records with non-default record_scope is rejected.
+    let bad = GameDataQuery { text_records: true, record_scope: RecordScope::GamesAndAnalysis, ..Default::default() };
+    assert!(matches!(search(&db, &bad, 1), Err(QueryError::Invalid(_))));
 }

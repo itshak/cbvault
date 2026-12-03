@@ -8,8 +8,8 @@ use std::time::Instant;
 
 use cbvault::bridge::{Database, Entity, GameBuf, ReadMode};
 use cbvault::query::{
-    AnyText, EloDifference, EloMode, EloQuery, GameDataQuery, PlayerName, PositionQuery, PositionWindow, SearchOptions,
-    TextMatch, TextsMatch, TimeControl, parse_fragment, parse_range,
+    AnyText, EloDifference, EloMode, EloQuery, GameDataQuery, MoveNumbering, PlayerName, PositionQuery, RecordScope,
+    SearchOptions, TextMatch, TextsMatch, TimeControl, parse_fragment, parse_range,
 };
 
 use crate::json_str;
@@ -26,19 +26,20 @@ criteria (the \"Game data\" page of ChessBase's search dialog; all must hold):
   --elo 2500-3500 [--elo-mode one|both|avg]   --elo-diff-max N   --elo-diff-min N
   --result 1-0,0-1,1/2,0-0,mate,stalemate,check   (OR within score or ending groups; AND across groups)
   --text                                search guiding texts instead of games
+  --records games|analysis|all          playable record scope (default games; all = games + analysis)
   --time-control classical|rapid|blitz|correspondence
 
-position (the \"Position\" page; replays the main line of the games kept above):
+position (the \"Position\" page; replays the games kept above):
   --look-for BOARD   --or BOARD   --exclude BOARD
       BOARD is men and squares: KQRBNP White, kqrbnp Black, X/x any white/black man,
       e.g. \"Kg1 Rf1 Pf2g2h2 bh7\"; Or/Exclude may name a square more than once
   --mirror h|v|hv     also look for the fragment reflected top-bottom with the
                       colours swapped (h) or left-right (v)
-  --first-move N   --length N   --last-move N   (defaults 1, 1, 40, as in ChessBase;
-                      Length counts consecutive positions, i.e. plies;
-                      as in ChessBase, the window runs from the start through
-                      move max(Last, First+1), plus White's next move)
-  --position-window chessbase|strict   strict counts only First through Last
+  --first-move N   --length N   --last-move N   (defaults 1, 1, 40;
+                      bounded inclusive window First..=Last; Length counts
+                      consecutive counted positions, i.e. plies)
+  --move-numbering fen|relative         FEN fullmove numbers (default) or record-relative (start = 1)
+  --include-variations                  also search variation branches (default mainline only)
 
 The count and timings go to stderr; the matches (or --json) to stdout. --limit
 caps the listed matches (default 50, 0 = all); --pgn writes every match as PGN.
@@ -108,6 +109,14 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             }
             "--result" => results(&value("--result")?, &mut query)?,
             "--text" => query.text_records = true,
+            "--records" => {
+                query.record_scope = match value("--records")?.as_str() {
+                    "games" => RecordScope::Games,
+                    "analysis" => RecordScope::Analysis,
+                    "all" => RecordScope::GamesAndAnalysis,
+                    other => return Err(format!("unknown --records {other:?}: use games, analysis or all").into()),
+                };
+            }
             "--time-control" => {
                 query.time_control = Some(match value("--time-control")?.as_str() {
                     "classical" => TimeControl::Classical,
@@ -132,13 +141,14 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             "--first-move" => position(&mut query).first = value("--first-move")?.parse()?,
             "--length" => position(&mut query).length = value("--length")?.parse()?,
             "--last-move" => position(&mut query).last = value("--last-move")?.parse()?,
-            "--position-window" => {
-                position(&mut query).window = match value("--position-window")?.as_str() {
-                    "chessbase" => PositionWindow::ChessBaseCompatible,
-                    "strict" => PositionWindow::Strict,
-                    other => return Err(format!("unknown --position-window {other:?}").into()),
+            "--move-numbering" => {
+                position(&mut query).numbering = match value("--move-numbering")?.as_str() {
+                    "fen" => MoveNumbering::Fen,
+                    "relative" => MoveNumbering::Relative,
+                    other => return Err(format!("unknown --move-numbering {other:?}: use fen or relative").into()),
                 };
             }
+            "--include-variations" => position(&mut query).include_variations = true,
             "--sacrifice" => position(&mut query).sacrifice = true,
             "--from" => options.first = value("--from")?.parse()?,
             "--to" => options.last = value("--to")?.parse()?,
@@ -322,14 +332,19 @@ fn row(db: &Database, id: u32) -> cbvault::bridge::Result<Row> {
         value.push_text(&mut out);
         Ok(out)
     };
-    let kind = if header.kind() == cbvault_format::game::RecordKind::Text { "text" } else { "game" };
+    let kind = match header.kind() {
+        cbvault_format::game::RecordKind::Text => "text",
+        cbvault_format::game::RecordKind::Analysis => "analysis",
+        _ => "game",
+    };
+    let playable = kind != "text";
     Ok(Row {
         id,
-        white: if kind == "game" { name(Entity::Player, header.white())? } else { String::new() },
-        black: if kind == "game" { name(Entity::Player, header.black())? } else { String::new() },
-        result: if kind == "game" { header.result().pgn() } else { "*" },
+        white: if playable { name(Entity::Player, header.white())? } else { String::new() },
+        black: if playable { name(Entity::Player, header.black())? } else { String::new() },
+        result: if playable { header.result().pgn() } else { "*" },
         date: header.played_date().pgn(),
-        event: if kind == "game" {
+        event: if playable && header.tournament() >= 0 {
             source.name(Entity::Tournament, header.tournament())?.last_text().into_owned()
         } else {
             String::new()

@@ -148,15 +148,23 @@ fn position_options_reach_the_query() {
     let (_, json) = search(&temp, &["--look-for", "pe4", "--mirror", "hv", "--last-move", "1", "--json"]);
     assert!(json.starts_with("{\"matches\":0,"), "{json}");
     let (_, json) = search(&temp, &["--look-for", "Pe2", "--first-move", "2", "--last-move", "2", "--json"]);
-    assert!(json.starts_with("{\"matches\":3,"), "{json}");
+    assert!(json.starts_with("{\"matches\":0,"), "{json}");
     let (_, json) = search(
         &temp,
-        &["--look-for", "Pe2", "--first-move", "2", "--last-move", "2", "--position-window", "strict", "--json"],
+        &["--look-for", "Pe4", "--first-move", "1", "--last-move", "1", "--move-numbering", "relative", "--json"],
     );
+    assert!(json.starts_with("{\"matches\":3,"), "{json}");
+    let (_, json) = search(&temp, &["--look-for", "Pe4", "--records", "games", "--json"]);
+    assert!(json.starts_with("{\"matches\":3,"), "{json}");
+    let (_, json) = search(&temp, &["--look-for", "Pe4", "--records", "analysis", "--json"]);
     assert!(json.starts_with("{\"matches\":0,"), "{json}");
+    let (_, json) = search(&temp, &["--look-for", "Pe4", "--records", "all", "--include-variations", "--json"]);
+    assert!(json.starts_with("{\"matches\":3,"), "{json}");
     for bad in [
         &["--look-for", "Ki9"][..],
-        &["--look-for", "Ke1", "--position-window", "invalid"],
+        &["--look-for", "Ke1", "--move-numbering", "invalid"],
+        &["--look-for", "Ke1", "--records", "invalid"],
+        &["--text", "--records", "all"],
         &["--mirror", "x", "--look-for", "Ke1"],
         &["--look-for", "Ke1", "--sacrifice"],
         &["--first-move", "5", "--last-move", "2", "--look-for", "Ke1"],

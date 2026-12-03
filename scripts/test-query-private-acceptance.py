@@ -88,7 +88,7 @@ class ManifestTests(unittest.TestCase):
         gate.validate_args(["--white", "Morphy", "--elo", "2700-"])
         gate.validate_args(["--look-for", "Bh7", "--or", "Nf5", "--exclude", "pg6", "--mirror", "hv",
                             "--first-move", "1", "--last-move", "40", "--length", "2",
-                            "--position-window", "chessbase"])
+                            "--move-numbering", "relative", "--records", "all", "--include-variations"])
         with self.assertRaises(ValueError):
             gate.validate_args(["--look-for", "--threads", "4"])
 

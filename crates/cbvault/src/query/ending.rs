@@ -2,7 +2,7 @@
 //! position (mate, stalemate, check) and the "Position" page's fragment.
 
 use super::Endings;
-use super::position::{Pattern, Tracker};
+use super::position::{MoveNumbering, Pattern, Tracker};
 use crate::bridge::{GameHeaderRef, search::SelectedReplay};
 use cbvault_chess::decode::MoveSink;
 use gigachess::Board;
@@ -58,15 +58,22 @@ struct MainLine<'a> {
     stopped: std::cell::Cell<bool>,
     /// Whether the last move reported belongs to the main line.
     main: bool,
-    /// The number of the last main-line move reported.
+    /// Whether variations are also searched for the position fragment.
+    include_variations: bool,
+    /// The number of the last move reported.
     move_number: u16,
-    /// The fullmove number of the next main-line move to be played.
+    /// The fullmove number of the next move to be played on the current line.
     ///
     /// Tracked directly rather than read from `board.fullmove_number()` because
     /// `gigachess` increments `fullmove` on White null moves, whereas standard
-    /// chess, PGN and ChessBase only advance the move number after Black moves.
+    /// chess and PGN only advance the move number after Black moves.
     next_move: u16,
-    /// Whether the final position is needed.
+    /// Branch-local `(next_move, persistence_run)` captured right before the
+    /// last move played, pushed onto `branch_stack` if `branch()` fires.
+    pre_move_next_move: u16,
+    pre_move_run: u16,
+    branch_stack: Vec<(u16, u16)>,
+    /// Whether the final main-line position is needed.
     endings: bool,
     last: Option<Board>,
     position: Tracker<'a>,
@@ -74,8 +81,11 @@ struct MainLine<'a> {
 
 impl MainLine<'_> {
     fn start(&mut self, board: &Board) -> bool {
-        self.next_move = board.fullmove_number();
-        self.position.start(board);
+        self.next_move = match self.position.numbering() {
+            MoveNumbering::Fen => board.fullmove_number(),
+            MoveNumbering::Relative => 1,
+        };
+        self.position.start(board, self.next_move);
         self.stopped()
     }
 }
@@ -83,35 +93,55 @@ impl MainLine<'_> {
 impl MoveSink for MainLine<'_> {
     fn play(&mut self, _: &Board, _: u16, main: bool) {
         self.main = main;
+        self.pre_move_next_move = self.next_move;
+        self.pre_move_run = self.position.run();
         self.move_number = self.next_move;
     }
     fn played(&mut self, board: &Board) {
-        if self.main {
-            if self.endings {
+        if self.main || self.include_variations {
+            if self.main && self.endings {
                 self.last = Some(*board);
             }
             let after_white = board.turn() == gigachess::Color::Black;
             if !after_white {
                 self.next_move = self.next_move.saturating_add(1);
             }
-            self.position.position(board, self.move_number, after_white);
-            // The next move is past "Last": no counted position can follow.
+            self.position.position(board, self.move_number);
+            // The next move is past "Last": on mainline-only searches, no
+            // further counted position can follow.
             self.position.passed(self.next_move);
         }
     }
-    fn branch(&mut self) {}
+    fn branch(&mut self) {
+        if self.include_variations {
+            self.branch_stack.push((self.pre_move_next_move, self.pre_move_run));
+        }
+    }
     fn resume(&mut self) {
-        // The main line has ended; a variation takes over.
+        // The main line (or current variation) has ended; a pending variation
+        // takes over from its branch point.
         self.main = false;
+        if self.include_variations
+            && let Some((saved_next_move, saved_run)) = self.branch_stack.pop()
+        {
+            self.next_move = saved_next_move;
+            self.position.restore_branch(saved_run);
+        }
     }
     fn stopped(&self) -> bool {
         let stop = self.stopped.get() || self.cancelled.is_some_and(|f| f());
         self.stopped.set(stop);
-        // The main line is reported first: once a variation starts, it is over.
-        // A fragment that failed fails the game; one that matched is enough
-        // unless the final position is still needed.
         let t = &self.position;
-        stop || !self.main || t.decided() && (!t.matched() || !self.endings)
+        if self.include_variations {
+            // Stop once the fragment matched and either no ending is required
+            // or the main line has already finished (so `self.last` is final).
+            stop || (t.matched() && (!self.endings || !self.main))
+        } else {
+            // The main line is reported first: once a variation starts, it is over.
+            // A fragment that failed fails the game; one that matched is enough
+            // unless the final position is still needed.
+            stop || !self.main || t.decided() && (!t.matched() || !self.endings)
+        }
     }
     fn wants_checkers(&self) -> bool {
         self.endings
@@ -141,8 +171,12 @@ pub(crate) fn matches_replay(
         cancelled,
         stopped: std::cell::Cell::new(false),
         main: true,
+        include_variations: pattern.include_variations(),
         move_number: 0,
         next_move: 0,
+        pre_move_next_move: 0,
+        pre_move_run: 0,
+        branch_stack: Vec::new(),
         endings: wanted.is_set(),
         last: None,
         position: Tracker::new(pattern),

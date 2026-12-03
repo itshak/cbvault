@@ -40,9 +40,25 @@ use crate::bridge::{Database, Filter, Range};
 
 pub use ending::Ending;
 pub use parse::{ParseError, parse_fragment, parse_range};
-pub use position::{Fragment, Man, PositionQuery, PositionWindow};
+pub use position::{Fragment, Man, MoveNumbering, PositionQuery};
 pub use scan::{Found, QueryPagePlan, QueryPlan, SearchOptions, search, search_with, search_with_context};
 pub use text::TextMatch;
+
+/// Which playable chess record kinds a query searches.
+///
+/// Deleted records are always excluded. Guiding texts are selected separately
+/// via [`GameDataQuery::text_records`] and are never treated as playable chess
+/// positions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RecordScope {
+    /// Live game records only (`RecordKind::Game`). Default.
+    #[default]
+    Games,
+    /// Live analysis / position-only records (`RecordKind::Analysis`).
+    Analysis,
+    /// Both live game and analysis records (`RecordKind::Game | RecordKind::Analysis`).
+    GamesAndAnalysis,
+}
 
 /// The "Game data" page of ChessBase's search dialog.
 ///
@@ -84,8 +100,12 @@ pub struct GameDataQuery {
     /// "Result": the boxes Mate, Stalemate and Check, about the final position.
     /// None ticked is no criterion.
     pub endings: Endings,
-    /// "Text": search the guiding texts instead of the games.
+    /// "Text": search the guiding texts instead of playable chess records.
     pub text_records: bool,
+    /// Which playable chess record kinds to search (`Games`, `Analysis`, or
+    /// `GamesAndAnalysis`). Cannot be combined with `text_records: true` when
+    /// set to a non-default scope.
+    pub record_scope: RecordScope,
     /// "Any text", with "Not".
     pub any_text: Option<AnyText>,
     /// "Time control".
@@ -380,7 +400,8 @@ impl GameDataQuery {
                 || self.endings.is_set()
                 || self.any_text.is_some()
                 || self.time_control.is_some()
-                || self.position.is_some())
+                || self.position.is_some()
+                || self.record_scope != RecordScope::Games)
         {
             return invalid("guiding text supports date and extra filter only");
         }

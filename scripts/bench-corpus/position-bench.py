@@ -14,8 +14,7 @@ import subprocess
 CASES = {
     "start": ["--look-for", "Pe2", "--last-move", "1"],
     "rare": ["--look-for", "Bh7"],
-    "window": ["--look-for", "Kg1", "--first-move", "10", "--last-move", "20",
-               "--position-window", "strict"],
+    "window": ["--look-for", "Kg1", "--first-move", "10", "--last-move", "20"],
     "mirrors_length": ["--look-for", "Bh7", "--or", "Nf5 Ng5", "--exclude", "pg6",
                        "--mirror", "hv", "--length", "2"],
     "combined": ["--look-for", "Nf3", "--elo", "2200-", "--elo-mode", "both"],
@@ -69,9 +68,10 @@ def main():
                 for mode in ("mapped", "positioned"):
                     for threads in (1, 4):
                         executables = {"candidate": a.cli.resolve()}
-                        if a.reference_cli and "--position-window" not in args:
+                        if a.reference_cli and "--move-numbering" not in args and "--records" not in args and "--include-variations" not in args:
                             executables["contributor"] = a.reference_cli.resolve()
                         samples = {side: [] for side in executables}
+                        contrib_sig = None
                         for rep in range(-1, a.repetitions):
                             order = list(executables)
                             if rep % 2 == 0:
@@ -79,10 +79,16 @@ def main():
                             for side in order:
                                 stats = run(executables[side], db, args, threads, mode, records)
                                 signature = (stats["matches"], stats["ids_sha256"], stats["replayed"], stats["failed"])
-                                if expected is None:
-                                    expected = signature
-                                if signature != expected:
-                                    raise ValueError(f"membership or replay diagnostics differ: {side}/{ext}/{name}/{mode}/{threads}: {signature} != {expected}")
+                                if side == "candidate":
+                                    if expected is None:
+                                        expected = signature
+                                    if signature != expected:
+                                        raise ValueError(f"membership or replay diagnostics differ: {side}/{ext}/{name}/{mode}/{threads}: {signature} != {expected}")
+                                else:
+                                    if contrib_sig is None:
+                                        contrib_sig = signature
+                                    if signature != contrib_sig:
+                                        raise ValueError(f"contributor nondeterministic: {ext}/{name}/{mode}/{threads}: {signature} != {contrib_sig}")
                                 if rep >= 0:
                                     samples[side].append(stats["seconds"])
                         row = dict(format=ext, query=name, args=args, mode=mode, threads=threads,
@@ -90,6 +96,8 @@ def main():
                                    failed=expected[3], median_seconds=statistics.median(samples["candidate"]),
                                    seconds=samples["candidate"])
                         if "contributor" in samples:
+                            row["contributor_matches"] = contrib_sig[0]
+                            row["contributor_membership_equal"] = (contrib_sig[:2] == expected[:2])
                             row["contributor_seconds"] = samples["contributor"]
                             row["contributor_median_seconds"] = statistics.median(samples["contributor"])
                             row["candidate_speedup"] = row["contributor_median_seconds"] / max(row["median_seconds"], 1e-9)
