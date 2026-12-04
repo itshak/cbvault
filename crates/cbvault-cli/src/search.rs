@@ -1,4 +1,4 @@
-//! `cbvault search <db> [options]`: the "Game data" and "Position" pages of
+//! `cbvault search <db> [options]`: the "Game data", "Position" and "Material" pages of
 //! ChessBase's search dialog, as options. A thin shell over [`cbvault::query`]: it reads the
 //! options into a [`GameDataQuery`], runs it, and prints the count, the first
 //! matches, or their PGN.
@@ -8,8 +8,9 @@ use std::time::Instant;
 
 use cbvault::bridge::{Database, Entity, GameBuf, ReadMode};
 use cbvault::query::{
-    AnyText, EloDifference, EloMode, EloQuery, GameDataQuery, MoveNumbering, PlayerName, PositionQuery, RecordScope,
-    SearchOptions, TextMatch, TextsMatch, TimeControl, parse_fragment, parse_range,
+    AnyText, EloDifference, EloMode, EloQuery, GameDataQuery, MaterialQuery, MoveNumbering, PlayerName, PositionQuery,
+    RecordScope, SearchOptions, TextMatch, TextsMatch, TimeControl, parse_fragment, parse_material_side,
+    parse_pawn_flags, parse_range,
 };
 
 use crate::json_str;
@@ -41,6 +42,20 @@ position (the \"Position\" page; replays the games kept above):
   --move-numbering fen|relative         FEN fullmove numbers (default) or record-relative (start = 1)
   --include-variations                  also search variation branches (default mainline only)
 
+material (the \"Material\" page; replays the games kept above, main line only):
+  --white-material SIDE   --black-material SIDE
+      SIDE is a letter and a count per box: Q R B N P, M minor pieces, T total
+      (every man, king included); a count is n, n..m, n.. or ..m, e.g. \"Q0 R1 M0 P0..8\"
+  --white-pawns BOXES   --black-pawns BOXES
+      doubled, passed, connected, isolated, backward, each maybe negated with !,
+      e.g. \"isolated,!passed\"
+  --material-flags FLAGS   comma-separated: ignore-colours, difference (Black's
+      boxes are Black minus White), total (White's boxes are both sides),
+      opposite-bishops, even-bishops, good-bishop, bad-bishop, blocked,
+      symmetric, not-symmetric, both-wings, one-wing
+  --material-length N   --material-last N   (defaults 1 and 999)
+  --material-from-fen FEN               exactly the material of FEN (\"Position Setup\")
+
 The count and timings go to stderr; the matches (or --json) to stdout. --limit
 caps the listed matches (default 50, 0 = all); --pgn writes every match as PGN.
 --ids-only omits metadata; text output is one ID per line with JSON statistics on stderr.";
@@ -50,10 +65,41 @@ fn position(query: &mut GameDataQuery) -> &mut PositionQuery {
     query.position.get_or_insert_with(PositionQuery::default)
 }
 
+/// The query's "Material" page, created with the dialog's defaults.
+fn material(query: &mut GameDataQuery) -> &mut MaterialQuery {
+    query.material.get_or_insert_with(MaterialQuery::default)
+}
+
+/// Ticks the comma-separated right-column boxes of the "Material" page.
+fn material_flags(text: &str, m: &mut MaterialQuery) -> Result<(), String> {
+    for flag in text.split(',').map(str::trim).filter(|f| !f.is_empty()) {
+        let slot = match flag {
+            "ignore-colours" => &mut m.ignore_colours,
+            "difference" => &mut m.difference,
+            "total" => &mut m.total,
+            "tablebases" => &mut m.tablebases,
+            "opposite-bishops" => &mut m.opposite_bishops,
+            "even-bishops" => &mut m.even_bishops,
+            "good-bishop" => &mut m.good_bishop,
+            "bad-bishop" => &mut m.bad_bishop,
+            "blocked" => &mut m.blocked,
+            "not-blocked" => &mut m.not_blocked,
+            "symmetric" => &mut m.symmetric,
+            "not-symmetric" => &mut m.not_symmetric,
+            "both-wings" => &mut m.both_wings,
+            "one-wing" => &mut m.one_wing,
+            other => return Err(format!("unknown --material-flags {other:?}")),
+        };
+        *slot = true;
+    }
+    Ok(())
+}
+
 /// Runs `cbvault search`.
 pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::error::Error>> {
     let mut db_path: Option<String> = None;
     let mut query = GameDataQuery::default();
+    let mut numbering: Option<MoveNumbering> = None;
     let mut options = SearchOptions {
         threads: std::thread::available_parallelism().map_or(1, |n| n.get()),
         ..SearchOptions::default()
@@ -142,11 +188,34 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             "--length" => position(&mut query).length = value("--length")?.parse()?,
             "--last-move" => position(&mut query).last = value("--last-move")?.parse()?,
             "--move-numbering" => {
-                position(&mut query).numbering = match value("--move-numbering")?.as_str() {
+                numbering = Some(match value("--move-numbering")?.as_str() {
                     "fen" => MoveNumbering::Fen,
                     "relative" => MoveNumbering::Relative,
                     other => return Err(format!("unknown --move-numbering {other:?}: use fen or relative").into()),
-                };
+                });
+            }
+            "--white-material" => {
+                let flags = material(&mut query).white.pawn_flags;
+                material(&mut query).white = parse_material_side(&value("--white-material")?)?;
+                material(&mut query).white.pawn_flags = flags;
+            }
+            "--black-material" => {
+                let flags = material(&mut query).black.pawn_flags;
+                material(&mut query).black = parse_material_side(&value("--black-material")?)?;
+                material(&mut query).black.pawn_flags = flags;
+            }
+            "--white-pawns" => material(&mut query).white.pawn_flags = parse_pawn_flags(&value("--white-pawns")?)?,
+            "--black-pawns" => material(&mut query).black.pawn_flags = parse_pawn_flags(&value("--black-pawns")?)?,
+            "--material-flags" => material_flags(&value("--material-flags")?, material(&mut query))?,
+            "--material-length" => material(&mut query).length = value("--material-length")?.parse()?,
+            "--material-last" => material(&mut query).last = value("--material-last")?.parse()?,
+            "--material-from-fen" => {
+                let fen = value("--material-from-fen")?;
+                let board = gigachess::fen::parse_fen(&fen).map_err(|e| format!("bad FEN: {}", e.0))?;
+                let from = MaterialQuery::from_board(&board);
+                let m = material(&mut query);
+                m.white = cbvault::query::SideMaterial { pawn_flags: m.white.pawn_flags, ..from.white };
+                m.black = cbvault::query::SideMaterial { pawn_flags: m.black.pawn_flags, ..from.black };
             }
             "--include-variations" => position(&mut query).include_variations = true,
             "--sacrifice" => position(&mut query).sacrifice = true,
@@ -161,6 +230,14 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             other if other.starts_with('-') => return Err(format!("unknown option {other:?}\n\n{USAGE}").into()),
             other if db_path.is_none() => db_path = Some(other.to_owned()),
             _ => return Err(USAGE.into()),
+        }
+    }
+    if let Some(numbering) = numbering {
+        if let Some(p) = &mut query.position {
+            p.numbering = numbering;
+        }
+        if let Some(m) = &mut query.material {
+            m.numbering = numbering;
         }
     }
     if let Some(mode) = elo_mode {

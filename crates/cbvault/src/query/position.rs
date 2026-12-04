@@ -233,11 +233,30 @@ impl Oriented {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Pattern {
     orientations: Vec<Oriented>,
-    first: u16,
-    length: u16,
-    last: u16,
-    numbering: MoveNumbering,
-    include_variations: bool,
+    window: Window,
+}
+
+/// The move window of a search page: positions `first..=last` count, and the
+/// predicate must hold in `length` consecutive ones of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Window {
+    pub(crate) first: u16,
+    pub(crate) length: u16,
+    pub(crate) last: u16,
+    pub(crate) numbering: MoveNumbering,
+    pub(crate) include_variations: bool,
+}
+
+/// A search page that tests one position at a time ("Position", "Material").
+pub(crate) trait Predicate {
+    /// Whether the page holds in `board`.
+    fn holds(&self, board: &Board) -> bool;
+    /// The page's move window.
+    fn window(&self) -> &Window;
+    /// Whether no later position of the line can hold either.
+    fn hopeless(&self, _board: &Board) -> bool {
+        false
+    }
 }
 
 impl Pattern {
@@ -270,42 +289,46 @@ impl Pattern {
         }
         Pattern {
             orientations,
-            first: query.first,
-            length: query.length,
-            last: query.last,
-            numbering: query.numbering,
-            include_variations: query.include_variations,
+            window: Window {
+                first: query.first,
+                length: query.length,
+                last: query.last,
+                numbering: query.numbering,
+                include_variations: query.include_variations,
+            },
         }
     }
+}
 
-    #[inline]
-    pub(crate) fn include_variations(&self) -> bool {
-        self.include_variations
-    }
-
+impl Predicate for Pattern {
     #[inline]
     fn holds(&self, board: &Board) -> bool {
         self.orientations.iter().any(|o| o.holds(board))
     }
+
+    #[inline]
+    fn window(&self) -> &Window {
+        &self.window
+    }
 }
 
-/// Follows a game's line(s) through a [`Pattern`].
+/// Follows a game's line(s) through a [`Predicate`].
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Tracker<'a> {
-    pattern: &'a Pattern,
+pub(crate) struct Tracker<'a, P = Pattern> {
+    pattern: &'a P,
     run: u16,
     /// `Some` once the answer for the whole record is known.
     decided: Option<bool>,
 }
 
-impl<'a> Tracker<'a> {
-    pub(crate) fn new(pattern: &'a Pattern) -> Tracker<'a> {
+impl<'a, P: Predicate> Tracker<'a, P> {
+    pub(crate) fn new(pattern: &'a P) -> Tracker<'a, P> {
         Tracker { pattern, run: 0, decided: None }
     }
 
     #[inline]
     pub(crate) fn numbering(&self) -> MoveNumbering {
-        self.pattern.numbering
+        self.pattern.window().numbering
     }
 
     #[inline]
@@ -332,12 +355,13 @@ impl<'a> Tracker<'a> {
         if self.decided.is_some() {
             return;
         }
-        if move_number < self.pattern.first {
+        let window = *self.pattern.window();
+        if move_number < window.first {
             self.run = 0;
             return;
         }
-        if move_number > self.pattern.last {
-            if !self.pattern.include_variations {
+        if move_number > window.last {
+            if !window.include_variations {
                 self.decided = Some(false);
             }
             self.run = 0;
@@ -345,11 +369,14 @@ impl<'a> Tracker<'a> {
         }
         if self.pattern.holds(board) {
             self.run += 1;
-            if self.run >= self.pattern.length {
+            if self.run >= window.length {
                 self.decided = Some(true);
             }
         } else {
             self.run = 0;
+            if !window.include_variations && self.pattern.hopeless(board) {
+                self.decided = Some(false);
+            }
         }
     }
 
@@ -357,7 +384,8 @@ impl<'a> Tracker<'a> {
     /// no further counted position can follow.
     #[inline]
     pub(crate) fn passed(&mut self, next_move: u16) {
-        if !self.pattern.include_variations && self.decided.is_none() && next_move > self.pattern.last {
+        let window = self.pattern.window();
+        if !window.include_variations && self.decided.is_none() && next_move > window.last {
             self.decided = Some(false);
         }
     }
