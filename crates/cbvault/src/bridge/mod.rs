@@ -1692,3 +1692,18 @@ impl Iterator for RecordBatch<'_> {
         self.records.get(self.first, index)
     }
 }
+
+impl chessdb_core_poc::BorrowedRecords for Database {
+    type Error = cbvault_format::error::Error;
+    type Scratch = GameBuf;
+    type Header<'a> = GameHeaderRef<'a>;
+    type Record<'a> = GameRef<'a>;
+    fn header(&self, id: chessdb_core_poc::GameId) -> Result<Self::Header<'_>> {
+        let id = u32::try_from(id).map_err(|_| Error::corrupt(self.base(), 0, "record id outside native range"))?;
+        self.header_ref(id)
+    }
+    fn record<'a>(&'a self, id: chessdb_core_poc::GameId, scratch: &'a mut GameBuf) -> Result<Self::Record<'a>> {
+        let id = u32::try_from(id).map_err(|_| Error::corrupt(self.base(), 0, "record id outside native range"))?;
+        self.game(id, scratch)
+    }
+}

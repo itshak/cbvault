@@ -245,8 +245,18 @@ fn shared_checks(db: &Database) {
     assert_eq!(ids(db, &all), [3]);
 
     // A filter of the bridge's own vocabulary combines with the rest.
-    let extra = GameDataQuery { extra: Some(Filter::Ids(IdSet::from_ids([2, 3, 4]))), ..white("Anderssen") };
-    assert_eq!(ids(db, &extra), [2]);
+    let extra = Filter::Ids(IdSet::from_ids([2, 3, 4]));
+    assert_eq!(
+        cbvault::query::search_with_filter(
+            db,
+            &white("Anderssen"),
+            &extra,
+            cbvault::query::SearchOptions { threads: 1, ..Default::default() }
+        )
+        .unwrap()
+        .ids,
+        [2]
+    );
 
     // Refusals.
     let wins = GameDataQuery { wins_only: true, ..q() };
@@ -515,9 +525,14 @@ fn specialized_tournament_and_combined_match_general_path() {
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
             let db = Database::open_with_mode(&path, mode).unwrap();
             for q in &queries {
-                let mut general = q.clone();
-                general.extra = Some(Filter::All);
-                let expected = search(&db, &general, 1).unwrap().ids;
+                let expected = cbvault::query::search_with_filter(
+                    &db,
+                    q,
+                    &Filter::All,
+                    cbvault::query::SearchOptions { threads: 1, ..Default::default() },
+                )
+                .unwrap()
+                .ids;
                 for threads in [1, 4] {
                     let actual = search(&db, q, threads).unwrap().ids;
                     assert_eq!(actual, expected, "{path:?} {mode:?} threads={threads} {q:?}");
