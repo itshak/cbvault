@@ -15,8 +15,11 @@ use gigachess::{Board, Color};
 /// endpoints, not the number of results silently returned.
 #[derive(Clone, Copy)]
 pub struct OccurrenceOptions<'a> {
+    /// Eligible live playable record kinds.
     pub scope: RecordScope,
+    /// Maximum retained matching endpoints for this record.
     pub max_hits: usize,
+    /// Optional cooperative cancellation callback.
     pub cancelled: Option<&'a (dyn Fn() -> bool + Sync)>,
 }
 impl Default for OccurrenceOptions<'_> {
@@ -149,7 +152,8 @@ impl MoveSink for Sink<'_> {
 /// branch-path order. Native decoder order differs from public ordering,
 /// so the bounded per-record endpoint list is sorted before delivery.
 /// Unlike the early-stop membership path, this validates the selected
-/// line(s) to their end. A corrupt or cancelled record emits no partial list.
+/// line(s) to their end. A corrupt record or cancellation during replay emits no list;
+/// cancellation during delivery returns an error after the delivered prefix.
 pub fn visit_position_occurrences(
     db: &Database,
     id: GameId,
