@@ -38,6 +38,7 @@ use cbvault_format::game::Tournament;
 
 use crate::bridge::{Database, Filter, Range};
 
+pub use chessdb_core_poc::{GameId, ReadSearch};
 pub use ending::Ending;
 pub use parse::{ParseError, parse_fragment, parse_range};
 pub use position::{Fragment, Man, MoveNumbering, PositionQuery};
@@ -361,6 +362,15 @@ impl std::error::Error for QueryError {
 impl From<Error> for QueryError {
     fn from(e: Error) -> QueryError {
         QueryError::Database(e)
+    }
+}
+
+impl From<chessdb_core_poc::ValidationError> for QueryError {
+    fn from(e: chessdb_core_poc::ValidationError) -> Self {
+        match e {
+            chessdb_core_poc::ValidationError::Invalid(s) => Self::Invalid(s),
+            chessdb_core_poc::ValidationError::Unsupported(s) => Self::Unsupported(s),
+        }
     }
 }
 

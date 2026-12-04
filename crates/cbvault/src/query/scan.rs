@@ -63,33 +63,18 @@ impl HeaderPredicate for LiveTournamentSetAndElo<'_> {
     }
 }
 
-/// How to run a search.
-#[derive(Clone, Copy, Default)]
-pub struct SearchOptions<'a> {
-    /// Worker threads; 0 or 1 searches on the calling thread.
-    pub threads: usize,
-    /// The first game number searched; 0 or 1 is the first game.
-    pub first: u32,
-    /// The last game number searched; 0 is the last game.
-    pub last: u32,
-    /// Polled during compilation, header scanning, replay and result delivery.
-    /// A true value stops the search with confirmed results and complete=false.
-    pub cancelled: Option<&'a (dyn Fn() -> bool + Sync)>,
-}
+pub use chessdb_core_poc::SearchOptions;
+/// Native search membership and completion counters.
+pub type Found = chessdb_core_poc::Membership<u32>;
 
-/// What a search found.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Found {
-    /// The matching game numbers, ascending.
-    pub ids: Vec<u32>,
-    /// Header records scanned.
-    pub records: u64,
-    /// Games replayed by the replay stage (endings, position).
-    pub replayed: u64,
-    /// Games the replay stage could not replay; they are not matches.
-    pub failed: u64,
-    /// Whether the search ran to the end, rather than being cancelled.
-    pub complete: bool,
+// Optional static-dispatch trait directly on the native Database.
+impl chessdb_core_poc::ReadSearch<GameDataQuery> for Database {
+    type Id = u32;
+    type Error = QueryError;
+    #[inline]
+    fn search(&self, q: &GameDataQuery, opts: SearchOptions<'_>) -> QueryResult<Found> {
+        search_with(self, q, opts)
+    }
 }
 
 /// Every game of `db` matching `query`, on `threads` threads.

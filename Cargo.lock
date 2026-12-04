@@ -48,6 +48,7 @@ dependencies = [
  "cbvault-chess",
  "cbvault-fixtures",
  "cbvault-format",
+ "chessdb-core-poc",
  "criterion",
  "gigachess",
  "rayon",
@@ -96,6 +97,14 @@ name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
+
+[[package]]
+name = "chessdb-core-poc"
+version = "0.0.0"
+source = "git+https://github.com/itshak/plybyte.git?rev=6a37d57442e08b0e2e12437276baf0b0ec42b547#6a37d57442e08b0e2e12437276baf0b0ec42b547"
+dependencies = [
+ "gigachess",
+]
 
 [[package]]
 name = "ciborium"
