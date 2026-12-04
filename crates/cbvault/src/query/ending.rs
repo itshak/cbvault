@@ -82,6 +82,11 @@ struct MainLine<'a> {
     position: Option<Tracker<'a, Pattern>>,
     /// The "Material" page, on the main line only.
     material: Option<Tracker<'a, Material>>,
+    /// Whether a page has failed the game, kept by [`MainLine::settle`] so
+    /// that [`MoveSink::stopped`], polled on every token, reads two flags.
+    failed: bool,
+    /// Whether every page has matched, kept by [`MainLine::settle`].
+    matched: bool,
 }
 
 impl MainLine<'_> {
@@ -101,18 +106,16 @@ impl MainLine<'_> {
         if let Some(t) = &mut self.material {
             t.start(board, self.next_move);
         }
+        self.settle();
         self.stopped()
     }
 
-    /// Whether a page present has failed the game.
-    fn failed(&self) -> bool {
-        self.position.as_ref().is_some_and(|t| t.decided() && !t.matched())
-            || self.material.as_ref().is_some_and(|t| t.decided() && !t.matched())
-    }
-
-    /// Whether every page present has matched.
-    fn matched(&self) -> bool {
-        self.position.as_ref().is_none_or(Tracker::matched) && self.material.as_ref().is_none_or(Tracker::matched)
+    /// Records whether a page has failed the game and whether all matched.
+    fn settle(&mut self) {
+        self.failed = self.position.as_ref().is_some_and(|t| t.decided() && !t.matched())
+            || self.material.as_ref().is_some_and(|t| t.decided() && !t.matched());
+        self.matched =
+            self.position.as_ref().is_none_or(Tracker::matched) && self.material.as_ref().is_none_or(Tracker::matched);
     }
 }
 
@@ -144,6 +147,7 @@ impl MoveSink for MainLine<'_> {
                 t.position(board, self.move_number);
                 t.passed(self.next_move);
             }
+            self.settle();
         }
     }
     fn branch(&mut self) {
@@ -170,12 +174,12 @@ impl MoveSink for MainLine<'_> {
         if self.include_variations {
             // Stop once every page matched and either no ending is required
             // or the main line has already finished (so `self.last` is final).
-            stop || self.failed() || (self.matched() && (!self.endings || !self.main))
+            stop || self.failed || (self.matched && (!self.endings || !self.main))
         } else {
             // The main line is reported first: once a variation starts, it is over.
             // A page that failed fails the game; pages that matched are enough
             // unless the final position is still needed.
-            stop || !self.main || self.failed() || (self.matched() && !self.endings)
+            stop || !self.main || self.failed || (self.matched && !self.endings)
         }
     }
     fn wants_checkers(&self) -> bool {
@@ -218,6 +222,8 @@ pub(crate) fn matches_replay(
         last: None,
         position: pattern.map(Tracker::new),
         material: material.map(Tracker::new),
+        failed: false,
+        matched: false,
     };
     let initial = replay.walk_with_start(header, &mut sink, MainLine::start);
     if sink.stopped.get() || is_cancelled() {
@@ -226,7 +232,7 @@ pub(crate) fn matches_replay(
     let Ok(initial) = initial else {
         return Ok(None);
     };
-    if !sink.matched() {
+    if !sink.matched {
         return Ok(Some(false));
     }
     if !wanted.is_set() {

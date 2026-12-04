@@ -170,7 +170,7 @@ pub fn parse_fragment(text: &str) -> Result<Fragment, ParseError> {
 
 /// One side of the "Material" page as typed: a letter and a count or a range
 /// per box, separated by spaces or commas. `Q R B N P` are the pieces and
-/// pawns, `M` the minor pieces and `T` the total. A count is `n`, `n..m`,
+/// pawns, `M` the minor pieces and `T` the total (king and pieces). A count is `n`, `n..m`,
 /// `n..` or `..m`; it may be negative, for Black under "Difference":
 /// `Q0 R1 M0 P0..8`, `R-1 P1`.
 pub fn parse_material_side(text: &str) -> Result<SideMaterial, ParseError> {

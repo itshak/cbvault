@@ -19,7 +19,10 @@
 use std::time::Instant;
 
 use cbvault::bridge::{Database, Filter, Range, scan};
-use cbvault::query::{EloMode, EloQuery, GameDataQuery, PlayerName, PositionQuery, parse_fragment, search};
+use cbvault::query::{
+    EloMode, EloQuery, GameDataQuery, MaterialQuery, PlayerName, PositionQuery, parse_fragment, parse_material_side,
+    parse_pawn_flags, search,
+};
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 
 /// How many games the fixture benches scan per iteration.
@@ -59,6 +62,11 @@ fn fixture(criterion: &mut Criterion) {
         b.iter(|| std::hint::black_box(search(&database, &knight, 1).expect("a search").ids.len()))
     });
     group.finish();
+}
+
+/// A query with only the "Material" page.
+fn material(material: MaterialQuery) -> GameDataQuery {
+    GameDataQuery { material: Some(material), ..GameDataQuery::default() }
 }
 
 /// A query with only the "Position" page: `look_for` on the dialog's defaults.
@@ -168,6 +176,16 @@ fn report(_criterion: &mut Criterion) {
             let mut q = position("Bh7");
             q.elo = Some(EloQuery { range: Range::at_least(2700), mode: EloMode::Both });
             q
+        }),
+        ("material: rook against rook, moves 1-999", {
+            let side = parse_material_side("Q0 R1 B0 N0").expect("a side");
+            material(MaterialQuery { white: side, black: side, ..MaterialQuery::default() })
+        }),
+        ("material: pawn endings, a white backward pawn", {
+            let mut side = parse_material_side("Q0 R0 B0 N0").expect("a side");
+            let black = side;
+            side.pawn_flags = parse_pawn_flags("backward").expect("pawn boxes");
+            material(MaterialQuery { white: side, black, ignore_colours: true, ..MaterialQuery::default() })
         }),
     ];
     let _ = search(&db, &GameDataQuery::default(), 10);

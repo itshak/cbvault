@@ -45,13 +45,13 @@ position (the \"Position\" page; replays the games kept above):
 material (the \"Material\" page; replays the games kept above, main line only):
   --white-material SIDE   --black-material SIDE
       SIDE is a letter and a count per box: Q R B N P, M minor pieces, T total
-      (every man, king included); a count is n, n..m, n.. or ..m, e.g. \"Q0 R1 M0 P0..8\"
+      (king and pieces, not pawns); a count is n, n..m, n.. or ..m, e.g. \"Q0 R1 M0 P0..8\"
   --white-pawns BOXES   --black-pawns BOXES
       doubled, passed, connected, isolated, backward, each maybe negated with !,
       e.g. \"isolated,!passed\"
   --material-flags FLAGS   comma-separated: ignore-colours, difference (Black's
       boxes are Black minus White), total (White's boxes are both sides),
-      opposite-bishops, even-bishops, good-bishop, bad-bishop, blocked,
+      opposite-bishops, even-bishops, good-bishop, bad-bishop,
       symmetric, not-symmetric, both-wings, one-wing
   --material-length N   --material-last N   (defaults 1 and 999)
   --material-from-fen FEN               exactly the material of FEN (\"Position Setup\")

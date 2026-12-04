@@ -7,7 +7,8 @@
 //!
 //! - **Per side, a minimum and a maximum** of queens, rooks, bishops, knights,
 //!   pawns, minor pieces (bishops and knights together) and the total, which
-//!   counts every man of the side, king included. A box left empty accepts any
+//!   counts the king and the pieces, pawns not included (as ChessBase counts
+//!   it: "No pieces" with Total 1-1 finds the games without pieces). A box left empty accepts any
 //!   number.
 //! - **Per side, the pawn boxes** Doubled, Passed, Connected, Isolated and
 //!   Backward: at least one pawn of the side is so, and their "!" forms: none
@@ -21,7 +22,6 @@
 //!   the other colour and most of the enemy's on its own (good), or the
 //!   reverse (bad). Both boxes: one side has a good bishop, the other a bad
 //!   one.
-//! - **Blocked**: every pawn of one side has an enemy pawn right in front.
 //! - **Symmetric / Not symmetric**: the two sides have as many pawns on every
 //!   file, or not.
 //! - **Both wings / One wing**: there are pawns on files a-d and on e-h, or all
@@ -29,8 +29,10 @@
 //! - **Length, Last**: the material must stand in `length` consecutive
 //!   positions (plies) from the start through move `last`.
 //!
-//! "Tablebases" and "Not blocked" are refused: what ChessBase finds with them
-//! is not established.
+//! "Tablebases", "Blocked" and "Not blocked" are refused: what ChessBase finds
+//! with them is not established. For "Blocked", every reading tried (one side,
+//! both sides, with captures, by any man) missed ChessBase's count on the Mega
+//! Database 2026 by 7% or more.
 
 use gigachess::{Board, Color, Role};
 
@@ -70,7 +72,8 @@ pub struct PawnFlags {
     pub connected: Option<bool>,
     /// A pawn with no pawn of the side on the neighbouring files.
     pub isolated: Option<bool>,
-    /// A pawn left behind its neighbours whose advance an enemy pawn guards.
+    /// A pawn no pawn of its side beside or behind can defend, whose square
+    /// in front an enemy pawn attacks.
     pub backward: Option<bool>,
 }
 
@@ -95,7 +98,7 @@ pub struct SideMaterial {
     pub pawns: Option<Count>,
     /// "Minor pieces": bishops and knights together.
     pub minors: Option<Count>,
-    /// "Total": every man of the side, king included.
+    /// "Total": the king and the pieces, pawns not included.
     pub total: Option<Count>,
     /// The pawn boxes.
     pub pawn_flags: PawnFlags,
@@ -133,7 +136,7 @@ pub struct MaterialQuery {
     pub good_bishop: bool,
     /// "Bad bishop".
     pub bad_bishop: bool,
-    /// "Blocked".
+    /// "Blocked": refused, no reading measured matches ChessBase.
     pub blocked: bool,
     /// "Not blocked": refused, ChessBase's two descriptions disagree.
     pub not_blocked: bool,
@@ -201,6 +204,9 @@ impl MaterialQuery {
         use super::QueryError::{Invalid, Unsupported};
         if self.tablebases {
             return Err(Unsupported("\"Tablebases\": what ChessBase finds with it is not established"));
+        }
+        if self.blocked {
+            return Err(Unsupported("\"Blocked\": no reading measured matches what ChessBase finds"));
         }
         if self.not_blocked {
             return Err(Unsupported("\"Not blocked\": ChessBase's descriptions of it disagree"));
@@ -314,9 +320,9 @@ impl Shape {
                 s.isolated = true;
             } else {
                 s.connected = true;
-                if is_backward(sq, own, white, enemy_attacks) {
-                    s.backward = true;
-                }
+            }
+            if is_backward(sq, own, white, enemy_attacks) {
+                s.backward = true;
             }
         }
         s
@@ -332,8 +338,10 @@ impl Shape {
     }
 }
 
-/// A pawn with pawns of its side on the neighbouring files, all of them ahead
-/// of it, whose square in front an enemy pawn attacks.
+/// A pawn no pawn of its side can defend, none standing beside or behind it
+/// on a neighbouring file (an isolated pawn included), whose square in front
+/// an enemy pawn attacks. Measured against ChessBase on the Mega Database
+/// 2026: 298,254 games against 297,740 (pawn endings, White backward).
 #[inline]
 fn is_backward(sq: u32, own: u64, white: bool, enemy_attacks: u64) -> bool {
     // A neighbour beside or behind it could still defend it.
@@ -351,7 +359,7 @@ type Counts = [i8; 7];
 fn counts(board: &Board, c: Color) -> Counts {
     let n = |r: Role| board.piece_bb(c, r).count_ones() as i8;
     let (q, r, b, k, p) = (n(Role::Queen), n(Role::Rook), n(Role::Bishop), n(Role::Knight), n(Role::Pawn));
-    [q, r, b, k, p, b + k, 1 + q + r + b + k + p]
+    [q, r, b, k, p, b + k, 1 + q + r + b + k]
 }
 
 /// A [`MaterialQuery`] ready to test positions.
@@ -429,16 +437,6 @@ impl Material {
                 return false;
             }
         }
-        if q.blocked {
-            let blocked = |side: usize| {
-                let own = pawns[side];
-                let ahead = if side == W { own << 8 } else { own >> 8 };
-                own != 0 && ahead & pawns[1 - side] == ahead
-            };
-            if !blocked(W) && !blocked(B) {
-                return false;
-            }
-        }
         if q.symmetric || q.not_symmetric {
             let symmetric = (0..8).all(|f| {
                 let column = FILE_A << f;
@@ -462,11 +460,11 @@ impl Material {
     /// turn into pieces.
     fn hopeless_for(&self, counts: &Counts, boxes: &[Option<Count>; 7]) -> bool {
         let pawns = counts[4];
-        // Q, R, B, N may be promoted to; pawns and the total never grow.
+        // Pawns never grow; the pieces and the total grow only by promotion.
         (0..4).any(|i| boxes[i].is_some_and(|c| counts[i] + pawns < c.min))
             || boxes[4].is_some_and(|c| pawns < c.min)
             || boxes[5].is_some_and(|c| counts[5] + pawns < c.min)
-            || boxes[6].is_some_and(|c| counts[6] < c.min)
+            || boxes[6].is_some_and(|c| counts[6] + pawns < c.min)
     }
 }
 
@@ -547,8 +545,8 @@ mod tests {
         let mut q = MaterialQuery::default();
         q.white.total = Some(Count::exactly(1));
         q.black.total = Some(Count::exactly(2));
-        assert!(holds(&q, "4k3/4p3/8/8/8/8/8/4K3 w - - 0 1"), "the total counts the king and the pawns");
-        assert!(!holds(&q, "4k3/4p3/8/8/8/8/4P3/4K3 w - - 0 1"));
+        assert!(!holds(&q, "4k3/4p3/8/8/8/8/4P3/4K3 w - - 0 1"), "the black total is the king alone");
+        assert!(holds(&q, "4k3/4p3/8/8/8/8/4P3/4K1n1 w - - 0 1"), "king and knight, pawns not counted");
     }
 
     #[test]
@@ -607,14 +605,9 @@ mod tests {
         assert!(holds(&MaterialQuery { good_bishop: true, ..MaterialQuery::default() }, good));
         assert!(!holds(&MaterialQuery { bad_bishop: true, ..MaterialQuery::default() }, good));
         let blocked = "4k3/8/8/2pp4/2PP4/8/8/4K3 w - - 0 1";
-        assert!(holds(&MaterialQuery { blocked: true, ..MaterialQuery::default() }, blocked));
         assert!(holds(&MaterialQuery { symmetric: true, ..MaterialQuery::default() }, blocked));
         assert!(holds(&MaterialQuery { one_wing: true, ..MaterialQuery::default() }, blocked));
         assert!(!holds(&MaterialQuery { both_wings: true, ..MaterialQuery::default() }, blocked));
-        assert!(!holds(
-            &MaterialQuery { blocked: true, ..MaterialQuery::default() },
-            "4k3/8/3p4/2p5/2PP4/8/8/4K3 w - - 0 1"
-        ));
     }
 
     #[test]
@@ -629,6 +622,7 @@ mod tests {
         assert!(q.validate().is_err());
         for refused in [
             MaterialQuery { tablebases: true, ..MaterialQuery::default() },
+            MaterialQuery { blocked: true, ..MaterialQuery::default() },
             MaterialQuery { not_blocked: true, ..MaterialQuery::default() },
         ] {
             assert!(matches!(refused.validate(), Err(crate::query::QueryError::Unsupported(_))));

@@ -177,7 +177,7 @@ fn position_options_reach_the_query() {
 fn material_options_reach_the_query() {
     let temp = db("cli_search_material");
     // Every game is 1.e4 e5: nothing is taken.
-    let (ok, json) = search(&temp, &["--white-material", "Q1 R2 M4 P8 T16", "--black-material", "P8", "--json"]);
+    let (ok, json) = search(&temp, &["--white-material", "Q1 R2 M4 P8 T8", "--black-material", "P8", "--json"]);
     assert!(ok);
     assert!(json.starts_with("{\"matches\":3,"), "{json}");
     let (_, json) = search(&temp, &["--white-material", "P7", "--json"]);

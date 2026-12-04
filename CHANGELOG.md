@@ -9,6 +9,10 @@ The project is pre-1.0.
 
 ## [Unreleased]
 
+### Added
+
+- **"Material" search.** `GameDataQuery::material` takes a `MaterialQuery`: per-side minimum and maximum of queens, rooks, bishops, knights, pawns, minor pieces and the total (king and pieces), the pawn boxes Doubled, Passed, Connected, Isolated and Backward and their negations, Ignore colours, Difference, Total, opposite / even and good / bad bishops, symmetric pawns, one or both wings, and `Length` / `Last`. It is tested on the main line in the same replay pass as the "Position" page, through a `Tracker` now generic over the page it follows, and stops a game as soon as a minimum can no longer be reached. "Tablebases", "Blocked" and "Not blocked" are refused as unsupported. `cbvault search` gains `--white-material`, `--black-material`, `--white-pawns`, `--black-pawns`, `--material-flags`, `--material-length`, `--material-last` and `--material-from-fen`; `parse_material_side` and `parse_pawn_flags` read the same text. Measured against ChessBase on Mega Database 2026 in [the search guide](docs/search.md).
+
 ## [0.4.0] - 2026-12-04
 
 ### Breaking
