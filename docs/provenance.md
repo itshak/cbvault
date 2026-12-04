@@ -192,3 +192,9 @@ It is licensed (MIT OR Apache-2.0) AND Unicode-3.0; no dependency implementation
 or Unicode data tables are copied into the cbvault tree. CBVault's own code
 remains MIT. The original contributor's explicit Latin letter expansions
 are retained; non-Latin marks remain significant.
+
+### Experimental selective fragment matcher
+Private optimization candidate, derived from the MIT PlyByte active-lane
+experiment (itshak/plybyte 0a3a2df, research/shared-api-poc/src/matcher.rs).
+Existing CBVault query semantics and native decoding retained. No external
+format code or data copied; original fragment search contribution retained.
