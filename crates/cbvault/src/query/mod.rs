@@ -8,7 +8,8 @@
 //! guiding texts, "any text" with "not", and the time control. Every field is
 //! optional and every field set must hold: an empty query is every game.
 //! [`GameDataQuery::position`] adds the "Position" page: a partial position
-//! ([`PositionQuery`]).
+//! ([`PositionQuery`]), and [`GameDataQuery::material`] the "Material" page:
+//! counts of men and the shape of the pawns ([`MaterialQuery`]).
 //!
 //! [`search`] answers it in two stages:
 //!
@@ -16,9 +17,9 @@
 //!    §2), then scans the header file in parallel, comparing integers. It
 //!    never opens the moves file.
 //! 2. **The replay stage** runs only when mate, stalemate or check, or a
-//!    position, is asked for, and only on the games the first stage kept: it
+//!    position or material, is asked for, and only on the games the first stage kept: it
 //!    replays each main line once with `gigachess`, tests the fragment on
-//!    its positions and looks at the final one.
+//!    fragment and the material on its positions and looks at the final one.
 //!
 //! The module sits beside [`crate::bridge::search`] and builds only on the
 //! bridge's public API, so a caller can mix the two: a resolved
@@ -27,6 +28,7 @@
 
 mod ending;
 mod header;
+mod material;
 pub(crate) mod names;
 mod parse;
 mod position;
@@ -39,7 +41,8 @@ use cbvault_format::game::Tournament;
 use crate::bridge::{Database, Filter, Range};
 
 pub use ending::Ending;
-pub use parse::{ParseError, parse_fragment, parse_range};
+pub use material::{Count, MaterialQuery, PawnFlags, SideMaterial};
+pub use parse::{ParseError, parse_fragment, parse_material_side, parse_pawn_flags, parse_range};
 pub use position::{Fragment, Man, MoveNumbering, PositionQuery};
 pub use scan::{Found, QueryPagePlan, QueryPlan, SearchOptions, search, search_with, search_with_context};
 pub use text::TextMatch;
@@ -114,6 +117,8 @@ pub struct GameDataQuery {
     pub extra: Option<Filter>,
     /// The "Position" page: a partial position of the main line.
     pub position: Option<PositionQuery>,
+    /// The "Material" page: counts of men and pawn shapes of the main line.
+    pub material: Option<MaterialQuery>,
 }
 
 /// A player line of the dialog: last name, forename, or both.
@@ -383,6 +388,12 @@ impl GameDataQuery {
         if let Some(position) = &self.position {
             position.validate()?;
         }
+        if let Some(material) = &self.material {
+            material.validate()?;
+            if self.position.as_ref().is_some_and(|p| p.numbering != material.numbering) {
+                return invalid("the Position and Material pages need the same move numbering");
+            }
+        }
         if self.any_text.as_ref().is_some_and(|a| a.text.trim().is_empty()) {
             return invalid("any text must not be blank");
         }
@@ -401,6 +412,7 @@ impl GameDataQuery {
                 || self.any_text.is_some()
                 || self.time_control.is_some()
                 || self.position.is_some()
+                || self.material.is_some()
                 || self.record_scope != RecordScope::Games)
         {
             return invalid("guiding text supports date and extra filter only");

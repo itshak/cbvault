@@ -4,6 +4,7 @@
 
 use cbvault_format::game::{GameResult, Head, RecordKind};
 
+use super::material::Material;
 use super::names::{self, Table};
 use super::position::Pattern;
 use super::text::Needle;
@@ -42,6 +43,8 @@ pub(crate) struct Compiled {
     results: ResultSet,
     pub(crate) endings: Endings,
     pub(crate) position: Option<Pattern>,
+    /// The "Material" page, compiled.
+    pub(crate) material: Option<Material>,
     pub(crate) text_records: bool,
     pub(crate) record_scope: RecordScope,
     any_text: Option<AnyIds>,
@@ -168,6 +171,7 @@ impl Compiled {
             results: query.results,
             endings: query.endings,
             position: query.position.as_ref().map(Pattern::new),
+            material: query.material.as_ref().map(Material::new),
             text_records: query.text_records,
             record_scope: query.record_scope,
             any_text,
@@ -178,7 +182,7 @@ impl Compiled {
 
     /// Whether the games the header stage keeps are replayed.
     pub(crate) fn replays(&self) -> bool {
-        self.endings.is_set() || self.position.is_some()
+        self.endings.is_set() || self.position.is_some() || self.material.is_some()
     }
 
     /// An empty required entity set makes a match impossible even with
@@ -213,6 +217,7 @@ impl Compiled {
             || !self.results.is_any()
             || self.endings.is_set()
             || self.position.is_some()
+            || self.material.is_some()
             || self.text_records
             || self.record_scope != RecordScope::Games
             || self.any_text.is_some()
@@ -243,6 +248,7 @@ impl Compiled {
             || !self.results.is_any()
             || self.endings.is_set()
             || self.position.is_some()
+            || self.material.is_some()
             || self.text_records
             || self.record_scope != RecordScope::Games
             || self.any_text.is_some()

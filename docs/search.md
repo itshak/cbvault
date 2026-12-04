@@ -1,4 +1,4 @@
-# Searching a database: the "Game data" and "Position" pages
+# Searching a database: the "Game data", "Position" and "Material" pages
 
 `cbvault::query` answers the supported fields of the **Game data** and
 **Position** pages of ChessBase's search dialog, combined, over a raw classic
@@ -125,6 +125,75 @@ and records median timings. Canonical bounds intentionally differ from legacy
 heuristics. Timings are
 diagnostics, not universal speed gates.
 
+## The "Material" page
+
+`GameDataQuery::material` (a `MaterialQuery`) adds the "Material" page: how
+many men of each kind each side has, and the shape of the pawns, at some point
+of the main line. It combines with the fields above and with the "Position"
+page; each page keeps its own window and both must hold. The rules follow
+ChessBase's own help (the "Material search" page of the ChessBase 18 help and
+the ChessBase 9 workshop articles), and what that help leaves open was settled
+by counts measured with ChessBase on Mega Database 2026 (below).
+
+```bash
+# Rook endings, any pawns (the dialog: Q 0, R 1, B 0, N 0 on both sides).
+cbvault search "Mega Database 2026.2cbh" --white-material "Q0 R1 B0 N0" --black-material "Q0 R1 B0 N0"
+# Black has a pawn for the exchange.
+cbvault search "Mega Database 2026.2cbh" --material-flags difference --black-material "R-1 P1"
+```
+
+| Dialog | `MaterialQuery` | `cbvault search` | Meaning |
+|---|---|---|---|
+| Q, R, B, N, P boxes | `white`, `black` (`SideMaterial`, each box an `Option<Count>`) | `--white-material "Q0 R1 P0..8"` | Minimum and maximum of that man. An empty box accepts any number |
+| Minor pieces | `minors` | `M` | Bishops and knights together |
+| Total | `total` | `T` | The king and the pieces, **pawns not counted** (measured: "No pieces" with Total 1-1 is exactly the games without pieces) |
+| Doubled, Passed, Connected, Isolated, Backward | `pawn_flags` (`PawnFlags`, `Some(true)`) | `--white-pawns "isolated,passed"` | At least one pawn of the side is so. Several boxes must all hold |
+| ! Doubled … ! Backward | `Some(false)` | `--white-pawns "!doubled"` | No pawn of the side is so |
+| Ignore colours | `ignore_colours` | `--material-flags ignore-colours` | The sides may be swapped, pawn boxes included |
+| Difference | `difference` | `difference` | Black's boxes hold Black's count minus White's (measured); White's stay absolute |
+| Total (box) | `total` | `total` | White's boxes hold both sides together; Black's are unused |
+| Opposite / Even bishops | `opposite_bishops`, `even_bishops` | `opposite-bishops`, `even-bishops` | Each side has a single bishop, on squares of different / the same colour |
+| Good / Bad bishop | `good_bishop`, `bad_bishop` | `good-bishop`, `bad-bishop` | A side has a bishop with a strict majority of its own pawns on the other colour and of the enemy's on its own (good), or the reverse (bad). Both boxes: one side good, the other bad |
+| Symmetric / Not symmetric | `symmetric`, `not_symmetric` | `symmetric`, `not-symmetric` | As many pawns of each side on every file, or not |
+| Both wings / One wing | `both_wings`, `one_wing` | `both-wings`, `one-wing` | Pawns (either colour) on files a-d and e-h, or all pawns on one half |
+| Length, Last | `length`, `last` | `--material-length N`, `--material-last N` | The material stands in `length` consecutive positions (plies) from the start through move `last` (defaults 1 and 999). Main line only; numbering as on the "Position" page |
+| Position Setup | `MaterialQuery::from_board` | `--material-from-fen FEN` | Exactly the material of a position |
+| Tablebases, Blocked, Not blocked | `tablebases`, `blocked`, `not_blocked` | | Refused as unsupported (below) |
+
+The definitions of the pawn boxes: *doubled*, two pawns of the side on one
+file; *passed*, no enemy pawn ahead on its file or the neighbouring ones;
+*connected*, a pawn of the side on a neighbouring file; *isolated*, none on
+the neighbouring files; *backward*, no pawn of the side beside or behind it on
+a neighbouring file (an isolated pawn included) and its square in front
+attacked by an enemy pawn.
+
+The dialog's "Reset", "Any pieces", "No pieces" and "Examples" buttons only
+fill the boxes; with the library or the command line the boxes are written
+directly. After "Reset" ChessBase shows Q, R, B, N 0-0, P 0-8, Minor pieces
+0-4, Total 1-8 and Ignore colours ticked: pawn endings.
+
+### Measured against ChessBase (Mega Database 2026, Length 1, Last 999)
+
+| Search | ChessBase | cbvault |
+|---|---:|---:|
+| Q 0, R 1, B 0, N 0, P 0-8 on both sides | 1,141,586 | 1,141,583 |
+| "No pieces", Total 1-1 on both sides | 536,372 | 536,372 |
+| Difference, Ignore colours; White R 2; Black Q -1..1, R -1..1, B/N -2..2, P -8..8, M -4..4, T -7..7 | 1,316,196 | 1,316,191 |
+| The same with Black R -1, Ignore colours off (the sign of the difference) | 531,997 | 531,995 |
+| "Reset" (pawn endings), White Backward | 297,740 | 298,254 |
+| "Reset" (pawn endings), Blocked | 92,722 | refused |
+
+Speed on the same database (`CBVAULT_QUERY_REPORT`, release build): rook
+against rook through move 999, 94.2 s on 1 thread and 12.0 s on 10; pawn
+endings with a white backward pawn, 173.1 s and 23.2 s. The "Position" page
+keeps its speed: white bishop on h7, moves 1-40, 8.46 s against 8.34 s for
+v0.4.0 on 10 threads (mean of five alternating runs, same matches).
+
+For *backward*, seven readings were measured; the one kept is the closest
+(+0.17%). For *Blocked*, no reading came close: every pawn of one side
+facing an enemy pawn gave 100,366, of both sides 30,807, with no capture
+possible 99,027, by any man 170,849.
+
 ## How it runs
 
 1. **Name fields are cached lazily.** Canonical readers populate compact folded fields once per database/name table. Both player lines, annotator (native) and any text share the player scan. Cancelled builds are not published; no lock is held during I/O.
@@ -181,6 +250,10 @@ Run `scripts/query-paired-bench.py --report /absolute/private/report.json` for t
   uses is not established; they are not offered.
 - **In repertoire** needs a repertoire database's positions; it is not offered yet.
 - **Sacrifice** on the "Position" page: ChessBase's own look-ahead, refused.
+- **Tablebases**, **Blocked** and **Not blocked** on the "Material" page:
+  ChessBase's help does not define "Tablebases", its two descriptions of
+  "Not blocked" disagree, and no reading of "Blocked" matched ChessBase's
+  count; all three are refused.
 - The **Position** page implements canonical, format- and index-independent
   semantics: a bounded inclusive move window `First..=Last`, explicit
   `MoveNumbering::Fen` / `Relative`, explicit `RecordScope` (`Games`,

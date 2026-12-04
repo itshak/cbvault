@@ -84,7 +84,7 @@ pub struct Found {
     pub ids: Vec<u32>,
     /// Header records scanned.
     pub records: u64,
-    /// Games replayed by the replay stage (endings, position).
+    /// Games replayed by the replay stage (endings, position, material).
     pub replayed: u64,
     /// Games the replay stage could not replay; they are not matches.
     pub failed: u64,
@@ -251,6 +251,7 @@ impl<'db> QueryPlan<'db> {
         let mut out = Found::default();
         let endings = self.compiled.endings;
         let pattern = self.compiled.position.as_ref();
+        let material = self.compiled.material.as_ref();
         let replays = self.compiled.replays();
         if self.compiled.rejects_all() {
             if let Some(cancelled) = cancel {
@@ -270,7 +271,7 @@ impl<'db> QueryPlan<'db> {
                 visit_matching_records(self.db, first, last, &self.compiled, |header| {
                     let id = header.id();
                     out.replayed += 1;
-                    match ending::matches_replay(&mut replay, header, None, endings, pattern) {
+                    match ending::matches_replay(&mut replay, header, None, endings, pattern, material) {
                         Ok(Some(true)) => visit(id),
                         Ok(Some(false)) => {}
                         Ok(None) => out.failed += 1,
@@ -311,7 +312,7 @@ impl<'db> QueryPlan<'db> {
                     return false;
                 }
                 out.replayed += 1;
-                match ending::matches_replay(&mut replay, header, cancel, endings, pattern) {
+                match ending::matches_replay(&mut replay, header, cancel, endings, pattern, material) {
                     Ok(Some(true)) => visit(id),
                     Ok(Some(false)) => {}
                     Ok(None) => out.failed += 1,

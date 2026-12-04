@@ -172,3 +172,30 @@ fn position_options_reach_the_query() {
         assert!(!search(&temp, bad).0, "{bad:?}");
     }
 }
+
+#[test]
+fn material_options_reach_the_query() {
+    let temp = db("cli_search_material");
+    // Every game is 1.e4 e5: nothing is taken.
+    let (ok, json) = search(&temp, &["--white-material", "Q1 R2 M4 P8 T8", "--black-material", "P8", "--json"]);
+    assert!(ok);
+    assert!(json.starts_with("{\"matches\":3,"), "{json}");
+    let (_, json) = search(&temp, &["--white-material", "P7", "--json"]);
+    assert!(json.starts_with("{\"matches\":0,"), "{json}");
+    let (_, json) = search(&temp, &["--material-flags", "symmetric,both-wings", "--white", "Carlsen", "--json"]);
+    assert!(json.starts_with("{\"matches\":1,") && json.contains("\"id\":3,"), "{json}");
+    let (_, json) = search(&temp, &["--material-from-fen", "4k3/8/8/8/8/8/8/4K3 w - - 0 1", "--json"]);
+    assert!(json.starts_with("{\"matches\":0,"), "{json}");
+    let (_, json) = search(&temp, &["--white-pawns", "!doubled,!isolated", "--material-length", "3", "--json"]);
+    assert!(json.starts_with("{\"matches\":3,"), "{json}");
+    for bad in [
+        &["--white-material", "K1"][..],
+        &["--white-pawns", "hanging"],
+        &["--material-flags", "sideways"],
+        &["--material-flags", "tablebases"],
+        &["--material-flags", "symmetric,not-symmetric"],
+        &["--white-material", "R2..1"],
+    ] {
+        assert!(!search(&temp, bad).0, "{bad:?}");
+    }
+}

@@ -1,12 +1,12 @@
 //! The text forms of the dialog's fields, as a user types them: `2020-2026.11`,
 //! `A00-E99/99`, `2500-3500`, `0-22`, and a board of the "Position" page:
-//! `Kg1 Rf1 Pf2g2h2 bh7`.
+//! `Kg1 Rf1 Pf2g2h2 bh7`, and a side of the "Material" page: `Q0 R1 P0..8`.
 
 use std::str::FromStr;
 
 use gigachess::{Color, Role};
 
-use super::{DateRange, EcoCode, EcoRange, Fragment, Man, PartialDate};
+use super::{Count, DateRange, EcoCode, EcoRange, Fragment, Man, PartialDate, PawnFlags, SideMaterial};
 use crate::bridge::Range;
 
 /// A field whose text could not be read.
@@ -168,6 +168,71 @@ pub fn parse_fragment(text: &str) -> Result<Fragment, ParseError> {
     Ok(Fragment { men })
 }
 
+/// One side of the "Material" page as typed: a letter and a count or a range
+/// per box, separated by spaces or commas. `Q R B N P` are the pieces and
+/// pawns, `M` the minor pieces and `T` the total (king and pieces). A count is `n`, `n..m`,
+/// `n..` or `..m`; it may be negative, for Black under "Difference":
+/// `Q0 R1 M0 P0..8`, `R-1 P1`.
+pub fn parse_material_side(text: &str) -> Result<SideMaterial, ParseError> {
+    let bad = || error("material (letter and count, such as Q0 R1 P0..8)", text);
+    let mut side = SideMaterial::default();
+    let mut any = false;
+    for token in text.split(|c: char| c.is_whitespace() || c == ',' || c == ';').filter(|t| !t.is_empty()) {
+        let mut chars = token.chars();
+        let letter = chars.next().ok_or_else(bad)?.to_ascii_uppercase();
+        let number = |t: &str, open: i8| if t.is_empty() { Ok(open) } else { t.parse::<i8>().map_err(|_| bad()) };
+        let rest = chars.as_str();
+        let count = match rest.split_once("..") {
+            Some((a, b)) => Count { min: number(a, i8::MIN)?, max: number(b, i8::MAX)? },
+            None => Count::exactly(number(rest, 0).ok().filter(|_| !rest.is_empty()).ok_or_else(bad)?),
+        };
+        let slot = match letter {
+            'Q' => &mut side.queens,
+            'R' => &mut side.rooks,
+            'B' => &mut side.bishops,
+            'N' => &mut side.knights,
+            'P' => &mut side.pawns,
+            'M' => &mut side.minors,
+            'T' => &mut side.total,
+            _ => return Err(bad()),
+        };
+        *slot = Some(count);
+        any = true;
+    }
+    if !any {
+        return Err(bad());
+    }
+    Ok(side)
+}
+
+/// The pawn boxes of one side as typed: names separated by commas or spaces,
+/// each optionally negated with `!`: `doubled,!passed,isolated`.
+pub fn parse_pawn_flags(text: &str) -> Result<PawnFlags, ParseError> {
+    let bad = || error("pawn boxes (doubled, passed, connected, isolated, backward, each maybe with !)", text);
+    let mut flags = PawnFlags::default();
+    let mut any = false;
+    for token in text.split(|c: char| c.is_whitespace() || c == ',' || c == ';').filter(|t| !t.is_empty()) {
+        let (want, name) = match token.strip_prefix('!') {
+            Some(name) => (false, name),
+            None => (true, token),
+        };
+        let slot = match name.to_ascii_lowercase().as_str() {
+            "doubled" => &mut flags.doubled,
+            "passed" => &mut flags.passed,
+            "connected" => &mut flags.connected,
+            "isolated" => &mut flags.isolated,
+            "backward" => &mut flags.backward,
+            _ => return Err(bad()),
+        };
+        *slot = Some(want);
+        any = true;
+    }
+    if !any {
+        return Err(bad());
+    }
+    Ok(flags)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,6 +249,26 @@ mod tests {
         for bad in ["", "Kg", "Ki1", "Zg1", "Kg9"] {
             assert!(parse_fragment(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn material_sides_and_pawn_boxes_read() {
+        let side = parse_material_side("Q0 r1..2, P..8 M3.. T-1").unwrap();
+        assert_eq!(side.queens, Some(Count::exactly(0)));
+        assert_eq!(side.rooks, Some(Count { min: 1, max: 2 }));
+        assert_eq!(side.pawns, Some(Count { min: i8::MIN, max: 8 }));
+        assert_eq!(side.minors, Some(Count { min: 3, max: i8::MAX }));
+        assert_eq!(side.total, Some(Count::exactly(-1)));
+        assert_eq!(side.bishops, None);
+        for bad in ["", "Q", "K1", "Qx", "Q1..x"] {
+            assert!(parse_material_side(bad).is_err(), "{bad}");
+        }
+        let flags = parse_pawn_flags("doubled,!passed Isolated").unwrap();
+        assert_eq!(
+            (flags.doubled, flags.passed, flags.isolated, flags.backward),
+            (Some(true), Some(false), Some(true), None)
+        );
+        assert!(parse_pawn_flags("hanging").is_err());
     }
 
     #[test]
