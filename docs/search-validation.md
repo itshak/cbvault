@@ -204,3 +204,43 @@ CBVAULT_TEST_DB_2CBH="/path/to/Database.2cbh" \
     --cli target/release/cbvault \
     --report /path/to/gate-b-report.json
 ```
+
+## Revalidation with GigaChess 0.3.1
+
+The upstream White null-move counter correction was published in Rust GigaChess
+0.3.1 and adopted in CBVault commit `beff433`. The search counter remains
+branch-local so FEN-relative and record-relative numbering do not depend on a
+particular replay entry point.
+
+Fresh validation of this dependency upgrade:
+
+- All 20 synthetic position-search integration tests passed in mapped and
+  positioned I/O on aiserver (40 executions). All 15 Python acceptance-tool
+  unit tests and strict OpenSpec validation passed.
+- Functional GitHub CI passed all six jobs on `beff433`:
+  [run 47240221280](https://github.com/itshak/cbvault/actions/runs/47240221280).
+- Licensed Mega 2026 Gate A: 22/22 checks over 1,213 stratified records.
+  Gate B: 66/66 exact discrepancy-accountability checks, with the same
+  independently collected reference lists and no unaccounted memberships.
+- Full database verification: 11,743,083 records, 933,185,514 total plies,
+  including 3,084 null moves; zero failures.
+
+Three alternating timed repetitions per executable on the same licensed
+snapshot, four workers, positioned I/O. Exact ordered result memberships
+agreed in every comparison:
+
+| Query | GigaChess 0.3.0 median | GigaChess 0.3.1 median |
+|---|---:|---:|
+| Pe2, Last=1 | 0.490084 s | 0.466586 s |
+| Bh7, default window | 9.777245 s | 9.765316 s |
+| Kg1, First=10, Last=10, relative | 2.550084 s | 2.561676 s |
+
+These are internal search times, not wall-clock times; the three workloads
+show no meaningful measured regression. This is an upstream dependency
+comparison, not a new exhaustive benchmark of every supported search option.
+
+The supplemental server-side public-corpus audit reached verified fixture
+fingerprints after the targeted Rust tests but exceeded its 300-second
+execution budget; it is not recorded as a pass. The hosted native-corpus
+checks remain the final public benchmark gate. No private source data or
+membership fingerprints are published.
