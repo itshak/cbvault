@@ -37,8 +37,8 @@ Unlike a workflow that requires importing an entire collection into a new databa
 Requires **Rust 1.88+**.
 
 ```bash
-cargo add cbvault@0.3.0
-cargo install cbvault-cli --version 0.3.0
+cargo add cbvault@0.4.0
+cargo install cbvault-cli --version 0.4.0
 ```
 
 Open a database with Rust. Pass either a classic `.cbh` file, a modern `.2cbh` file, or an unambiguous database base path:
