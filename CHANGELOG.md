@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The project is pre-1.0.
 
+## [Unreleased]
+
+### Added
+
+- **Canonical "Position" search.** `GameDataQuery::position` takes a `PositionQuery`: "Look for", "Or" and "Exclude" boards of men (a piece, or a colour-specific joker), horizontal and vertical mirrors, bounded inclusive `First..=Last` move windows, consecutive-position `Length`, `MoveNumbering` (`Fen` or `Relative`), and optional branch-local `include_variations`. `GameDataQuery::record_scope` (`RecordScope::Games`, `Analysis`, or `GamesAndAnalysis`) controls playable record eligibility. The fragment compiles to bitboards and is evaluated in the same single replay pass as mate, stalemate and check, stopping early once settled. "Sacrifice" is refused as unsupported. `cbvault search` gains `--look-for`, `--or`, `--exclude`, `--mirror`, `--first-move`, `--length`, `--last-move`, `--move-numbering`, `--include-variations`, and `--records`; `parse_fragment` reads the same board text (`Kg1 Rf1 Pf2g2h2 bh7`). Also fixes White null-move move-number tracking in position replay and updates GigaChess to 0.3.1, which corrects the upstream fullmove counter.
+
 ## [0.3.0] - 2026-11-30
 
 ### Breaking

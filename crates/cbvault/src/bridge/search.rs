@@ -1868,6 +1868,17 @@ impl<'db> SelectedReplay<'db> {
     }
 
     pub(crate) fn walk(&mut self, header: GameHeaderRef<'_>, sink: &mut impl MoveSink) -> Result<Board> {
+        self.walk_with_start(header, sink, |_, _| false)
+    }
+
+    /// Visit the validated initial board before decoding any move. Returning
+    /// true from on_start ends the query without replaying the move stream.
+    pub(crate) fn walk_with_start<S: MoveSink>(
+        &mut self,
+        header: GameHeaderRef<'_>,
+        sink: &mut S,
+        on_start: impl FnOnce(&mut S, &Board) -> bool,
+    ) -> Result<Board> {
         let db = self.db;
         let id = header.id();
         let at = db.move_offset(&header)?;
@@ -1889,7 +1900,9 @@ impl<'db> SelectedReplay<'db> {
             let game = cbvault_format::twocbh::moves::GameMoves::from_record(moves.path(), record)?;
             let start = cbvault_chess::v2::decode_v2_start(&game)?;
             let initial = start_board_cached(&start, &mut self.cache)?;
-            cbvault_chess::v2::walk_v2_from(what, &game, &start, sink)?;
+            if !on_start(sink, &initial) {
+                cbvault_chess::v2::walk_v2_from(what, &game, &start, sink)?;
+            }
             Ok(initial)
         } else {
             let moves = db.moves()?;
@@ -1897,7 +1910,9 @@ impl<'db> SelectedReplay<'db> {
             let game = cbvault_format::cbh::moves::GameMoves::parse(&db.members().moves, bytes)?;
             let start = start_as_played(what, &game)?;
             let initial = start_board_cached(&start, &mut self.cache)?;
-            walk_from(what, &game, &start, sink)?;
+            if !on_start(sink, &initial) {
+                walk_from(what, &game, &start, sink)?;
+            }
             Ok(initial)
         }
     }

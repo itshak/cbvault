@@ -19,7 +19,7 @@
 use std::time::Instant;
 
 use cbvault::bridge::{Database, Filter, Range, scan};
-use cbvault::query::{EloMode, EloQuery, GameDataQuery, PlayerName, search};
+use cbvault::query::{EloMode, EloQuery, GameDataQuery, PlayerName, PositionQuery, parse_fragment, search};
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 
 /// How many games the fixture benches scan per iteration.
@@ -47,7 +47,29 @@ fn fixture(criterion: &mut Criterion) {
     group.bench_function("query_every_field_1_thread", |b| {
         b.iter(|| std::hint::black_box(search(&database, &full, 1).expect("a search").ids.len()))
     });
+    // The replay stage: every game's main line, to its end (mate) or to the
+    // first position that settles the fragment.
+    let mut mate = GameDataQuery::default();
+    mate.endings.mate = true;
+    group.bench_function("query_mate_1_thread", |b| {
+        b.iter(|| std::hint::black_box(search(&database, &mate, 1).expect("a search").ids.len()))
+    });
+    let knight = position("Nf3 pe5");
+    group.bench_function("query_position_1_thread", |b| {
+        b.iter(|| std::hint::black_box(search(&database, &knight, 1).expect("a search").ids.len()))
+    });
     group.finish();
+}
+
+/// A query with only the "Position" page: `look_for` on the dialog's defaults.
+fn position(look_for: &str) -> GameDataQuery {
+    GameDataQuery {
+        position: Some(PositionQuery {
+            look_for: parse_fragment(look_for).expect("a board"),
+            ..PositionQuery::default()
+        }),
+        ..GameDataQuery::default()
+    }
 }
 
 /// A query that sets every header field the fixture can satisfy.
@@ -136,6 +158,17 @@ fn report(_criterion: &mut Criterion) {
             },
         ),
         ("mate, 2025 on (replays the year)", mate),
+        ("position: white bishop on h7, moves 1-40", position("Bh7")),
+        ("position: white pawn on e2, move 1", {
+            let mut q = position("Pe2");
+            q.position.as_mut().expect("a position").last = 1;
+            q
+        }),
+        ("position: bishop h7 and Elo >= 2700, both", {
+            let mut q = position("Bh7");
+            q.elo = Some(EloQuery { range: Range::at_least(2700), mode: EloMode::Both });
+            q
+        }),
     ];
     let _ = search(&db, &GameDataQuery::default(), 10);
     println!("| query | matches | 1 thread | 10 threads |");

@@ -1,9 +1,12 @@
 //! The text forms of the dialog's fields, as a user types them: `2020-2026.11`,
-//! `A00-E99/99`, `2500-3500`, `0-22`.
+//! `A00-E99/99`, `2500-3500`, `0-22`, and a board of the "Position" page:
+//! `Kg1 Rf1 Pf2g2h2 bh7`.
 
 use std::str::FromStr;
 
-use super::{DateRange, EcoCode, EcoRange, PartialDate};
+use gigachess::{Color, Role};
+
+use super::{DateRange, EcoCode, EcoRange, Fragment, Man, PartialDate};
 use crate::bridge::Range;
 
 /// A field whose text could not be read.
@@ -125,9 +128,63 @@ pub fn parse_range(text: &str) -> Result<Range, ParseError> {
     }
 }
 
+/// A board of the "Position" page as typed: men separated by spaces or commas,
+/// each a letter and one or more squares. `K Q R B N P` are White's pieces,
+/// `k q r b n p` Black's, and `X` / `x` the jokers (any white / any black man):
+/// `Kg1 Rf1 Pf2g2h2 bh7 xe5`. A square may be named more than once, for the
+/// alternatives of an "Or" board or the men an "Exclude" board rules out.
+pub fn parse_fragment(text: &str) -> Result<Fragment, ParseError> {
+    let bad = || error("a board (letter and squares, such as Kg1 Pf2g2h2)", text);
+    let mut men = Vec::new();
+    for token in text.split(|c: char| c.is_whitespace() || c == ',' || c == ';').filter(|t| !t.is_empty()) {
+        let mut chars = token.chars();
+        let letter = chars.next().ok_or_else(bad)?;
+        let colour = if letter.is_ascii_uppercase() { Color::White } else { Color::Black };
+        let man = match letter.to_ascii_uppercase() {
+            'K' => Man::Piece(colour, Role::King),
+            'Q' => Man::Piece(colour, Role::Queen),
+            'R' => Man::Piece(colour, Role::Rook),
+            'B' => Man::Piece(colour, Role::Bishop),
+            'N' => Man::Piece(colour, Role::Knight),
+            'P' => Man::Piece(colour, Role::Pawn),
+            'X' => Man::Any(colour),
+            _ => return Err(bad()),
+        };
+        let squares = chars.as_str().as_bytes();
+        if squares.is_empty() || squares.len() % 2 != 0 {
+            return Err(bad());
+        }
+        for pair in squares.chunks(2) {
+            let (file, rank) = (pair[0].to_ascii_lowercase(), pair[1]);
+            if !(b'a'..=b'h').contains(&file) || !(b'1'..=b'8').contains(&rank) {
+                return Err(bad());
+            }
+            men.push(((rank - b'1') * 8 + (file - b'a'), man));
+        }
+    }
+    if men.is_empty() {
+        return Err(bad());
+    }
+    Ok(Fragment { men })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boards_read_with_pieces_jokers_and_several_squares() {
+        let f = parse_fragment("Kg1, Pf2g2h2 bh7 xe5").unwrap();
+        assert_eq!(f, parse_fragment("Kg1,\tPf2g2h2\nbh7;xe5").unwrap());
+        assert_eq!(f.men.len(), 6);
+        assert_eq!(f.men[0], (6, Man::Piece(Color::White, Role::King)));
+        assert_eq!(f.men[3], (15, Man::Piece(Color::White, Role::Pawn)));
+        assert_eq!(f.men[4], (55, Man::Piece(Color::Black, Role::Bishop)));
+        assert_eq!(f.men[5], (36, Man::Any(Color::Black)));
+        for bad in ["", "Kg", "Ki1", "Zg1", "Kg9"] {
+            assert!(parse_fragment(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn dates_read_with_one_two_or_three_parts() {

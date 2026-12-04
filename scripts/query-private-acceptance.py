@@ -4,7 +4,6 @@ Never use this script in public CI. Source files and all case IDs stay local.
 """
 import argparse
 import hashlib
-import itertools
 import json
 import os
 from pathlib import Path
@@ -21,8 +20,11 @@ REQUIRED = {
 NATIVE = {"time_classical", "time_rapid", "time_blitz", "time_correspondence"}
 ALLOWED_VALUES = {"--white", "--black", "--names", "--texts", "--tournament", "--annotator",
                   "--any-text", "--year", "--eco", "--moves", "--elo", "--elo-mode",
-                  "--elo-diff-min", "--elo-diff-max", "--result", "--time-control"}
-ALLOWED_FLAGS = {"--ignore-colours", "--ignore-colors", "--wins-only", "--not", "--text"}
+                  "--elo-diff-min", "--elo-diff-max", "--result", "--time-control",
+                  "--look-for", "--or", "--exclude", "--mirror", "--first-move", "--length",
+                  "--last-move", "--move-numbering", "--records"}
+ALLOWED_FLAGS = {"--ignore-colours", "--ignore-colors", "--wins-only", "--not", "--text",
+                 "--include-variations"}
 
 # Match the actual reader's mandatory/optional members, not merely suffixes
 # occurring somewhere in the same directory. Include annotations and optional
@@ -94,12 +96,92 @@ def validate_args(flags):
             raise ValueError("manifest contains unsupported or execution-related arguments")
 
 
-def run_case(cli, db, case, manifest_dir, threads, mode, expected_records):
+def compare_membership(actual, expected, records, sample_limit=32):
+    """Merge two ordered ID streams in bounded memory; stream SHA-256 of exact
+    missing and extra physical-ID streams alongside bounded samples."""
+    valid = True
+
+    def ordered(lines):
+        nonlocal valid
+        previous = 0
+        for line in lines:
+            value = int(line.strip())
+            if not previous < value <= records:
+                valid = False
+            previous = value
+            yield value
+
+    left, right = iter(ordered(actual)), iter(ordered(expected))
+    a, e = next(left, None), next(right, None)
+    count = reference_count = missing = extra = 0
+    missing_sample, extra_sample = [], []
+    missing_hash, extra_hash = hashlib.sha256(), hashlib.sha256()
+    while a is not None or e is not None:
+        if a is not None and (e is None or a < e):
+            count += 1
+            extra += 1
+            extra_hash.update(f"{a}\n".encode("ascii"))
+            if len(extra_sample) < sample_limit:
+                extra_sample.append(a)
+            a = next(left, None)
+        elif e is not None and (a is None or e < a):
+            reference_count += 1
+            missing += 1
+            missing_hash.update(f"{e}\n".encode("ascii"))
+            if len(missing_sample) < sample_limit:
+                missing_sample.append(e)
+            e = next(right, None)
+        else:
+            count += 1
+            reference_count += 1
+            a, e = next(left, None), next(right, None)
+    return dict(count=count, reference_count=reference_count, missing=missing, extra=extra,
+                missing_sha256=missing_hash.hexdigest(), extra_sha256=extra_hash.hexdigest(),
+                missing_sample=missing_sample, extra_sample=extra_sample, ordered=valid)
+
+
+def validate_accountability(acc, manifest_dir, case_name):
+    """Validate Gate B accountability metadata and bind it to the evidence file."""
+    if not isinstance(acc, dict):
+        raise ValueError(f"missing accountability record for case {case_name}")
+    ev_rel = acc.get("evidence_file")
+    if not isinstance(ev_rel, str) or Path(ev_rel).is_absolute():
+        raise ValueError(f"evidence_file must be a relative path for {case_name}")
+    ev_path = (manifest_dir / ev_rel).resolve()
+    if sha256(ev_path) != acc.get("evidence_sha256"):
+        raise ValueError(f"accountability evidence fingerprint mismatch for {case_name}")
+    for key in ("missing_sha256", "extra_sha256"):
+        val = acc.get(key)
+        if not isinstance(val, str) or len(val) != 64:
+            raise ValueError(f"invalid {key} for {case_name}")
+    for key in ("missing_categories", "extra_categories"):
+        cats = acc.get(key)
+        if not isinstance(cats, dict) or any(type(v) is not int or v < 0 for v in cats.values()):
+            raise ValueError(f"invalid {key} for {case_name}")
+    ev_data = json.loads(ev_path.read_text(encoding="utf-8"))
+    ev_case = ev_data.get(case_name)
+    if not isinstance(ev_case, dict):
+        raise ValueError(f"evidence file missing case {case_name}")
+    if (ev_case.get("missing_sha256") != acc["missing_sha256"]
+            or ev_case.get("extra_sha256") != acc["extra_sha256"]
+            or ev_case.get("missing") != acc.get("expected_missing_accounted")
+            or ev_case.get("extra") != acc.get("expected_extra_accounted")
+            or ev_case.get("missing_categories") != acc["missing_categories"]
+            or ev_case.get("extra_categories") != acc["extra_categories"]
+            or ev_case.get("disjoint_verified") is not True
+            or ev_case.get("cbvault_defects") != acc.get("cbvault_defects")
+            or ev_case.get("unexplained") != acc.get("unexplained")):
+        raise ValueError(f"accountability record does not match bound evidence for {case_name}")
+
+
+def run_case(cli, db, case, manifest_dir, threads, mode, expected_records, gate_mode="canonical"):
     flags = case["args"]
     validate_args(flags)
     reference = (manifest_dir / case["ids_file"]).resolve()
     if sha256(reference) != case["ids_sha256"]:
         raise ValueError("reference ID fingerprint mismatch")
+    if gate_mode == "accountability":
+        validate_accountability(case.get("accountability"), manifest_dir, case["name"])
     command = [str(cli), "search", str(db), *flags, "--threads", str(threads), "--ids-only", "--limit", "0"]
     if mode == "positioned":
         command += ["--no-mmap"]
@@ -108,19 +190,8 @@ def run_case(cli, db, case, manifest_dir, threads, mode, expected_records):
     env.pop("CBVAULT_MMAP", None)
     with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as err, reference.open(encoding="utf-8") as gold:
         proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=err, text=True, env=env)
-        count = 0
-        previous = 0
-        mismatch = False
         try:
-            for actual, expected in itertools.zip_longest(proc.stdout, gold):
-                if actual is None or expected is None:
-                    mismatch = True
-                    continue
-                aid, eid = int(actual.strip()), int(expected.strip())
-                if aid != eid or eid <= previous or eid > expected_records:
-                    mismatch = True
-                previous = eid
-                count += 1
+            membership = compare_membership(proc.stdout, gold, expected_records)
         except BaseException:
             proc.kill()
             proc.wait()
@@ -130,11 +201,29 @@ def run_case(cli, db, case, manifest_dir, threads, mode, expected_records):
         code = proc.wait()
         err.seek(0)
         stats = json.loads(err.read())
-    passed = (code == 0 and not mismatch and stats["complete"] is True
-              and count == case["expected_count"] == stats["matches"]
-              and stats["records"] == expected_records
-              and stats["failed"] == case.get("expected_failed", 0))
-    return dict(case=case["name"], mode=mode, threads=threads, count=count, stats=stats, passed=passed)
+    base_ok = (code == 0 and membership["ordered"] and stats["complete"] is True
+               and membership["count"] == stats["matches"]
+               and membership["reference_count"] == case["expected_count"]
+               and stats["records"] == expected_records
+               and stats["failed"] == case.get("expected_failed", 0))
+    if gate_mode == "accountability":
+        acc = case["accountability"]
+        miss_sum = sum(acc["missing_categories"].values())
+        extra_sum = sum(acc["extra_categories"].values())
+        passed = (base_ok
+                  and acc.get("disjoint_verified") is True
+                  and acc.get("cbvault_defects") == 0
+                  and acc.get("unexplained") == 0
+                  and acc.get("expected_missing_accounted") == membership["missing"]
+                  and acc.get("expected_extra_accounted") == membership["extra"]
+                  and acc["missing_sha256"] == membership["missing_sha256"]
+                  and acc["extra_sha256"] == membership["extra_sha256"]
+                  and miss_sum == membership["missing"]
+                  and extra_sum == membership["extra"])
+        return dict(case=case["name"], mode=mode, threads=threads, **membership,
+                    accountability=acc, stats=stats, passed=passed)
+    passed = base_ok and not membership["missing"] and not membership["extra"]
+    return dict(case=case["name"], mode=mode, threads=threads, **membership, stats=stats, passed=passed)
 
 
 def main():
@@ -142,25 +231,38 @@ def main():
     p.add_argument("--manifest", required=True, type=Path)
     p.add_argument("--cli", required=True, type=Path)
     p.add_argument("--report", required=True, type=Path)
+    p.add_argument("--position-only", action="store_true",
+                   help="Diagnostic subset: run only position cases from independently mapped datasets")
+    p.add_argument("--gate", choices=["canonical", "accountability"], default="canonical",
+                   help="Gate A (canonical: exact 0-diff vs independent oracle) or Gate B (accountability: 100%% audited discrepancy proof vs raw ChessBase)")
     args = p.parse_args()
     if not args.manifest.is_absolute() or not args.report.is_absolute():
         p.error("use absolute private paths")
     m = json.loads(args.manifest.read_text())
-    if m.get("schema") != 1 or m.get("oracle") != "independent-chessbase":
-        p.error("manifest must declare independent ChessBase reference provenance")
+    valid_oracles = {"independent-chessbase"} if args.gate == "accountability" else {"independent-chessbase", "independent-canonical"}
+    if m.get("schema") != 1 or m.get("oracle") not in valid_oracles:
+        p.error(f"manifest must declare valid independent oracle provenance for gate {args.gate}")
     datasets = m["datasets"]
     by_role = {d["role"]: d for d in datasets}
-    if len(by_role) != len(datasets) or set(by_role) != {"classic", "native", "special"}:
+    roles = {"classic", "native", "special"}
+    if len(by_role) != len(datasets) or not by_role or not set(by_role).issubset(roles):
+        p.error("invalid or duplicate source roles")
+    if not args.position_only and set(by_role) != roles:
         p.error("manifest requires classic, native and special source sets")
     # Existing private acceptance and query acceptance must use identical main databases.
     for role, variable in [("classic", "CBVAULT_TEST_DB"), ("native", "CBVAULT_TEST_DB_2CBH")]:
+        if role not in by_role:
+            continue
         path = Path(os.environ[variable]).resolve()
         suffix = ".cbh" if role == "classic" else ".2cbh"
         header = path if path.suffix.lower() == suffix else Path(str(path) + suffix)
         if Path(by_role[role]["db"]).resolve() != header.resolve():
             p.error("query manifest source does not match existing private acceptance")
     results = []
-    report = {"schema": 1, "scope": "private membership gate (not performance gate)", "passed": False, "results": results}
+    report = {"schema": 1,
+              "gate": args.gate,
+              "scope": "private position diagnostic" if args.position_only else "private membership gate (not performance gate)",
+              "passed": False, "results": results}
     try:
         for dataset in datasets:
             db = Path(dataset["db"])
@@ -171,7 +273,12 @@ def main():
                 raise ValueError("duplicate case names")
             coverage = {k for c in cases for k in c["covers"]}
             required = REQUIRED | (NATIVE if dataset["role"] == "native" else set()) if dataset["role"] != "special" else {"mate","stalemate","check","chess960","custom_setup","corrupt"}
-            if not required.issubset(coverage):
+            if args.position_only:
+                cases = [case for case in cases if set(case["args"]) & {"--look-for", "--or", "--exclude"}]
+                if not cases:
+                    raise ValueError(f"no position cases for {dataset['role']}")
+                dataset["cases"] = cases
+            elif not required.issubset(coverage):
                 raise ValueError(f"missing cases for {dataset['role']}: {sorted(required-coverage)}")
             if not dataset.get("reference_revision") or not dataset.get("id_mapping"):
                 raise ValueError("missing independent oracle revision/ID mapping")
@@ -199,7 +306,7 @@ def main():
             for mode in ("mapped", "positioned"):
                 for threads in sorted({1,4,min(10,os.cpu_count() or 1)}):
                     for case in cases:
-                        row = run_case(args.cli.resolve(), db, case, args.manifest.parent, threads, mode, n)
+                        row = run_case(args.cli.resolve(), db, case, args.manifest.parent, threads, mode, n, args.gate)
                         row["dataset"] = dataset["role"]
                         results.append(row)
                         print(f"{dataset['role']} {case['name']} {mode} {threads}: {'PASS' if row['passed'] else 'FAIL'}", flush=True)

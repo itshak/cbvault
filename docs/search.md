@@ -1,8 +1,8 @@
-# Searching a database: the "Game data" page
+# Searching a database: the "Game data" and "Position" pages
 
-`cbvault::query` answers the supported fields of the **Game data** page of ChessBase's
-search dialog, combined, over a raw classic (`.cbh`) or 2CBH (`.2cbh`)
-database. `cbvault search` is the same query from the command line.
+`cbvault::query` answers the supported fields of the **Game data** and
+**Position** pages of ChessBase's search dialog, combined, over a raw classic
+(`.cbh`) or 2CBH (`.2cbh`) database. `cbvault search` is the same query from the command line.
 
 ```rust,no_run
 use cbvault::bridge::{Database, Range};
@@ -54,6 +54,76 @@ removed, so `gonzalez` finds `González` and the decomposed Latin spelling. Cano
 
 A bridge `Filter` can be added as one more criterion with
 `GameDataQuery::extra`.
+
+## The "Position" page
+
+`GameDataQuery::position` (a `PositionQuery`) adds the "Position" page: a
+partial position that must stand on the board at some point of the main line.
+It combines with every field above, which are checked first, on the header.
+
+```bash
+cbvault search "Mega Database 2026.2cbh" --look-for "Bh7 kg8" --mirror v \
+  --elo 2600- --elo-mode both --result 1-0
+```
+
+| Dialog | `PositionQuery` | `cbvault search` | Meaning |
+|---|---|---|---|
+| "Look for" board | `look_for` (`Fragment`) | `--look-for BOARD` | Every man set stands on its square; other squares are free |
+| "Or" board | `or` | `--or BOARD` | At least one of its men stands on its square, together with "Look for". A square may hold several men |
+| "Exclude" board | `exclude` | `--exclude BOARD` | None of its men stands on its square. A square may hold several men |
+| White and black jokers | `Man::Any(colour)` | `X`, `x` | Any man of that colour, pawn or piece |
+| Mirror: Horizontal | `mirror_horizontal` | `--mirror h` | Also the fragment reflected across the horizontal axis (1↔8), with the colours swapped |
+| Mirror: Vertical | `mirror_vertical` | `--mirror v` | Also the fragment reflected across the vertical axis (a↔h). Both boxes add the reflection through the centre as well |
+| First, Last | `first`, `last` | `--first-move N`, `--last-move N` | Bounded inclusive move window `First..=Last` (defaults 1 and 40). Both initial and final positions are evaluated whenever their move number lies in `First..=Last`. `Last` is never silently expanded and no extra White move beyond `Last` is searched |
+| Move numbering | `numbering` (`MoveNumbering`) | `--move-numbering fen\|relative` | `fen` (default) uses the initial FEN fullmove number; `relative` starts at move 1 regardless of the initial FEN counter. The initial board has that label; subsequent boards use the number of the move just played. Both sides of move 1 belong to move 1, and the next move number increments after Black, including a null move |
+| Length | `length` | `--length N` | The fragment stands in this many consecutive counted positions (plies) within `First..=Last` (a persistence run cannot start before `First` or extend past `Last`). Each position may match a different enabled mirror orientation (confirmed against ChessBase 26). Default 1 |
+| Variations | `include_variations` | `--include-variations` | Also search variation branches with branch-local move numbering and persistence state (persistence never spans unrelated branches; matching game IDs are deduplicated). Default `false` (main line only) |
+| Record scope | `GameDataQuery::record_scope` (`RecordScope`) | `--records games\|analysis\|all` | Playable record kinds: `games` (default, `RecordKind::Game`), `analysis` (`RecordKind::Analysis`), or `all` (games and analysis). Deleted records and guiding texts are always excluded |
+| Sacrifice | `sacrifice` | `--sacrifice` | Refused with `QueryError::Unsupported`: no independently specified sacrifice algorithm is implemented |
+
+`BOARD` is men and squares separated by spaces or commas: `KQRBNP` are White's
+pieces, `kqrbnp` Black's, `X` and `x` the jokers; one letter may take several
+squares (`Kg1 Rf1 Pf2g2h2 bh7`). `parse_fragment` reads the same text.
+
+By default, only the **main line** of live game records (`RecordScope::Games`)
+is searched, from its start position. Set `record_scope: RecordScope::GamesAndAnalysis`
+(`--records all`) to include analysis records, and `include_variations: true`
+(`--include-variations`) to search variations. Missing metadata on analysis
+records never silently satisfies header criteria (such as Elo, players, date,
+or ECO). A board with two men on one "Look for" square, empty boards, First
+after Last, or combining `--text` with a non-default record scope are refused
+with `QueryError::Invalid`.
+
+The fragment compiles to bitboards, one set per orientation, so testing a
+position is a dozen integer operations. The main line is replayed with the
+same walk as the ending stage, and stops as soon as the answer is known: at
+the first match (including the validated start board, before decoding moves, unless the final position is also asked for), when the configured window is exhausted, or at the end of the main line.
+
+Measured on Mega Database 2026 (2CBH, 11,740,862 records), warm,
+`CBVAULT_QUERY_REPORT=1 cargo bench -p cbvault --bench query`:
+
+| Query | Matches | 1 thread | 10 threads |
+|---|---:|---:|---:|
+| White bishop on h7, moves 1-40 (replays every game) | 211,902 | 44.680 s | 7.120 s |
+| White pawn on e2, move 1 (stops after the first move) | 11,737,194 | 2.597 s | 0.448 s |
+| White bishop on h7, Elo ≥ 2700 both (the header stage keeps 35,561) | 611 | 0.440 s | 0.084 s |
+
+A fragment over the whole database costs about what a full main-line replay
+costs (ADR-007 §3); header criteria in the same query cut it to the games they
+keep. An ending-only query keeps its own sink: "mate, 2025 on" measured
+2.70 s / 0.416 s before this change and 2.67 s / 0.407 s after (one / ten
+threads, mean of three alternating runs). On the 20,000-game fixture, one
+thread: `query_mate_1_thread` 3.60 ms before, 3.53 ms after;
+`query_position_1_thread` 4.01 ms.
+
+The public native-corpus CI additionally measures the candidate position search
+on both generations, in mapped/positioned mode with 1/4 workers, comparing exact
+ordered membership fingerprints within each generation and match counts across
+the equivalent corpora. Integration PR CI also alternates candidate and original
+contributor binaries on common queries, records membership differences
+and records median timings. Canonical bounds intentionally differ from legacy
+heuristics. Timings are
+diagnostics, not universal speed gates.
 
 ## How it runs
 
@@ -109,14 +179,52 @@ Run `scripts/query-paired-bench.py --report /absolute/private/report.json` for t
   query refuses it rather than guessing.
 - **Good games / Beautiful games**: which header, flag or medal bits ChessBase
   uses is not established; they are not offered.
-- **In repertoire** needs a position search, which this page does not cover.
-- Matching rules compared with ChessBase's own counts on Mega Database 2026 so
-  far, all equal: White `Carlsen` (4,363 games), White `Carlsen` and Black
-  `Caruana` with ignored colours (212), White `Gonzalez` without the accent
-  (22,438) and Annotator `Kasparov` (67). Still to compare: "wins only", the
-  Elo modes with a missing rating, whether "Difference" is an upper or a lower
-  bound, whether "Check" includes mate, a tournament text in the middle of
-  a title, mixed score/ending selections, and missing/unknown time-control flags.
+- **In repertoire** needs a repertoire database's positions; it is not offered yet.
+- **Sacrifice** on the "Position" page: ChessBase's own look-ahead, refused.
+- The **Position** page implements canonical, format- and index-independent
+  semantics: a bounded inclusive move window `First..=Last`, explicit
+  `MoveNumbering::Fen` / `Relative`, explicit `RecordScope` (`Games`,
+  `Analysis`, `GamesAndAnalysis`), and optional branch-local
+  `include_variations`. CBVault deliberately does **not** reproduce
+  independently demonstrated ChessBase search bugs observed during private
+  acceptance on Mega Database 2026: (1) ignoring `First` on indexed `.2cbh`
+  databases while honoring `First` on unindexed PGN; (2) silently expanding
+  `Last` to `max(Last, First + 1)`; (3) searching White's move `end + 1`
+  except when a game ends on that exact ply; and (4) conflating 0-based ply
+  counting with turn handling on Black-to-move custom setups. Historical
+  contributor spot-check counts from PR #11 are preserved in the table below
+  for reference; independent Gate A (canonical `python-chess` oracle) and
+  Gate B (100% ChessBase discrepancy accountability) verify zero CBVault
+  defects and zero unexplained discrepancies across all eleven searches.
+
+  | Search (defaults unless stated) | ChessBase | cbvault |
+  |---|---:|---:|
+  | wBh7, Horizontal | 344,642 | 344,630 |
+  | wBh7, Vertical | 395,103 | 395,089 |
+  | wBc4, Or wNf5 | 47,245 | 47,244 |
+  | wPe2, Last 1 | 11,737,625 | 11,737,194 |
+  | wPe4 bPe5 wNf3, Last 1 | 1,323,164 | 1,323,125 |
+  | wPe4 bPe5 wNf3, Last 2 | 1,323,164 | 1,323,125 |
+  | wKg1, Last 5 | 2,125,503 | 2,125,073 |
+  | wKg1, Last 10 | 7,308,826 | 7,308,249 |
+  | bKg8, Last 10 | 6,702,349 | 6,701,773 |
+  | wKg1, First 10, Last 10 | 7,794,831 | 7,794,229 |
+  | wKg1, First 10, Last 40 | 9,239,530 | 9,239,209 |
+
+  Independent exact-membership verification against ChessBase 26 across all
+  eleven searches on a current Mega Database 2026 snapshot accounted for 100%
+  of the remaining differences: (1) ChessBase includes `Analysis` records while
+  `cbvault` defaults to `RecordScope::Games` (`--records all` opts in); (2)
+  ChessBase's native-database search counts plies from 0 regardless of a custom
+  FEN's starting move number or side to move (and ignores `First` on indexed
+  native databases, while honoring `First` on unindexed PGN); and (3) ChessBase
+  silently extends `Last` to `max(Last, First + 1)` and searches White's extra
+  move `end + 1`. A genuine defect in White null-move move-number tracking (five
+  games on the licensed corpus) was fixed in `MainLine` with synthetic classic
+  and 2CBH regressions. See
+  [ADR-009](../openspec/adr/009-canonical-chess-search-semantics.md) and
+  [search-validation.md](search-validation.md) for the complete architecture
+  record, 11-case validation tables, Gate A/B results, and paired benchmarks.
 
 ## Local reference manifest (private only)
 
@@ -124,6 +232,7 @@ The private membership gate requires `CBVAULT_QUERY_GOLD_MANIFEST`, an absolute
 JSON path on the licensed database host. Do not commit it. Schema 1 has
 `oracle: "independent-chessbase"` and a `datasets` array with roles classic,
 native and special. Each dataset has `db` (absolute header path), `records`,
+(one-based searchable records, excluding reserved file header slot 0),
 `reference_revision`, `id_mapping` (description of how reference game IDs were
 mapped to physical 1-based CBVault records), `members` (all member paths and
 SHA-256 hashes), and `cases`. Fingerprint the actual same-stem reader
@@ -142,7 +251,19 @@ Use the same licensed main databases as existing private gold tests. The
 script checks source and reference fingerprints, exact ordered membership,
 counts and failure diagnostics across mapped/positioned reads and 1/4/10
 workers (bounded by available hardware). This is a correctness gate, not a
-substitute for private paired performance and resource acceptance.
+substitute for private paired performance and resource acceptance. Position
+criteria can be included in the manifest; `--position-only` runs just those
+cases on one or more independently fingerprinted sources as a diagnostic,
+not as a substitute for the full gate. Reports give exact missing/extra
+counts, streaming SHA-256 digests (`missing_sha256`, `extra_sha256`), and
+bounded samples of physical IDs for local adjudication.
+
+For **Gate B** (`--gate accountability`), each manifest case includes an
+`accountability` object referencing a local `evidence_file` (with its SHA-256)
+that binds the exact `missing_sha256` and `extra_sha256` streams to mutually
+exclusive, collectively exhaustive `missing_categories` / `extra_categories`
+(`disjoint_verified: true`, `cbvault_defects: 0`, `unexplained: 0`). Replacing
+a single disputed ID while preserving the total count fails the gate.
 
 ## Continuous GitHub acceptance
 

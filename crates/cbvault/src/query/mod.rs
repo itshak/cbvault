@@ -7,15 +7,18 @@
 //! rating difference, the result boxes including mate, stalemate and check,
 //! guiding texts, "any text" with "not", and the time control. Every field is
 //! optional and every field set must hold: an empty query is every game.
+//! [`GameDataQuery::position`] adds the "Position" page: a partial position
+//! ([`PositionQuery`]).
 //!
 //! [`search`] answers it in two stages:
 //!
 //! 1. **The header stage** compiles the names to entity-id sets once (ADR-007
 //!    §2), then scans the header file in parallel, comparing integers. It
 //!    never opens the moves file.
-//! 2. **The ending stage** runs only when mate, stalemate or check is asked
-//!    for, and only on the games the first stage kept: it replays each main
-//!    line with `gigachess` and looks at the final position.
+//! 2. **The replay stage** runs only when mate, stalemate or check, or a
+//!    position, is asked for, and only on the games the first stage kept: it
+//!    replays each main line once with `gigachess`, tests the fragment on
+//!    its positions and looks at the final one.
 //!
 //! The module sits beside [`crate::bridge::search`] and builds only on the
 //! bridge's public API, so a caller can mix the two: a resolved
@@ -26,6 +29,7 @@ mod ending;
 mod header;
 pub(crate) mod names;
 mod parse;
+mod position;
 mod scan;
 mod text;
 
@@ -35,9 +39,26 @@ use cbvault_format::game::Tournament;
 use crate::bridge::{Database, Filter, Range};
 
 pub use ending::Ending;
-pub use parse::{ParseError, parse_range};
+pub use parse::{ParseError, parse_fragment, parse_range};
+pub use position::{Fragment, Man, MoveNumbering, PositionQuery};
 pub use scan::{Found, QueryPagePlan, QueryPlan, SearchOptions, search, search_with, search_with_context};
 pub use text::TextMatch;
+
+/// Which playable chess record kinds a query searches.
+///
+/// Deleted records are always excluded. Guiding texts are selected separately
+/// via [`GameDataQuery::text_records`] and are never treated as playable chess
+/// positions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RecordScope {
+    /// Live game records only (`RecordKind::Game`). Default.
+    #[default]
+    Games,
+    /// Live analysis / position-only records (`RecordKind::Analysis`).
+    Analysis,
+    /// Both live game and analysis records (`RecordKind::Game | RecordKind::Analysis`).
+    GamesAndAnalysis,
+}
 
 /// The "Game data" page of ChessBase's search dialog.
 ///
@@ -79,14 +100,20 @@ pub struct GameDataQuery {
     /// "Result": the boxes Mate, Stalemate and Check, about the final position.
     /// None ticked is no criterion.
     pub endings: Endings,
-    /// "Text": search the guiding texts instead of the games.
+    /// "Text": search the guiding texts instead of playable chess records.
     pub text_records: bool,
+    /// Which playable chess record kinds to search (`Games`, `Analysis`, or
+    /// `GamesAndAnalysis`). Cannot be combined with `text_records: true` when
+    /// set to a non-default scope.
+    pub record_scope: RecordScope,
     /// "Any text", with "Not".
     pub any_text: Option<AnyText>,
     /// "Time control".
     pub time_control: Option<TimeControl>,
     /// A filter of the bridge's own vocabulary, combined with the rest.
     pub extra: Option<Filter>,
+    /// The "Position" page: a partial position of the main line.
+    pub position: Option<PositionQuery>,
 }
 
 /// A player line of the dialog: last name, forename, or both.
@@ -353,6 +380,9 @@ impl GameDataQuery {
         if self.wins_only && self.white.is_blank() {
             return invalid("wins only needs a White player");
         }
+        if let Some(position) = &self.position {
+            position.validate()?;
+        }
         if self.any_text.as_ref().is_some_and(|a| a.text.trim().is_empty()) {
             return invalid("any text must not be blank");
         }
@@ -369,7 +399,9 @@ impl GameDataQuery {
                 || !self.results.is_any()
                 || self.endings.is_set()
                 || self.any_text.is_some()
-                || self.time_control.is_some())
+                || self.time_control.is_some()
+                || self.position.is_some()
+                || self.record_scope != RecordScope::Games)
         {
             return invalid("guiding text supports date and extra filter only");
         }
