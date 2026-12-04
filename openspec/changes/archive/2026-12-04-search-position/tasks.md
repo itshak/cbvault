@@ -40,4 +40,4 @@
 - [x] 5.11 Verify public cross-generation ordered fragment memberships, independent PGN matcher (44 case/format checks), full 25,000-game exact-key oracle (24 configurations) and public audit tooling.
 - [x] 5.12 Run synthetic external-ID, divergent-export, and Gate B exact-discrepancy-identity negative controls in CI (`test-query-private-acceptance.py` 9/9 PASS, `test-position-audit.py` PASS).
 
-- [ ] 5.13 Revalidate final integration against published GigaChess 0.3.1 (public CI, private Gate A/B, database verification, paired measurements).
+- [x] 5.13 Revalidate against published GigaChess 0.3.1: 8/8 hosted jobs, 40/40 server position tests, private Gate A 22/22, Gate B 66/66, whole-database verification zero failures, exact-membership paired upgrade measurements. PR #12 merged at eb3e8a3.

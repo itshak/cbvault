@@ -9,9 +9,20 @@ The project is pre-1.0.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-04
+
+### Breaking
+
+- Exhaustive `GameDataQuery` struct literals must include the new `position` and `record_scope` fields (or use `..Default::default()`). See [the search guide](docs/search.md). Existing header-only defaults are preserved.
+
 ### Added
 
 - **Canonical "Position" search.** `GameDataQuery::position` takes a `PositionQuery`: "Look for", "Or" and "Exclude" boards of men (a piece, or a colour-specific joker), horizontal and vertical mirrors, bounded inclusive `First..=Last` move windows, consecutive-position `Length`, `MoveNumbering` (`Fen` or `Relative`), and optional branch-local `include_variations`. `GameDataQuery::record_scope` (`RecordScope::Games`, `Analysis`, or `GamesAndAnalysis`) controls playable record eligibility. The fragment compiles to bitboards and is evaluated in the same single replay pass as mate, stalemate and check, stopping early once settled. "Sacrifice" is refused as unsupported. `cbvault search` gains `--look-for`, `--or`, `--exclude`, `--mirror`, `--first-move`, `--length`, `--last-move`, `--move-numbering`, `--include-variations`, and `--records`; `parse_fragment` reads the same board text (`Kg1 Rf1 Pf2g2h2 bh7`). Also fixes White null-move move-number tracking in position replay and updates GigaChess to 0.3.1, which corrects the upstream fullmove counter.
+
+### Validation and contributors
+
+- Position search originates from [Tulio Vianna's PR #11](https://github.com/itshak/cbvault/pull/11), integrated with maintainer improvements in PR #12.
+- Canonical semantics and independent validation are documented in [ADR-009](openspec/adr/009-canonical-chess-search-semantics.md) and [search validation](docs/search-validation.md). Both native formats have public synthetic regression coverage; the private Mega acceptance uses independently collected ChessBase references and exact discrepancy fingerprints.
 
 ## [0.3.0] - 2026-11-30
 

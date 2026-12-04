@@ -241,6 +241,11 @@ comparison, not a new exhaustive benchmark of every supported search option.
 
 The supplemental server-side public-corpus audit reached verified fixture
 fingerprints after the targeted Rust tests but exceeded its 300-second
-execution budget; it is not recorded as a pass. The hosted native-corpus
-checks remain the final public benchmark gate. No private source data or
+execution budget; it is not recorded as a pass. Hosted native-corpus checks subsequently passed on `671014d`:
+[native smoke and extreme](https://github.com/itshak/cbvault/actions/runs/47241618143)
+(96/96 position benchmark configurations, 46/46 independent fragment checks
+and 24/24 full 25,000-game exact-key configurations);
+[functional CI](https://github.com/itshak/cbvault/actions/runs/47241618350)
+passed all six jobs. PR #12 merged into main at `eb3e8a3` with the
+contributor commits preserved. No private source data or
 membership fingerprints are published.
