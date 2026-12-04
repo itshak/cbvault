@@ -16,4 +16,4 @@ without replacing native storage or readers.
 
 ## Non-goals
 No ChessBase writes, no wrapper library, no publication, no main merge,
-no new contributor policy, no BlindBase production migration.
+no new contributor policy, no downstream production migration.
