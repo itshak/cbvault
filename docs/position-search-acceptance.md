@@ -81,13 +81,17 @@ Investigate the Pe2 differences first: classify discrepant IDs as live games,
 analysis, deleted/guiding text, custom setups, malformed initial boards,
 corrupt move streams or mapping differences. Compare the original contributor
 revision with the candidate to isolate the initial-board early-stop effect.
-Do not include analysis records by changing the public API until independent
-ChessBase evidence establishes the intended eligibility. Strict move windows
-are a separate library contract, not a ChessBase parity claim.
+See [ADR-009](../openspec/adr/009-canonical-chess-search-semantics.md) for the
+canonical search contract (`RecordScope`, `MoveNumbering`, exact bounded
+`First..=Last`) and [search-validation.md](search-validation.md) for the
+completed 11-case Mega Database 2026 validation report.
 
-A release decision requires exact memberships or individually explained
-differences, public CI, and fresh performance measurements. Preserve the
-contributor's original results as historical measurements.
+A release decision requires Gate A (100% exact parity against independent
+`python-chess` replay), Gate B (`--gate accountability` binding exact streaming
+SHA-256 fingerprints of ordered missing/extra IDs to mutually exclusive,
+collectively exhaustive discrepancy evidence with `cbvault_defects == 0` and
+`unexplained == 0`), public CI, and fresh paired performance measurements.
+Preserve the contributor's original results as historical measurements.
 
 ## Automated local audit
 
@@ -181,11 +185,13 @@ Never require a full Mega index rebuild to start this investigation.
 
 ## Merge gate
 
-Public tests, including the paired benchmarks, passed at bff110a (all eight jobs). Keep the
-licensed comparison task open until complete independent ID lists, controlled
-ChessBase behavior, and an explanation or regression fix for every difference
-are available. Strict mode is separately specified; do not silently change it
-to imitate unexpected commercial search behavior.
+Public tests, including the paired benchmarks and cross-generation mapped and
+positioned (`CBVAULT_NO_MMAP=1`) regression suites, run automatically in GitHub
+CI. Canonical bounded `First..=Last` semantics are enforced everywhere per
+[ADR-009](../openspec/adr/009-canonical-chess-search-semantics.md); do not
+reintroduce commercial search bugs to imitate ChessBase's indexed quirks.
+See [search-validation.md](search-validation.md) for the completed Gate A,
+66-check Gate B, and paired benchmark results.
 
 For an executable exact-key replay comparator (one unique source ID per line):
 

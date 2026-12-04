@@ -129,6 +129,74 @@ class ManifestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             trial("1\n4\n")
 
+    def test_gate_b_exact_discrepancy_identity_and_negative_controls(self):
+        import hashlib
+        # Reference has [1, 2, 3]; actual has [1, 3, 5] -> missing=[2], extra=[5].
+        ref = self.root / "cb.ids"
+        ref.write_text("1\n2\n3\n", encoding="utf-8")
+        miss_sha = hashlib.sha256(b"2\n").hexdigest()
+        extra_sha = hashlib.sha256(b"5\n").hexdigest()
+        ev = self.root / "evidence.json"
+        ev_entry = {
+            "missing": 1,
+            "extra": 1,
+            "missing_sha256": miss_sha,
+            "extra_sha256": extra_sha,
+            "missing_categories": {"chessbase_extra_white_move_after_window": 1},
+            "extra_categories": {"chessbase_omits_final_ply": 1},
+            "disjoint_verified": True,
+            "cbvault_defects": 0,
+            "unexplained": 0,
+        }
+        ev.write_text(json.dumps({"case1": ev_entry}), encoding="utf-8")
+        case = {
+            "name": "case1",
+            "args": ["--look-for", "Bc4"],
+            "ids_file": ref.name,
+            "ids_sha256": gate.sha256(ref),
+            "expected_count": 3,
+            "expected_failed": 0,
+            "accountability": {
+                "evidence_file": ev.name,
+                "evidence_sha256": gate.sha256(ev),
+                "expected_missing_accounted": 1,
+                "expected_extra_accounted": 1,
+                "missing_sha256": miss_sha,
+                "extra_sha256": extra_sha,
+                "missing_categories": {"chessbase_extra_white_move_after_window": 1},
+                "extra_categories": {"chessbase_omits_final_ply": 1},
+                "disjoint_verified": True,
+                "cbvault_defects": 0,
+                "unexplained": 0,
+            },
+        }
+        popen = subprocess.Popen
+        def run_with(actual_ids):
+            n = len([x for x in actual_ids.splitlines() if x.strip()])
+            payload = dict(complete=True, matches=n, records=6, failed=0)
+            source = "import sys;sys.stdout.write(" + repr(actual_ids) + ");sys.stderr.write(" + repr(json.dumps(payload)) + ");sys.exit(0)"
+            def fake(command, **kwargs):
+                return popen([sys.executable, "-c", source], **kwargs)
+            with patch.object(gate.subprocess, "Popen", side_effect=fake):
+                return gate.run_case(self.root / "unused", self.root / "db.cbh", case, self.root, 1, "mapped", 6, "accountability")
+
+        # Exact missing=[2], extra=[5] passes Gate B.
+        self.assertTrue(run_with("1\n3\n5\n")["passed"])
+        # Negative control 1: same missing/extra counts (1, 1), but extra ID swapped 5 -> 6!
+        res_swap_extra = run_with("1\n3\n6\n")
+        self.assertEqual((res_swap_extra["missing"], res_swap_extra["extra"]), (1, 1))
+        self.assertFalse(res_swap_extra["passed"])
+        # Negative control 2: same missing/extra counts (1, 1), but missing ID swapped 2 -> 3!
+        res_swap_missing = run_with("1\n2\n5\n")
+        self.assertEqual((res_swap_missing["missing"], res_swap_missing["extra"]), (1, 1))
+        self.assertFalse(res_swap_missing["passed"])
+        # Negative control 3: non-exhaustive categories (sum != missing) rejected.
+        case["accountability"]["missing_categories"] = {"chessbase_extra_white_move_after_window": 0}
+        ev_entry["missing_categories"] = {"chessbase_extra_white_move_after_window": 0}
+        ev.write_text(json.dumps({"case1": ev_entry}), encoding="utf-8")
+        case["accountability"]["evidence_sha256"] = gate.sha256(ev)
+        self.assertFalse(run_with("1\n3\n5\n")["passed"])
+
 
 if __name__ == "__main__":
     unittest.main()

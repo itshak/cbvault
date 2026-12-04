@@ -893,3 +893,322 @@ fn record_scope_controls_game_and_analysis_eligibility() {
     let bad = GameDataQuery { text_records: true, record_scope: RecordScope::GamesAndAnalysis, ..Default::default() };
     assert!(matches!(search(&db, &bad, 1), Err(QueryError::Invalid(_))));
 }
+
+/// Encodes a custom 2CBH setup section (`0xfffb ... 0xfffc`) for synthetic tests.
+fn twocbh_setup_words(
+    move_number: u16,
+    black_to_move: bool,
+    pieces: &[(&str, gigachess::Role, gigachess::Color)],
+) -> Vec<u16> {
+    use cbvault_chess::movetable::{Color as MColor, Piece as MPiece, encode_piece_word};
+    let mut out = vec![0xfffb, move_number, u16::from(black_to_move), 0];
+    for &(sq_name, role, color) in pieces {
+        let b = sq_name.as_bytes();
+        let sq = (b[1] - b'1') * 8 + (b[0] - b'a');
+        let mc = if color == gigachess::Color::White { MColor::White } else { MColor::Black };
+        let mp = match role {
+            gigachess::Role::King => MPiece::King,
+            gigachess::Role::Queen => MPiece::Queen,
+            gigachess::Role::Rook => MPiece::Rook,
+            gigachess::Role::Bishop => MPiece::Bishop,
+            gigachess::Role::Knight => MPiece::Knight,
+            gigachess::Role::Pawn => MPiece::Pawn,
+        };
+        let word = encode_piece_word(mc, mp, sq).expect("valid 2CBH piece word");
+        out.push(word);
+    }
+    out.push(0xfffc);
+    out
+}
+
+#[test]
+fn custom_fen_null_moves_boundaries_and_mirror_switch_agree_across_generations() {
+    use gigachess::{Color, Role};
+    let fen_btm10 = "4k3/8/8/8/8/8/4P3/4K3 b - - 0 10";
+    let fen_wtm10 = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 10";
+    let fen_mirror = "4k3/8/8/8/8/8/8/4K3 w - - 0 1";
+    let p_ep = [("e8", Role::King, Color::Black), ("e2", Role::Pawn, Color::White), ("e1", Role::King, Color::White)];
+    let p_kk = [("e8", Role::King, Color::Black), ("e1", Role::King, Color::White)];
+
+    // Classic CBH database
+    let mut cb = Builder::new();
+    // 1: Black-to-move move 10: 10...Kd8 11.e4 Ke8
+    let mut s1 = classic::start_position(&p_ep, true, 0, 0);
+    s1[3] = 10;
+    let b1 = gigachess::fen::parse_fen(fen_btm10).unwrap();
+    let t1 = [Tok::Mv("e8d8"), Tok::Mv("e2e4"), Tok::Mv("d8e8"), Tok::End];
+    cb.game(&classic::move_record(0x40 | 4, Some(&s1), None, &classic::encode(&b1, &t1, 4, false)));
+    // 2: White-to-move move 10 with White & Black null moves: 10.-- Kd8 11.e4 --
+    let mut s2 = classic::start_position(&p_ep, false, 0, 0);
+    s2[3] = 10;
+    let b2 = gigachess::fen::parse_fen(fen_wtm10).unwrap();
+    let t2 = [Tok::Mv("--"), Tok::Mv("e8d8"), Tok::Mv("e2e4"), Tok::Mv("--"), Tok::End];
+    cb.game(&classic::move_record(0x40 | 4, Some(&s2), None, &classic::encode(&b2, &t2, 4, false)));
+    // 3: Mixed mirror-orientation persistence: Ke1 -> Kd1 (vertical mirror Length=2)
+    let mut s3 = classic::start_position(&p_kk, false, 0, 0);
+    s3[3] = 1;
+    let b3 = gigachess::fen::parse_fen(fen_mirror).unwrap();
+    let t3 = [Tok::Mv("e1d1"), Tok::End];
+    cb.game(&classic::move_record(0x40 | 4, Some(&s3), None, &classic::encode(&b3, &t3, 4, false)));
+    // 4: Final position after White's move 2: 1.e4 e5 2.Nf3
+    let t4 = [Tok::Mv("e2e4"), Tok::Mv("e7e5"), Tok::Mv("g1f3"), Tok::End];
+    cb.game(&classic::move_record(0, None, None, &classic::encode(&Board::startpos(), &t4, 0, false)));
+    // 5: Final position after Black's move 2: 1.e4 e5 2.Nf3 Nc6
+    let t5 = [Tok::Mv("e2e4"), Tok::Mv("e7e5"), Tok::Mv("g1f3"), Tok::Mv("b8c6"), Tok::End];
+    cb.game(&classic::move_record(0, None, None, &classic::encode(&Board::startpos(), &t5, 0, false)));
+    let classic_temp = cb.write("query_cross_gen_edge_classic");
+
+    // Equivalent 2CBH database
+    let native_temp = cbvault_fixtures::TempDb::create("query_cross_gen_edge_native");
+    let mut nb = twocbh::Builder::new();
+    nb.player("White", "Test");
+    nb.player("Black", "Test");
+    nb.tournament_with_type("Test", "ISR", 0, 0);
+    let mut add_2cbh = |words: Vec<u16>| {
+        let off = nb.moves(1, &words);
+        let rec = nb.game(off);
+        twocbh::set_entities(rec, 0, 1, 0);
+        rec[0x30..0x40].copy_from_slice(&[0xff; 16]);
+    };
+    let mut w1 = twocbh_setup_words(10, true, &p_ep);
+    w1.extend(twocbh::words(&mut gigachess::fen::parse_fen(fen_btm10).unwrap(), "e8d8 e2e4 d8e8"));
+    w1.push(0xffff);
+    add_2cbh(w1);
+    let mut w2 = twocbh_setup_words(10, false, &p_ep);
+    w2.extend(twocbh::words(&mut gigachess::fen::parse_fen(fen_wtm10).unwrap(), "-- e8d8 e2e4 --"));
+    w2.push(0xffff);
+    add_2cbh(w2);
+    let mut w3 = twocbh_setup_words(1, false, &p_kk);
+    w3.extend(twocbh::words(&mut gigachess::fen::parse_fen(fen_mirror).unwrap(), "e1d1"));
+    w3.push(0xffff);
+    add_2cbh(w3);
+    add_2cbh(twocbh::words(&mut Board::startpos(), "e2e4 e7e5 g1f3"));
+    add_2cbh(twocbh::words(&mut Board::startpos(), "e2e4 e7e5 g1f3 b8c6"));
+    nb.write_to(&native_temp);
+
+    let db_cbh = Database::open(classic_temp.base()).expect("open cbh");
+    let db_2cbh = Database::open(native_temp.base()).expect("open 2cbh");
+
+    let queries: Vec<(&str, GameDataQuery, Vec<u32>)> = vec![
+        // Black-to-move FEN numbering: 10...Kd8 is move 10, 11.e4 is move 11.
+        (
+            "fen_btm_m10",
+            position(|p| {
+                p.look_for = board_of("Pe2 kd8");
+                (p.first, p.last) = (10, 10);
+            }),
+            vec![1, 2],
+        ),
+        (
+            "fen_btm_m11",
+            position(|p| {
+                p.look_for = board_of("Pe4 kd8");
+                (p.first, p.last) = (11, 11);
+            }),
+            vec![1, 2],
+        ),
+        // White + Black null moves on custom FEN move 10 do NOT drift move 11 to 12.
+        (
+            "fen_null_no_drift",
+            position(|p| {
+                p.look_for = board_of("Pe4 kd8");
+                (p.first, p.last) = (12, 12);
+            }),
+            vec![],
+        ),
+        // Relative numbering: start & move 1 = 1, next move = 2 (preserving Black-to-move turn!).
+        (
+            "rel_m1",
+            position(|p| {
+                p.look_for = board_of("Pe2 kd8");
+                (p.first, p.last) = (1, 1);
+                p.numbering = MoveNumbering::Relative;
+            }),
+            vec![1, 2],
+        ),
+        (
+            "rel_m2",
+            position(|p| {
+                p.look_for = board_of("Pe4 kd8");
+                (p.first, p.last) = (2, 2);
+                p.numbering = MoveNumbering::Relative;
+            }),
+            vec![1, 2],
+        ),
+        // Mixed mirror-orientation persistence: Ke1 -> Kd1 satisfies Ke1 + vertical mirror Length=2.
+        (
+            "mirror_switch",
+            position(|p| {
+                p.look_for = board_of("Ke1");
+                p.mirror_vertical = true;
+                p.length = 2;
+                p.last = 2;
+            }),
+            vec![3, 4, 5],
+        ),
+        // First respected & Last not silently extended: Nf3 arrives move 2, NOT move 1.
+        (
+            "last1_not_extended",
+            position(|p| {
+                p.look_for = board_of("Pe4 pe5 Nf3");
+                p.last = 1;
+            }),
+            vec![],
+        ),
+        (
+            "first2_last2_final_white",
+            position(|p| {
+                p.look_for = board_of("Pe4 pe5 Nf3");
+                (p.first, p.last) = (2, 2);
+            }),
+            vec![4, 5],
+        ),
+        (
+            "first2_last2_final_black",
+            position(|p| {
+                p.look_for = board_of("Pe4 pe5 Nf3 nc6");
+                (p.first, p.last) = (2, 2);
+            }),
+            vec![5],
+        ),
+        (
+            "first3_excludes_m2",
+            position(|p| {
+                p.look_for = board_of("Nf3");
+                (p.first, p.last) = (3, 10);
+            }),
+            vec![],
+        ),
+    ];
+    for (label, q, expected) in queries {
+        let cbh_ids = ids(&db_cbh, &q);
+        let twocbh_ids = ids(&db_2cbh, &q);
+        assert_eq!(cbh_ids, expected, "CBH mismatch for {label}");
+        assert_eq!(twocbh_ids, expected, "2CBH mismatch for {label}");
+        assert_eq!(cbh_ids, twocbh_ids, "cross-generation mismatch for {label}");
+    }
+}
+
+#[test]
+fn nested_and_sibling_variation_persistence_in_both_generations() {
+    // 1. e4 e5 2. Nf3 (2. Bc4 Nf6 (2... Bc5 3. d3)) Nc6 3. d3
+    let classic_toks = [
+        Tok::Mv("e2e4"),
+        Tok::Mv("e7e5"),
+        Tok::Var,
+        Tok::Mv("g1f3"),
+        Tok::Mv("b8c6"),
+        Tok::Mv("d2d3"),
+        Tok::End,
+        Tok::Mv("f1c4"),
+        Tok::Var,
+        Tok::Mv("g8f6"),
+        Tok::End,
+        Tok::Mv("f8c5"),
+        Tok::Mv("d2d3"),
+        Tok::End,
+    ];
+    let mut cb = Builder::new();
+    cb.game(&classic::move_record(0, None, None, &classic::encode(&Board::startpos(), &classic_toks, 0, false)));
+    let classic_temp = cb.write("query_nested_var_classic");
+
+    let mut b_main = Board::startpos();
+    let mut words = twocbh::words(&mut b_main, "e2e4 e7e5");
+    let mut b_var1 = b_main;
+    words.extend(twocbh::words(&mut b_main, "g1f3"));
+    words.push(0xfffd); // branch before 2.Nf3
+    words.extend(twocbh::words(&mut b_main, "b8c6 d2d3"));
+    words.push(0xffff); // end mainline
+    words.extend(twocbh::words(&mut b_var1, "f1c4"));
+    let mut b_var2 = b_var1;
+    words.extend(twocbh::words(&mut b_var1, "g8f6"));
+    words.push(0xfffd); // branch before 2...Nf6
+    words.push(0xffff); // end 2...Nf6
+    words.extend(twocbh::words(&mut b_var2, "f8c5 d2d3"));
+    words.push(0xffff); // end nested 2...Bc5 3.d3
+    let native_temp = twocbh_words_db("query_nested_var_native", &[words]);
+
+    let db_cbh = Database::open(classic_temp.base()).expect("open cbh");
+    let db_2cbh = Database::open(native_temp.base()).expect("open 2cbh");
+
+    let checks: Vec<(&str, GameDataQuery, Vec<u32>)> = vec![
+        // Nested variation Bc4 + bc5 + Pd3 on move 3: only with include_variations.
+        (
+            "nested_off",
+            position(|p| {
+                p.look_for = board_of("Bc4 bc5 Pd3");
+            }),
+            vec![],
+        ),
+        (
+            "nested_on",
+            position(|p| {
+                p.look_for = board_of("Bc4 bc5 Pd3");
+                (p.first, p.last) = (3, 3);
+                p.include_variations = true;
+            }),
+            vec![1],
+        ),
+        // Persistence carries from 2.Bc4 into nested 2...Bc5 -> 3.d3 (3 consecutive plies).
+        (
+            "nested_persist_3",
+            position(|p| {
+                p.look_for = board_of("Bc4");
+                (p.first, p.last, p.length) = (2, 3, 3);
+                p.include_variations = true;
+            }),
+            vec![1],
+        ),
+        // Persistence must NOT bridge sibling branches 2...Nf6 (1 ply) and 2...Bc5 (1 ply on move 2).
+        (
+            "sibling_no_bridge",
+            position(|p| {
+                p.or = board_of("nf6 bc5");
+                (p.first, p.last, p.length) = (2, 2, 2);
+                p.include_variations = true;
+            }),
+            vec![],
+        ),
+    ];
+    for (label, q, expected) in checks {
+        let cbh_ids = ids(&db_cbh, &q);
+        let twocbh_ids = ids(&db_2cbh, &q);
+        assert_eq!(cbh_ids, expected, "CBH mismatch for {label}");
+        assert_eq!(twocbh_ids, expected, "2CBH mismatch for {label}");
+    }
+}
+
+#[test]
+fn classic_record_scope_and_missing_metadata() {
+    use cbvault::bridge::Range;
+    use cbvault::query::{EloMode, EloQuery};
+    let line = [Tok::Mv("e2e4"), Tok::Mv("e7e5"), Tok::End];
+    let rec_bytes = classic::move_record(0, None, None, &classic::encode(&Board::startpos(), &line, 0, false));
+    let mut b = Builder::new();
+    // 1: Live game with Elo 2600/2500
+    let h1 = b.game(&rec_bytes);
+    h1[0x1f..0x21].copy_from_slice(&2600u16.to_be_bytes());
+    h1[0x21..0x23].copy_from_slice(&2500u16.to_be_bytes());
+    // 2: Live game with missing Elo (0/0)
+    b.game(&rec_bytes);
+    // 3: Deleted game (0x81)
+    let h3 = b.game(&rec_bytes);
+    h3[0] = 0x81;
+    // 4: Guiding text (0x03)
+    let h4 = b.game(&rec_bytes);
+    h4[0] = 0x03;
+    let temp = b.write("query_classic_record_scope");
+    let db = Database::open(temp.base()).expect("open");
+
+    let mut q = position(|p| p.look_for = board_of("Pe4"));
+    assert_eq!(ids(&db, &q), [1, 2]);
+    // Classic CBH has no Analysis record kind: returns empty without error.
+    q.record_scope = RecordScope::Analysis;
+    assert!(ids(&db, &q).is_empty());
+    // GamesAndAnalysis returns live games only (deleted 3 and guiding text 4 excluded).
+    q.record_scope = RecordScope::GamesAndAnalysis;
+    assert_eq!(ids(&db, &q), [1, 2]);
+    // Missing Elo on game 2 must NOT satisfy Elo >= 2000.
+    q.elo = Some(EloQuery { range: Range::at_least(2000), mode: EloMode::One });
+    assert_eq!(ids(&db, &q), [1]);
+}

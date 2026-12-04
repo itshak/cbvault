@@ -97,7 +97,8 @@ def validate_args(flags):
 
 
 def compare_membership(actual, expected, records, sample_limit=32):
-    """Merge two ordered ID streams in bounded memory; keep only small samples."""
+    """Merge two ordered ID streams in bounded memory; stream SHA-256 of exact
+    missing and extra physical-ID streams alongside bounded samples."""
     valid = True
 
     def ordered(lines):
@@ -114,16 +115,19 @@ def compare_membership(actual, expected, records, sample_limit=32):
     a, e = next(left, None), next(right, None)
     count = reference_count = missing = extra = 0
     missing_sample, extra_sample = [], []
+    missing_hash, extra_hash = hashlib.sha256(), hashlib.sha256()
     while a is not None or e is not None:
         if a is not None and (e is None or a < e):
             count += 1
             extra += 1
+            extra_hash.update(f"{a}\n".encode("ascii"))
             if len(extra_sample) < sample_limit:
                 extra_sample.append(a)
             a = next(left, None)
         elif e is not None and (a is None or e < a):
             reference_count += 1
             missing += 1
+            missing_hash.update(f"{e}\n".encode("ascii"))
             if len(missing_sample) < sample_limit:
                 missing_sample.append(e)
             e = next(right, None)
@@ -132,7 +136,42 @@ def compare_membership(actual, expected, records, sample_limit=32):
             reference_count += 1
             a, e = next(left, None), next(right, None)
     return dict(count=count, reference_count=reference_count, missing=missing, extra=extra,
+                missing_sha256=missing_hash.hexdigest(), extra_sha256=extra_hash.hexdigest(),
                 missing_sample=missing_sample, extra_sample=extra_sample, ordered=valid)
+
+
+def validate_accountability(acc, manifest_dir, case_name):
+    """Validate Gate B accountability metadata and bind it to the evidence file."""
+    if not isinstance(acc, dict):
+        raise ValueError(f"missing accountability record for case {case_name}")
+    ev_rel = acc.get("evidence_file")
+    if not isinstance(ev_rel, str) or Path(ev_rel).is_absolute():
+        raise ValueError(f"evidence_file must be a relative path for {case_name}")
+    ev_path = (manifest_dir / ev_rel).resolve()
+    if sha256(ev_path) != acc.get("evidence_sha256"):
+        raise ValueError(f"accountability evidence fingerprint mismatch for {case_name}")
+    for key in ("missing_sha256", "extra_sha256"):
+        val = acc.get(key)
+        if not isinstance(val, str) or len(val) != 64:
+            raise ValueError(f"invalid {key} for {case_name}")
+    for key in ("missing_categories", "extra_categories"):
+        cats = acc.get(key)
+        if not isinstance(cats, dict) or any(type(v) is not int or v < 0 for v in cats.values()):
+            raise ValueError(f"invalid {key} for {case_name}")
+    ev_data = json.loads(ev_path.read_text(encoding="utf-8"))
+    ev_case = ev_data.get(case_name)
+    if not isinstance(ev_case, dict):
+        raise ValueError(f"evidence file missing case {case_name}")
+    if (ev_case.get("missing_sha256") != acc["missing_sha256"]
+            or ev_case.get("extra_sha256") != acc["extra_sha256"]
+            or ev_case.get("missing") != acc.get("expected_missing_accounted")
+            or ev_case.get("extra") != acc.get("expected_extra_accounted")
+            or ev_case.get("missing_categories") != acc["missing_categories"]
+            or ev_case.get("extra_categories") != acc["extra_categories"]
+            or ev_case.get("disjoint_verified") is not True
+            or ev_case.get("cbvault_defects") != acc.get("cbvault_defects")
+            or ev_case.get("unexplained") != acc.get("unexplained")):
+        raise ValueError(f"accountability record does not match bound evidence for {case_name}")
 
 
 def run_case(cli, db, case, manifest_dir, threads, mode, expected_records, gate_mode="canonical"):
@@ -141,6 +180,8 @@ def run_case(cli, db, case, manifest_dir, threads, mode, expected_records, gate_
     reference = (manifest_dir / case["ids_file"]).resolve()
     if sha256(reference) != case["ids_sha256"]:
         raise ValueError("reference ID fingerprint mismatch")
+    if gate_mode == "accountability":
+        validate_accountability(case.get("accountability"), manifest_dir, case["name"])
     command = [str(cli), "search", str(db), *flags, "--threads", str(threads), "--ids-only", "--limit", "0"]
     if mode == "positioned":
         command += ["--no-mmap"]
@@ -166,20 +207,19 @@ def run_case(cli, db, case, manifest_dir, threads, mode, expected_records, gate_
                and stats["records"] == expected_records
                and stats["failed"] == case.get("expected_failed", 0))
     if gate_mode == "accountability":
-        acc = case.get("accountability")
-        if not isinstance(acc, dict):
-            raise ValueError(f"missing accountability record for case {case['name']}")
-        ev_path = (manifest_dir / acc["evidence_file"]).resolve()
-        if Path(acc["evidence_file"]).is_absolute() or sha256(ev_path) != acc["evidence_sha256"]:
-            raise ValueError(f"accountability evidence fingerprint mismatch for {case['name']}")
-        cats = acc.get("categories", {})
-        accounted_total = sum(cats.values()) if isinstance(cats, dict) else -1
+        acc = case["accountability"]
+        miss_sum = sum(acc["missing_categories"].values())
+        extra_sum = sum(acc["extra_categories"].values())
         passed = (base_ok
+                  and acc.get("disjoint_verified") is True
                   and acc.get("cbvault_defects") == 0
                   and acc.get("unexplained") == 0
                   and acc.get("expected_missing_accounted") == membership["missing"]
                   and acc.get("expected_extra_accounted") == membership["extra"]
-                  and accounted_total == membership["missing"] + membership["extra"])
+                  and acc["missing_sha256"] == membership["missing_sha256"]
+                  and acc["extra_sha256"] == membership["extra_sha256"]
+                  and miss_sum == membership["missing"]
+                  and extra_sum == membership["extra"])
         return dict(case=case["name"], mode=mode, threads=threads, **membership,
                     accountability=acc, stats=stats, passed=passed)
     passed = base_ok and not membership["missing"] and not membership["extra"]

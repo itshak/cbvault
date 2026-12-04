@@ -28,14 +28,14 @@
 ## 5. Maintainer integration acceptance
 
 - [x] 5.1 Evaluate the validated start board before decoding moves; retain ending-only behavior.
-- [x] 5.2 Expose an explicit strict move window alongside the default ChessBase-compatible window.
+- [x] 5.2 Expose an explicit strict move window (subsequently superseded by canonical bounded `First..=Last` semantics in 5.6 / ADR-009).
 - [x] 5.3 Add corrupt-first-move, strict-window and ordered visit/page regression cases, and run position tests in positioned-read CI.
-- [x] 5.4 Cross-platform CI on the integrated candidate (bff110a, 6/6 functional jobs and 2/2 paired jobs; rerun on final head).
+- [x] 5.4 Cross-platform CI on the integrated candidate (8/8 jobs green on `dd53dfd`; re-verified on final head).
 - [x] 5.5 Independent licensed ChessBase exact-membership comparisons, record-kind and replay-failure adjudication, Length/mirror semantics.
-- [x] 5.6 Final release acceptance (canonical bounded window, `MoveNumbering`, `RecordScope`, `include_variations`, Gate A 44/44 canonical oracle PASS, Gate B 30/30 ChessBase discrepancy-accountability PASS, paired Mega 2026 benchmarks green).
-- [x] 5.7 Add generated special-move, strict oracle, Chess960 and corrupt-alternative regressions.
+- [x] 5.6 Final release acceptance (canonical bounded window, `MoveNumbering`, `RecordScope`, `include_variations`, strengthened 1,213-record stratified Gate A 22/22 PASS, hardened exact-discrepancy-identity 66-check Gate B across all 11 Mega 2026 cases, paired Mega 2026 benchmarks, ADR-009, `docs/search-validation.md`, and standalone GigaChess issue draft).
+- [x] 5.7 Add generated special-move, strict oracle, Chess960, corrupt-alternative, and cross-generation CBH/2CBH synthetic regression tests (custom FEN, Black-to-move, analysis/missing metadata, mirror-switch, nested/sibling variations, null-move combinations).
 - [x] 5.8 Add public native corpus position diagnostics and private acceptance runbook.
 - [x] 5.9 Prepare complete local discrepancy capture, independent python-chess oracle, controlled PGN and record adjudication tooling.
 - [x] 5.10 Verify independent ChessBase exports, controlled cases and all disputed memberships before merge.
-- [x] 5.11 Verify public cross-generation ordered fragment memberships, independent PGN matcher (44 case/format checks), full 25,000-game exact-key oracle (24 configurations) and public audit tooling (bff110a).
-- [ ] 5.12 Run synthetic external-ID and divergent-export negative controls in CI and retain the final results (rerunning on final canonical head).
+- [x] 5.11 Verify public cross-generation ordered fragment memberships, independent PGN matcher (44 case/format checks), full 25,000-game exact-key oracle (24 configurations) and public audit tooling.
+- [x] 5.12 Run synthetic external-ID, divergent-export, and Gate B exact-discrepancy-identity negative controls in CI (`test-query-private-acceptance.py` 9/9 PASS, `test-position-audit.py` PASS).

@@ -213,14 +213,17 @@ Run `scripts/query-paired-bench.py --report /absolute/private/report.json` for t
   Independent exact-membership verification against ChessBase 26 across all
   eleven searches on a current Mega Database 2026 snapshot accounted for 100%
   of the remaining differences: (1) ChessBase includes `Analysis` records while
-  `cbvault` scopes `GameDataQuery` to `RecordKind::Game`; (2) ChessBase's
-  native-database search counts plies from 0 regardless of a custom FEN's
-  starting move number or side to move (and ignores `First` on indexed native
-  databases, while honoring `First` on unindexed PGN); and (3) ChessBase skips
-  the final position of games ending exactly on White's extra move `end + 1`.
-  A genuine defect in White null-move move-number tracking (five games on the
-  licensed corpus) was fixed in `MainLine` with synthetic classic and 2CBH
-  regressions.
+  `cbvault` defaults to `RecordScope::Games` (`--records all` opts in); (2)
+  ChessBase's native-database search counts plies from 0 regardless of a custom
+  FEN's starting move number or side to move (and ignores `First` on indexed
+  native databases, while honoring `First` on unindexed PGN); and (3) ChessBase
+  silently extends `Last` to `max(Last, First + 1)` and searches White's extra
+  move `end + 1`. A genuine defect in White null-move move-number tracking (five
+  games on the licensed corpus) was fixed in `MainLine` with synthetic classic
+  and 2CBH regressions. See
+  [ADR-009](../openspec/adr/009-canonical-chess-search-semantics.md) and
+  [search-validation.md](search-validation.md) for the complete architecture
+  record, 11-case validation tables, Gate A/B results, and paired benchmarks.
 
 ## Local reference manifest (private only)
 
@@ -251,7 +254,15 @@ substitute for private paired performance and resource acceptance. Position
 criteria can be included in the manifest; `--position-only` runs just those
 cases on one or more independently fingerprinted sources as a diagnostic,
 not as a substitute for the full gate. Reports give exact missing/extra
-counts and bounded samples of physical IDs for local adjudication.
+counts, streaming SHA-256 digests (`missing_sha256`, `extra_sha256`), and
+bounded samples of physical IDs for local adjudication.
+
+For **Gate B** (`--gate accountability`), each manifest case includes an
+`accountability` object referencing a local `evidence_file` (with its SHA-256)
+that binds the exact `missing_sha256` and `extra_sha256` streams to mutually
+exclusive, collectively exhaustive `missing_categories` / `extra_categories`
+(`disjoint_verified: true`, `cbvault_defects: 0`, `unexplained: 0`). Replacing
+a single disputed ID while preserving the total count fails the gate.
 
 ## Continuous GitHub acceptance
 
