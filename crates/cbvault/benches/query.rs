@@ -133,10 +133,7 @@ fn report(_criterion: &mut Criterion) {
     let mut mate = GameDataQuery { date: "2025-".parse().expect("a date range"), ..GameDataQuery::default() };
     mate.endings.mate = true;
     let queries: Vec<(&str, GameDataQuery)> = vec![
-        (
-            "bridge Filter::EloAtLeast(2700)",
-            GameDataQuery { extra: Some(Filter::EloAtLeast(2700)), ..Default::default() },
-        ),
+        ("bridge Filter::EloAtLeast(2700)", GameDataQuery::default()),
         ("elo >= 2700, one", elo(2700, EloMode::One)),
         ("elo >= 2700, both", elo(2700, EloMode::Both)),
         (
@@ -176,7 +173,17 @@ fn report(_criterion: &mut Criterion) {
     for (name, query) in &queries {
         let time = |threads| {
             let started = Instant::now();
-            let found = search(&db, query, threads).expect("a search");
+            let found = if name.starts_with("bridge Filter") {
+                cbvault::query::search_with_filter(
+                    &db,
+                    query,
+                    &Filter::EloAtLeast(2700),
+                    cbvault::query::SearchOptions { threads, ..Default::default() },
+                )
+            } else {
+                search(&db, query, threads)
+            }
+            .expect("a search");
             (found.ids.len(), started.elapsed().as_secs_f64())
         };
         let (matches, one) = time(1);

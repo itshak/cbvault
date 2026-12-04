@@ -7,18 +7,8 @@ use crate::bridge::{GameHeaderRef, search::SelectedReplay};
 use cbvault_chess::decode::MoveSink;
 use gigachess::Board;
 
-/// How a game's main line ends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ending {
-    /// The side to move is checkmated.
-    Mate,
-    /// The side to move is stalemated.
-    Stalemate,
-    /// The side to move is in check and has a legal move.
-    Check,
-    /// None of the above.
-    Other,
-}
+pub use chessdb_core_poc::metadata::Ending;
+use chessdb_core_poc::metadata::matches_ending;
 
 /// The sink of an ending-only query: the final main-line board.
 struct FinalBoard<'a> {
@@ -216,17 +206,4 @@ fn final_board_matches(
         return Ok(None);
     };
     Ok(Some(matches_ending(&sink.last.unwrap_or(initial), wanted)))
-}
-
-/// Classifies a final position against the wanted endings.
-fn matches_ending(board: &Board, wanted: Endings) -> bool {
-    let check = board.in_check();
-    if !check && !wanted.stalemate || check && !wanted.mate && !wanted.check {
-        return false;
-    }
-    if check && wanted.mate && wanted.check {
-        return true;
-    }
-    let stuck = board.count_legal_moves() == 0;
-    if check { if stuck { wanted.mate } else { wanted.check } } else { stuck && wanted.stalemate }
 }

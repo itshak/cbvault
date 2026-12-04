@@ -176,7 +176,12 @@ pub(crate) fn tournaments_with(
     batched(count, cancelled, |range, buf, at| {
         entities.read_tournaments_within(range, buf, usize::MAX, &mut |t: Option<Tournament>| {
             if let Some(t) = t
-                && want.matches(&t)
+                && match want {
+                    super::TimeControl::Classical => !(t.is_blitz() || t.is_rapid() || t.is_correspondence()),
+                    super::TimeControl::Rapid => t.is_rapid(),
+                    super::TimeControl::Blitz => t.is_blitz(),
+                    super::TimeControl::Correspondence => t.is_correspondence(),
+                }
             {
                 ids.push(*at);
             }

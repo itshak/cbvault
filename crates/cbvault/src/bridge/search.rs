@@ -249,51 +249,7 @@ pub enum PlayerSide {
 /// variant: [`Range::at_least`] is `Some(min), None`, so
 /// [`Filter::WhiteEloAtLeast`] and [`Filter::WhiteEloBetween`] answer the same
 /// question through one comparison and one code path to test.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Range {
-    /// The inclusive lower bound; `None` is unbounded below.
-    pub from: Option<i32>,
-    /// The inclusive upper bound; `None` is unbounded above.
-    pub to: Option<i32>,
-}
-
-impl Range {
-    /// A range with both ends closed.
-    pub fn new(from: i32, to: i32) -> Range {
-        Range { from: Some(from), to: Some(to) }
-    }
-
-    /// A range unbounded above, which is what "at least `min`" means.
-    pub fn at_least(min: i32) -> Range {
-        Range { from: Some(min), to: None }
-    }
-
-    /// A range unbounded below.
-    pub fn at_most(max: i32) -> Range {
-        Range { from: None, to: Some(max) }
-    }
-
-    /// Whether `value` is within the range.
-    ///
-    /// An inverted range — `from` above `to` — matches nothing rather than
-    /// everything. Both bounds cannot be `None` in practice (that would be
-    /// `Filter::All` in a slower form), and an unbounded value is tested against
-    /// the bounds that exist.
-    #[inline]
-    pub fn contains(&self, value: i32) -> bool {
-        if let Some(from) = self.from
-            && value < from
-        {
-            return false;
-        }
-        if let Some(to) = self.to
-            && value > to
-        {
-            return false;
-        }
-        self.from.is_some() || self.to.is_some()
-    }
-}
+pub use chessdb_core_poc::metadata::Range;
 
 /// A predicate over one header record, in its resolved form.
 ///

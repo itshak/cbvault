@@ -52,13 +52,14 @@ pub(crate) struct Compiled {
 impl Compiled {
     /// Resolves `query`'s names in `db` and checks it can be answered.
     pub(crate) fn new(db: &Database, query: &GameDataQuery) -> QueryResult<Compiled> {
-        Self::new_until(db, query, &|| false)
+        Self::new_until(db, query, &|| false, None)
     }
 
     pub(crate) fn new_until(
         db: &Database,
         query: &GameDataQuery,
         cancelled: &impl Fn() -> bool,
+        extra: Option<&Filter>,
     ) -> QueryResult<Compiled> {
         if cancelled() {
             return Err(QueryError::Cancelled);
@@ -172,7 +173,7 @@ impl Compiled {
             record_scope: query.record_scope,
             any_text,
             time_control,
-            extra: query.extra.clone(),
+            extra: extra.cloned(),
         })
     }
 
@@ -303,10 +304,8 @@ impl Compiled {
         if !self.wins_only {
             return straight || swapped;
         }
-        // "Wins only" is about the player of the White line: they won with
-        // white when the lines matched straight, with black when swapped.
         let result = header.result();
-        (straight && white_won(result)) || (swapped && black_won(result))
+        chessdb_core_poc::metadata::players_match(straight, swapped, true, white_won(result), black_won(result))
     }
 
     fn date_ok<H: Head>(&self, header: &H) -> bool {
@@ -330,28 +329,7 @@ impl Compiled {
             return true;
         }
         let (w, b) = header.elo();
-        let range_ok = match self.elo {
-            None => true,
-            Some(EloQuery { range, mode: EloMode::One }) => {
-                (w > 0 && range.contains(w)) || (b > 0 && range.contains(b))
-            }
-            Some(EloQuery { range, mode: EloMode::Both }) => w > 0 && b > 0 && range.contains(w) && range.contains(b),
-            Some(EloQuery { range, mode: EloMode::Average }) => {
-                let sum = i64::from(w) + i64::from(b);
-                w > 0
-                    && b > 0
-                    && range.from.is_none_or(|lo| sum >= 2 * i64::from(lo))
-                    && range.to.is_none_or(|hi| sum <= 2 * i64::from(hi))
-            }
-        };
-        let difference_ok = match self.elo_difference {
-            None => true,
-            Some(EloDifference::AtMost(gap)) => w > 0 && b > 0 && (i64::from(w) - i64::from(b)).abs() <= i64::from(gap),
-            Some(EloDifference::AtLeast(gap)) => {
-                w > 0 && b > 0 && (i64::from(w) - i64::from(b)).abs() >= i64::from(gap)
-            }
-        };
-        range_ok && difference_ok
+        chessdb_core_poc::metadata::elo_matches(self.elo, self.elo_difference, w, b)
     }
 
     fn result_ok(&self, result: GameResult) -> bool {

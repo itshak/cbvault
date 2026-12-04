@@ -4,7 +4,7 @@
 use super::header::Compiled;
 use super::{GameDataQuery, QueryError, QueryResult, ending};
 use crate::bridge::{
-    Database, EntityIdSet, SearchContext,
+    Database, EntityIdSet, Filter, SearchContext,
     search::{
         HeaderPredicate, SelectedReplay, ranges_of, ranges_sized, visit_filter_ids, visit_matching_ids,
         visit_matching_records, visit_query_ids, visit_query_records,
@@ -93,6 +93,27 @@ pub fn search_with(db: &Database, query: &GameDataQuery, options: SearchOptions<
     search_with_context(db, query, &context, options)
 }
 
+/// Native filter extension. The common query itself has no backend types.
+pub fn search_with_filter(
+    db: &Database,
+    query: &GameDataQuery,
+    filter: &Filter,
+    options: SearchOptions<'_>,
+) -> QueryResult<Found> {
+    let cancelled = || options.cancelled.is_some_and(|f| f());
+    if cancelled() {
+        return Ok(Found::default());
+    }
+    let ctx =
+        SearchContext::new(options.threads).map_err(|e| Error::corrupt(db.base(), 0, format!("thread pool: {e}")))?;
+    let plan = match QueryPlan::new_with_filter(db, query, filter, &cancelled) {
+        Ok(p) => p,
+        Err(QueryError::Cancelled) => return Ok(Found::default()),
+        Err(e) => return Err(e),
+    };
+    plan.execute(&ctx, options)
+}
+
 /// Run a query using an existing worker pool; context threads take precedence.
 pub fn search_with_context(
     db: &Database,
@@ -126,9 +147,18 @@ impl<'db> QueryPlan<'db> {
 
     /// Compile a plan with cancellation during name resolution.
     pub fn new_until(db: &'db Database, query: &GameDataQuery, cancelled: &impl Fn() -> bool) -> QueryResult<Self> {
-        Ok(Self { db, compiled: Compiled::new_until(db, query, cancelled)? })
+        Ok(Self { db, compiled: Compiled::new_until(db, query, cancelled, None)? })
     }
 
+    /// A native resolved filter augments the portable query without copying it.
+    pub fn new_with_filter(
+        db: &'db Database,
+        query: &GameDataQuery,
+        filter: &Filter,
+        cancelled: &impl Fn() -> bool,
+    ) -> QueryResult<Self> {
+        Ok(Self { db, compiled: Compiled::new_until(db, query, cancelled, Some(filter))? })
+    }
     /// Run with ordered, verified matches and bounded speculative chunks.
     pub fn execute(&self, context: &SearchContext, options: SearchOptions<'_>) -> QueryResult<Found> {
         if options.cancelled.is_none() {
