@@ -1,4 +1,6 @@
 //! Native visitor result-width, allocation and query compilation benchmark.
+// Test-only instrumentation delegates all memory operations to System.
+#![allow(unsafe_code)]
 use cbvault::{
     bridge::{Database, SearchContext},
     query::{GameDataQuery, GameId, PositionQuery, QueryPlan, SearchOptions, parse_fragment},
