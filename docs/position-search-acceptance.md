@@ -63,11 +63,11 @@ renumbered copies. If only counts are obtainable, record that limitation;
 counts are diagnostic evidence, not an exact membership pass.
 
 Use the existing schema in [search.md](search.md#local-reference-manifest-private-only).
-Set the environment paths to the same licensed source files and execute:
+For ChessBase comparison, use `--records all --move-numbering relative` in each manifest query. These settings align record eligibility and numbering without restoring incorrect move-window behavior. Set the environment paths to the same licensed source files and execute:
 
 ```sh
 export CBVAULT_TEST_DB_2CBH="$DB"
-python3 scripts/query-private-acceptance.py --position-only \
+python3 scripts/query-private-acceptance.py --gate accountability --position-only \
   --manifest "$OUT/position-manifest.json" \
   --cli target/release/cbvault --report "$OUT/position-report.json"
 ```

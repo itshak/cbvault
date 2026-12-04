@@ -75,7 +75,7 @@ cbvault search "Mega Database 2026.2cbh" --look-for "Bh7 kg8" --mirror v \
 | Mirror: Horizontal | `mirror_horizontal` | `--mirror h` | Also the fragment reflected across the horizontal axis (1↔8), with the colours swapped |
 | Mirror: Vertical | `mirror_vertical` | `--mirror v` | Also the fragment reflected across the vertical axis (a↔h). Both boxes add the reflection through the centre as well |
 | First, Last | `first`, `last` | `--first-move N`, `--last-move N` | Bounded inclusive move window `First..=Last` (defaults 1 and 40). Both initial and final positions are evaluated whenever their move number lies in `First..=Last`. `Last` is never silently expanded and no extra White move beyond `Last` is searched |
-| Move numbering | `numbering` (`MoveNumbering`) | `--move-numbering fen\|relative` | `fen` (default) uses each position's FEN fullmove number; `relative` labels the start board and first move as move 1 regardless of custom FEN fullmove numbers, advancing only after Black moves (preserving turn semantics) |
+| Move numbering | `numbering` (`MoveNumbering`) | `--move-numbering fen\|relative` | `fen` (default) uses the initial FEN fullmove number; `relative` starts at move 1 regardless of the initial FEN counter. The initial board has that label; subsequent boards use the number of the move just played. Both sides of move 1 belong to move 1, and the next move number increments after Black, including a null move |
 | Length | `length` | `--length N` | The fragment stands in this many consecutive counted positions (plies) within `First..=Last` (a persistence run cannot start before `First` or extend past `Last`). Each position may match a different enabled mirror orientation (confirmed against ChessBase 26). Default 1 |
 | Variations | `include_variations` | `--include-variations` | Also search variation branches with branch-local move numbering and persistence state (persistence never spans unrelated branches; matching game IDs are deduplicated). Default `false` (main line only) |
 | Record scope | `GameDataQuery::record_scope` (`RecordScope`) | `--records games\|analysis\|all` | Playable record kinds: `games` (default, `RecordKind::Game`), `analysis` (`RecordKind::Analysis`), or `all` (games and analysis). Deleted records and guiding texts are always excluded |
@@ -120,8 +120,9 @@ The public native-corpus CI additionally measures the candidate position search
 on both generations, in mapped/positioned mode with 1/4 workers, comparing exact
 ordered membership fingerprints within each generation and match counts across
 the equivalent corpora. Integration PR CI also alternates candidate and original
-contributor binaries on common compatible queries, checks identical membership
-and records median timings. Strict windows are candidate-only. Timings are
+contributor binaries on common queries, records membership differences
+and records median timings. Canonical bounds intentionally differ from legacy
+heuristics. Timings are
 diagnostics, not universal speed gates.
 
 ## How it runs

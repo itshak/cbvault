@@ -4,17 +4,17 @@
 
 - [x] 1.1 `PositionQuery`, `Fragment`, `Man`; validation and the `Sacrifice` refusal
 - [x] 1.2 Bitboard compilation per orientation (vertical a↔h, horizontal 1↔8 with colours swapped, both)
-- [x] 1.3 One replay for endings and fragment, main line only, with early stop
+- [x] 1.3 One replay for endings and fragment, main line by default, optional variations, with early stop
 - [x] 1.4 `parse_fragment` and the `cbvault search` options
 
 ## 2. Tests
 
 - [x] 2.1 Each board, jokers, mirrors, First/Length/Last, combinations with names and endings, on a classic and a 2CBH fixture; thread-count invariance
-- [x] 2.2 A fragment standing only in a variation does not match
+- [x] 2.2 A fragment standing only in a variation does not match by default; opt-in matches with branch-local state
 - [x] 2.3 Refusals and cancellation
 - [x] 2.4 CLI options and bad options
 - [x] 2.6 Review follow-up: 2CBH variation, both mirrors, a set-up start (Black to move, move 10), Length up to Last, Look for / Exclude on one square, a corrupt move right after Last, and an exhaustive square-by-square gigachess reference (every man on every square, plus 2,000 pseudo-random combinations)
-- [x] 2.5 Spot checks against ChessBase on Mega Database 2026 (counts in `docs/search.md`): mirror axes, "Or" and the start position agree; observed move-window behavior is implemented; exact membership and Length/mirror persistence remain to be checked
+- [x] 2.5 Spot checks against ChessBase on Mega Database 2026 (counts in `docs/search.md`): mirror axes, "Or" and the start position agree; historical observations superseded by the canonical contract and exact membership audits in section 5
 
 ## 3. Measurements
 

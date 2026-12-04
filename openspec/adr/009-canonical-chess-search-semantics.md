@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-04
 - **Decides:** Semantic contract, API defaults, and independent correctness criteria for position search across `.cbh` and `.2cbh`
-- **Applies to:** `cbvault::query::position`, `cbvault::query`, CLI `cbvault query`, and position-search acceptance gates
+- **Applies to:** `cbvault::query::position`, `cbvault::query`, CLI `cbvault search`, and position-search acceptance gates
 
 ---
 
@@ -25,7 +25,7 @@ During maintainer review and subsequent independent local validation against **C
 
 1. **Confirmed `cbvault` defects (fixed during integration):**
    - **Initial-position evaluation:** `First = 1` must evaluate the starting position before ply 1 is decoded (including games with 0 moves and games with corrupt first moves).
-   - **White null-move fullmove increment:** `gigachess` 0.3.0's `Board::null_transition()` unconditionally incremented `fullmove` on every null move rather than only after Black's turn, causing a White null move (`--`) to advance the fullmove number prematurely. Fixed locally in `cbvault`'s `MainLine` decoder while tracking an upstream `gigachess` issue separately.
+   - **White null-move fullmove increment:** `gigachess` 0.3.0's `Board::null_transition()` unconditionally incremented `fullmove` on every null move rather than only after Black's turn, causing a White null move (`--`) to advance the fullmove number prematurely. Fixed locally in `cbvault`'s query replay; the upstream defect was then corrected in Rust PR #46 and JS PR #2.
    - **Variation persistence scope:** persistence streaks (`Length > 1`) and move numbers must be branch-local, saved on variation entry and restored on branch exit rather than leaking across sibling branches.
    - **Mirror-orientation persistence:** `Length > 1` with mirrors must count consecutive plies matching any enabled mirror orientation without silently breaking when orientation switches or leaking across moves.
    - **Record eligibility:** native `.2cbh` contains `RecordKind::Analysis` records (`406` in Mega Database 2026) that live alongside `RecordKind::Game` records; callers need explicit control over whether games, analysis records, or both are searched.
@@ -54,9 +54,9 @@ This situation directly parallels `cbvault`'s established PGN-generation princip
 **1. One canonical, format-independent search model.**
 Position search has a single canonical semantic contract shared identically across classic `.cbh`, native `.2cbh`, mapped and positioned (`CBVAULT_NO_MMAP=1`) I/O, and single-threaded or parallel execution:
 
-- **Exact bounded move window (`First..=Last`):** Every position whose fullmove number `m` satisfies `first_move <= m <= last_move` is evaluated — including the starting position before the first move and the final position after either side's last move. `First` is always respected; `Last` is never silently extended to `First + 1` or `Last + 1`.
+- **Exact bounded move window (`First..=Last`):** Every position whose search move label `m` satisfies `first <= m <= last` is evaluated — including the starting position before the first move and the final position after either side's last move. `First` is always respected; `Last` is never silently extended to `First + 1` or `Last + 1`.
 - **Two explicit, well-defined move-numbering policies (`MoveNumbering`):**
-  - `MoveNumbering::Fen` *(default)*: uses the board's true FEN fullmove number (starting at the custom FEN's fullmove number for set-up positions, or `1` for standard start, incrementing only after Black's move — including Black null moves — and never after White's move or White null moves).
+  - `MoveNumbering::Fen` *(default)*: labels the initial board with the initial FEN fullmove number and each later board with the number of the move just played. White and Black's moves share a label; the next label advances after Black, including null moves. Thus the position after 1...e5 belongs to move 1 although its FEN fullmove field is 2.
   - `MoveNumbering::Relative`: re-anchors the starting position at move `1` while preserving the starting side to move (so a Black-to-move setup starts at `1...`, and White's next move is `2.`).
 - **Explicit record-kind scope (`RecordScope`):**
   - `RecordScope::Games` *(default)*: searches live `RecordKind::Game` records only (excluding deleted records, guiding texts, and `RecordKind::Analysis`).
@@ -80,7 +80,7 @@ Position-search correctness is verified by two complementary gates:
 1. **Removed `PositionWindow` (`ChessBaseCompatible` / `Strict`)** and enforced exact `First..=Last` evaluation everywhere.
 2. **Added `MoveNumbering` (`Fen` default, `Relative`)** with CLI `--move-numbering fen|relative`.
 3. **Added `RecordScope` (`Games` default, `Analysis`, `GamesAndAnalysis`)** with CLI `--records games|analysis|all`.
-4. **Fixed White null-move fullmove drift** in `cbvault-chess`'s `MainLine` decoder so `--` by White does not increment `fullmove_number`.
+4. **Fixed White null-move fullmove drift** in `cbvault::query::ending::MainLine` so `--` by White does not increment `fullmove_number`.
 5. **Fixed initial-position evaluation** so `First = 1` checks the starting board before decoding ply 1 (preventing spurious decode of corrupt first moves and matching 0-move games).
 6. **Made variation traversal branch-local** for both persistence counters and move-number state in `.cbh` and `.2cbh`.
 7. **Unified `.cbh` and `.2cbh` search behavior** and pinned cross-generation equivalence with permanent synthetic CI regression tests covering both mapped and `CBVAULT_NO_MMAP=1` positioned I/O.
@@ -95,17 +95,17 @@ Position-search correctness is verified by two complementary gates:
 | **Keep `PositionWindow::ChessBaseCompatible` alongside `Strict`** | Adds permanent API surface and branch complexity solely to emulate commercial bugs that vary by ChessBase version and index state; explicitly disallowed by ADR-008 before 1.0. |
 | **Default `RecordScope` to `GamesAndAnalysis`** | Most chess database workflows expect game counts to match `RecordKind::Game`; analysis records are distinct entities in `.2cbh` (and absent in `.cbh`), so opt-in `--records all` / `RecordScope::GamesAndAnalysis` is cleaner and consistent across formats. |
 | **Default `MoveNumbering` to `Relative`** | Standard FEN/PGN semantics define move numbers from the position's FEN fullmove counter. `MoveNumbering::Fen` matches `python-chess` and standard PGN tools by default, while `MoveNumbering::Relative` remains available when searching setup fragments relative to move 1. |
-| **Couple `cbvault`'s release to an upstream `gigachess` patch** | Fixing White null-move fullmove tracking in `cbvault`'s `MainLine` decoder resolves the defect immediately without delaying integration; the upstream `gigachess` issue is documented independently in `docs/upstream-gigachess-null-move-fullmove.md`. |
+| **Couple `cbvault`'s release to an upstream `gigachess` patch** | The interim branch-local counter resolved the defect independently of an upstream release. The owner subsequently requested coordinated Rust and JS patch releases before integration; retain the counter for relative numbering and branch restoration. See `docs/upstream-gigachess-null-move-fullmove.md`. |
 
 ---
 
 ## Final API, Defaults, and Rationale
 
 - `PositionQuery` defaults:
-  - `first_move: 1`, `last_move: 40` — familiar ChessBase default search window, enforced strictly.
+  - `first: 1`, `last: 40` — familiar ChessBase default search window, enforced strictly.
   - `length: 1` — single-position match by default; `> 1` requires consecutive half-moves.
-  - `mirror: Mirror::None` — exact board orientation unless `Horizontal`, `Vertical`, or `Both` is requested.
-  - `move_numbering: MoveNumbering::Fen` — standard FEN fullmove numbering by default.
+  - `mirror_horizontal: false`, `mirror_vertical: false` — exact board orientation unless `Horizontal`, `Vertical`, or `Both` is requested.
+  - `numbering: MoveNumbering::Fen` — standard FEN fullmove numbering by default.
   - `include_variations: false` — mainline-only by default for speed and clarity.
 - `Query` default:
   - `record_scope: RecordScope::Games` — live games only by default; `Analysis` and `GamesAndAnalysis` opt-in.
@@ -120,11 +120,11 @@ Per [ADR-008](008-pre-1-0-breaking-changes.md), `cbvault` is pre-1.0 (`0.x`) and
 
 ## Performance Consequences
 
-Paired benchmarks on Mega Database 2026 (`11,743,083` records, Apple M1 Max, 1/4/10 workers, mapped and positioned I/O) confirm that canonical semantics preserve the zero-allocation hot path with **zero performance regression**:
+Paired benchmarks on Mega Database 2026 (`11,743,083` records, Apple M1 Max, 1/4/10 workers, mapped and positioned I/O) confirm that canonical semantics preserve the zero-allocation hot path with broadly comparable performance; several workloads improve, while some are slower (the workloads can also differ in membership):
 
 - **Initial-position scan (`Pe2`, `Last=1`, mapped, 10 threads):** `0.274 s` internal (`0.565 s` wall) vs. `0.329 s` contributor (`1.20x` faster), and `0.474 s` positioned at `70 MB` peak RSS.
 - **Rare-fragment scan (`Bh7`, mapped, 4/10 threads):** `10.575 s` / `5.677 s` vs. `10.956 s` / `6.051 s` intermediate candidate (slightly faster because strict `Last=40` avoids decoding ply 81).
 - **Combined tag + position (`Bh7`, Elo >= 2700 both, mapped, 10 threads):** `0.101 s` internal (`0.128 s` wall).
-- **Tag/ending-only regression check (`ending-mate-2025`, mapped, 10 threads):** `0.285 s` vs. `0.301 s` on `main` (no regression on non-position queries).
+- **Tag/ending-only regression check (`ending-mate-2025`, mapped, 10 threads):** `0.285 s` vs. `0.301 s` on `main` (this measured non-position workload).
 
 See [docs/search-validation.md](../../docs/search-validation.md) for the complete 11-case validation tables, controlled reproductions, Gate A/B results, and paired benchmark details.

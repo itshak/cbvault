@@ -39,24 +39,24 @@ All eleven queries were evaluated on the full `11,743,083`-record snapshot again
 
 - **Contributor (`0c6e426`):** original PR #11 implementation (default `RecordKind::Game`, implicit ChessBase-like window heuristics).
 - **Intermediate maintainer (`7734f15`):** after initial-position evaluation fix and White null-move fullmove fix, prior to removing `PositionWindow::ChessBaseCompatible`.
-- **Final canonical (`dd53dfd` / HEAD):** canonical bounded `First..=Last` semantics evaluated with `--records all --move-numbering relative` (matching ChessBase's inclusion of `RecordKind::Analysis` and relative move numbering so every remaining discrepancy isolates move-window and turn-counting differences).
+- **Final canonical (`dd53dfd`, subsequently hardened in `2a31c08`):** canonical bounded `First..=Last` semantics evaluated with `--records all --move-numbering relative` (matching ChessBase's inclusion of `RecordKind::Analysis` and relative move numbering so every remaining discrepancy isolates move-window and turn-counting differences).
 
 | Case | Query parameters | ChessBase '26 | Contributor `0c6e426` (M / E) | Intermediate `7734f15` (M / E) | Final Canonical (M / E) |
 |---|---|---:|---:|---:|---:|
 | `pe2-last1` | `Pe2`, `First=1`, `Last=1` | `11,739,846` | `11,739,416` (430 / 0) | `11,739,416` (430 / 0) | `11,739,846` **(0 / 0)** |
-| `bh7-horizontal` | `Bh7`, `Mirror=H`, `1..=40` | `341,675` | `341,828` (12 / 165) | `341,828` (12 / 165) | `339,335` (2,340 / 0) |
+| `bh7-horizontal` | `Bh7`, `Mirror=H`, `1..=40` | `341,675` | `341,828` (12 / 165) | `341,829` (11 / 165) | `339,335` (2,340 / 0) |
 | `bh7-vertical` | `Bh7`, `Mirror=V`, `1..=40` | `391,441` | `391,701` (14 / 274) | `391,701` (14 / 274) | `386,582` (4,859 / 0) |
-| `bc4-or-nf5` | `Bc4 OR Nf5`, `1..=40` | `46,827` | `46,839` (1 / 13) | `46,839` (1 / 13) | `46,621` (206 / 0) |
+| `bc4-or-nf5` | `Look for Bc4; Or Nf5`, `1..=40` | `46,827` | `46,839` (1 / 13) | `46,839` (1 / 13) | `46,621` (206 / 0) |
 | `opening-last1` | `Pe4 pe5 Nf3`, `First=1`, `Last=1` | `1,313,752` | `1,313,730` (39 / 17) | `1,313,730` (39 / 17) | `15` (1,313,737 / 0) |
 | `opening-last2` | `Pe4 pe5 Nf3`, `First=1`, `Last=2` | `1,313,752` | `1,313,730` (39 / 17) | `1,313,730` (39 / 17) | `1,256,172` (57,580 / 0) |
 | `kg1-last5` | `Kg1`, `First=1`, `Last=5` | `2,107,172` | `2,107,363` (431 / 622) | `2,107,363` (431 / 622) | `1,187,675` (919,497 / 0) |
 | `kg1-last10` | `Kg1`, `First=1`, `Last=10` | `7,250,988` | `7,251,898` (579 / 1,489) | `7,251,899` (578 / 1,489) | `6,594,293` (656,695 / 0) |
-| `black-kg8-last10` | `kg8`, `First=1`, `Last=10` | `6,650,149` | `6,649,571` (578 / 0) | `6,649,571` (578 / 0) | `6,650,148` (1 / 0) |
-| `kg1-first10-last10` | `Kg1`, `First=10`, `Last=10` | `7,733,560` | `7,733,942` (601 / 983) | `7,733,944` (599 / 983) | `6,413,481` (1,320,079 / 0) |
+| `black-kg8-last10` | `kg8`, `First=1`, `Last=10` | `6,650,149` | `6,649,571` (578 / 0) | `6,649,572` (577 / 0) | `6,650,148` (1 / 0) |
+| `kg1-first10-last10` | `Kg1`, `First=10`, `Last=10` | `7,733,560` | `7,733,942` (601 / 983) | `7,733,947` (596 / 983) | `6,413,481` (1,320,079 / 0) |
 | `kg1-first10-last40` | `Kg1`, `First=10`, `Last=40` | `9,167,611` | `9,167,326` (321 / 36) | `9,167,329` (318 / 36) | `9,019,659` (147,952 / 0) |
-| **Total** | **11 cases** | — | **3,045 M / 3,599 E** | **3,039 M / 3,599 E** | **4,422,946 M / 0 E** |
+| **Total** | **11 cases** | — | **3,045 M / 3,616 E** | **3,034 M / 3,616 E** | **4,422,946 M / 0 E** |
 
-Key observation: canonical `cbvault` has **0 extra memberships** across all 11 cases (`0` false positives) and **0 missing memberships** on `pe2-last1` once `RecordScope::GamesAndAnalysis` (`--records all`) is selected. Every one of the `4,422,946` missing memberships is a game whose only matching position lies **strictly outside** the user's requested `First..=Last` window.
+Key observation: canonical `cbvault` has **0 extra memberships** across all 11 cases relative to the extracted ChessBase sets (not a universal false-positive proof) and **0 missing memberships** on `pe2-last1` once `RecordScope::GamesAndAnalysis` (`--records all`) is selected. The `4,422,946` missing memberships are accounted for by the documented window and turn-count discrepancy categories; the independent witness replay covers 55 stratified records, not all disputed records.
 
 ---
 
@@ -65,7 +65,7 @@ Key observation: canonical `cbvault` has **0 extra memberships** across all 11 c
 We explicitly separate **independently demonstrated ChessBase defects** from **full-database disjoint set partitioning**:
 
 1. **Independently demonstrated ChessBase '26 defects:**
-   - **Controlled native-format reproductions:** Small synthetic databases tested directly inside ChessBase '26 (`.2cbh` indexed vs. unindexed PGN) proved that ChessBase '26:
+   - **Controlled search reproductions:** Controlled synthetic PGN probes and native Mega comparisons established the following ChessBase '26 behavior in the tested configurations (the index and source format are not independently isolated):
      - evaluates an extra White move at `Last + 1` (ply `2 * Last + 1`),
      - silently extends `Last = First` to `Last = First + 1` (so `First=1, Last=1` returns move-2 matches like `1.e4 e5 2.Nf3`),
      - ignores `First` in indexed `.2cbh` queries while respecting `First` on unindexed PGNs of the exact same games, and
@@ -90,9 +90,9 @@ We explicitly separate **independently demonstrated ChessBase defects** from **f
 Every confirmed `cbvault` defect uncovered during review and Mega Database investigation was fixed and converted into a permanent public CI regression test:
 
 1. **Initial-position evaluation (`First = 1`):** Starting positions (including 0-move games and games with corrupt first moves) are evaluated before ply 1 is decoded.
-2. **White null-move fullmove drift:** `gigachess` 0.3.0's `Board::null_transition()` incremented `fullmove` on both White and Black null moves, causing White `--` to advance the fullmove number prematurely. Fixed in `cbvault-chess`'s `MainLine` decoder; tracked as an independent upstream issue in [docs/upstream-gigachess-null-move-fullmove.md](upstream-gigachess-null-move-fullmove.md).
+2. **White null-move fullmove drift:** `gigachess` 0.3.0's `Board::null_transition()` incremented `fullmove` on both White and Black null moves, causing White `--` to advance the fullmove number prematurely. Fixed in `cbvault::query::ending::MainLine`; tracked as an independent upstream issue in [docs/upstream-gigachess-null-move-fullmove.md](upstream-gigachess-null-move-fullmove.md).
 3. **Variation persistence and move-number restoration:** `include_variations` now keeps `Length` persistence streaks and move numbers strictly branch-local across nested and sibling variations in both `.cbh` and `.2cbh`.
-4. **Mirror-orientation persistence:** `Length > 1` with `Mirror::Horizontal`, `Mirror::Vertical`, or `Mirror::Both` counts consecutive matching plies cleanly across mirror-orientation switches.
+4. **Mirror-orientation persistence:** `Length > 1` with horizontal, vertical, or both mirrors counts consecutive matching plies cleanly across mirror-orientation switches.
 5. **Explicit `RecordScope` and `MoveNumbering`:** Exposed `RecordScope::{Games, Analysis, GamesAndAnalysis}` and `MoveNumbering::{Fen, Relative}` so `.2cbh` analysis records and custom-FEN numbering are explicit and consistent across formats.
 
 ---
@@ -111,6 +111,25 @@ Every confirmed `cbvault` defect uncovered during review and Mega Database inves
    - Corrupt-move short-circuiting, Chess960 starts, and cancellation.
 
 ---
+
+## Regression traceability
+
+Permanent tests in `crates/cbvault/tests/query_position.rs`:
+
+| Finding | Regression |
+|---|---|
+| Initial position and corrupt first move | `start_position_match_does_not_decode_corrupt_first_move` |
+| White null-move counter drift | `white_null_move_does_not_advance_fullmove_number` |
+| FEN / relative numbering, bounds and mirror switching | `custom_fen_null_moves_boundaries_and_mirror_switch_agree_across_generations` |
+| Nested / sibling variation state | `nested_and_sibling_variation_persistence_in_both_generations` |
+| Live games and analysis eligibility | `record_scope_controls_game_and_analysis_eligibility` |
+| Classic record scope and missing metadata | `classic_record_scope_and_missing_metadata` |
+| Special moves | `special_moves_update_the_fragment_in_both_generations` |
+| Strict bounds and visit/page paths | `strict_window_and_execution_paths_agree` |
+| Corrupt move beyond Last | `the_search_stops_at_last_before_a_corrupt_move` |
+| Chess960 | `chess960_start_is_not_the_standard_board` |
+| Cancellation | `cancelled_position_search_reports_incomplete` |
+| Bitboard matcher | `bitboards_equal_an_exhaustive_square_by_square_reference` |
 
 ## Dual-gate acceptance results
 
@@ -157,7 +176,7 @@ Measured on Apple M1 Max (32 GB RAM, local SSD) over Mega Database 2026 (`11,743
 | `ending-mate-2025` (tag/ending only) | mapped | 10 | `0.285 s` | `0.309 s` | `2,271 MB` | `0.301 s` (`main`) |
 | `ending-plus-pos-2025` | mapped | 10 | `0.295 s` | `0.318 s` | `2,271 MB` | `0.260 s` (prev cand) |
 
-Note on RSS: mapped mode maps the `.2cbm`/`.2cbh` file pages into virtual memory (`~5.3 GB` RSS); positioned mode (`CBVAULT_NO_MMAP=1`) achieves comparable throughput at `24–70 MB` peak RSS.
+Note on RSS: mapped mode maps the `.2cbg`/`.2cbh` file pages into virtual memory (`~5.3 GB` RSS); positioned mode (`CBVAULT_NO_MMAP=1`) achieves comparable throughput at `24–70 MB` peak RSS.
 
 ---
 

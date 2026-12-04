@@ -30,7 +30,7 @@ independent canonical oracle.
 - **THEN** only positions whose assigned move number lies in the bounded inclusive interval `First..=Last` are counted (including initial and final positions when their move number lies in `First..=Last`)
 - **AND** `Last` is never silently expanded to `First + 1`, nor is an extra White move beyond `Last` searched
 - **AND** the fragment must hold in `Length` consecutive counted positions within `First..=Last` (a persistence run cannot begin before `First` or extend past `Last`)
-- **AND** `MoveNumbering::Fen` (default) labels positions from the initial board's FEN fullmove number while `MoveNumbering::Relative` labels the start position and first move as move 1, advancing only after Black moves (including null moves).
+- **AND** `MoveNumbering::Fen` (default) labels positions from the initial board's FEN fullmove number while `MoveNumbering::Relative` labels the start position and first move as move 1, advancing the next move number only after Black moves (including null moves). A reached board is labelled with the move just played, not the next move in its FEN; e.g. both boards after 1.e4 and 1...e5 belong to move 1.
 
 #### Scenario: Record eligibility
 - **WHEN** `record_scope` is `Games` (default), `Analysis`, or `GamesAndAnalysis`
