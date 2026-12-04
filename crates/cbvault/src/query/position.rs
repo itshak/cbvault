@@ -187,45 +187,72 @@ impl Masks {
     }
 }
 
-const COLOURS: [Color; 2] = [Color::Black, Color::White];
 const ROLES: [Role; 6] = [Role::Pawn, Role::Knight, Role::Bishop, Role::Rook, Role::Queen, Role::King];
 
-/// A fragment in one orientation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Oriented {
-    look_for: Masks,
-    or: Option<Masks>,
-    exclude: Masks,
+/// P3's selective bitboard primitive. Lane order matches PlyByte's existing
+/// conservative reachability summary: white roles, black roles, white and
+/// black occupancy. Only the precompiled active lanes are read.
+#[inline]
+fn holds_lanes(
+    board: &Board,
+    required: &[u64; 14],
+    alternatives: &[u64; 14],
+    forbidden: &[u64; 14],
+    active: &[usize],
+    has_or: bool,
+) -> bool {
+    const COLORS: [Color; 2] = [Color::White, Color::Black];
+    const ROLES: [Role; 6] = [Role::Pawn, Role::Knight, Role::Bishop, Role::Rook, Role::Queen, Role::King];
+    let mut or_match = !has_or;
+    for &i in active {
+        let have = if i < 12 { board.piece_bb(COLORS[i / 6], ROLES[i % 6]) } else { board.occ_color(COLORS[i - 12]) };
+        if have & required[i] != required[i] || have & forbidden[i] != 0 {
+            return false;
+        }
+        or_match |= have & alternatives[i] != 0;
+    }
+    or_match
 }
 
+// Alternative kernel uses the exact same active-lane primitive as PlyByte.
+// Fixed-size active lane list: no extra heap allocation for the compiler.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Oriented {
+    required: [u64; 14],
+    alternatives: [u64; 14],
+    forbidden: [u64; 14],
+    active: [usize; 14],
+    count: usize,
+    has_or: bool,
+}
 impl Oriented {
-    #[inline]
-    fn holds(&self, board: &Board) -> bool {
-        let mut any_or = self.or.is_none();
-        for c in COLOURS {
-            let i = c.index();
-            let own = board.occ_color(c);
-            if own & self.look_for.any[i] != self.look_for.any[i] || own & self.exclude.any[i] != 0 {
-                return false;
-            }
-            if let Some(or) = &self.or {
-                any_or |= own & or.any[i] != 0;
-            }
-            for r in ROLES {
-                let j = r.index();
-                let (need, banned) = (self.look_for.pieces[i][j], self.exclude.pieces[i][j]);
-                let or_bits = self.or.as_ref().map_or(0, |o| o.pieces[i][j]);
-                if need | banned | or_bits == 0 {
-                    continue;
+    fn compile(look_for: Masks, or: Masks, exclude: Masks) -> Self {
+        fn lanes(m: Masks) -> [u64; 14] {
+            let mut out = [0u64; 14];
+            for (i, c) in [Color::White, Color::Black].into_iter().enumerate() {
+                for (j, r) in ROLES.into_iter().enumerate() {
+                    out[i * 6 + j] = m.pieces[c.index()][r.index()];
                 }
-                let have = board.piece_bb(c, r);
-                if have & need != need || have & banned != 0 {
-                    return false;
-                }
-                any_or |= have & or_bits != 0;
+                out[12 + i] = m.any[c.index()];
+            }
+            out
+        }
+        let required = lanes(look_for);
+        let alternatives = lanes(or);
+        let forbidden = lanes(exclude);
+        let mut active = [0usize; 14];
+        let mut count = 0;
+        for i in 0..14 {
+            if required[i] | alternatives[i] | forbidden[i] != 0 {
+                active[count] = i;
+                count += 1;
             }
         }
-        any_or
+        Self { required, alternatives, forbidden, active, count, has_or: !or.is_empty() }
+    }
+    #[inline]
+    fn holds(&self, board: &Board) -> bool {
+        holds_lanes(board, &self.required, &self.alternatives, &self.forbidden, &self.active[..self.count], self.has_or)
     }
 }
 
@@ -244,12 +271,11 @@ impl Pattern {
     pub(crate) fn new(query: &PositionQuery) -> Pattern {
         let mut orientations: Vec<Oriented> = Vec::with_capacity(4);
         let mut add = |flip_files: bool, flip_ranks: bool| {
-            let or = Masks::of(&query.or, flip_files, flip_ranks);
-            let o = Oriented {
-                look_for: Masks::of(&query.look_for, flip_files, flip_ranks),
-                or: (!or.is_empty()).then_some(or),
-                exclude: Masks::of(&query.exclude, flip_files, flip_ranks),
-            };
+            let o = Oriented::compile(
+                Masks::of(&query.look_for, flip_files, flip_ranks),
+                Masks::of(&query.or, flip_files, flip_ranks),
+                Masks::of(&query.exclude, flip_files, flip_ranks),
+            );
             // A symmetric fragment reflects onto itself: test it once.
             if !orientations.contains(&o) {
                 orientations.push(o);
