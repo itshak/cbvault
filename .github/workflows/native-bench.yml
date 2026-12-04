@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, roadmap/reader-performance-and-benchmarks, roadmap/promotion-overflow-and-readers, integration/verified-reader-optimizations, integration/native-readers-and-ctg, integration/ctg-v4-acceptance, integration/api-v03]
+    branches: [main, roadmap/reader-performance-and-benchmarks, roadmap/promotion-overflow-and-readers, integration/verified-reader-optimizations, integration/native-readers-and-ctg, integration/ctg-v4-acceptance, integration/api-v03, "integration/position-search-pr11"]
   schedule:
     - cron: '23 2 * * 1'
   workflow_dispatch:
