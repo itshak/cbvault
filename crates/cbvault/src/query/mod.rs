@@ -28,6 +28,7 @@
 mod ending;
 mod header;
 pub(crate) mod names;
+mod occurrence;
 mod position;
 mod scan;
 mod text;
@@ -37,8 +38,9 @@ use cbvault_format::error::Error;
 use crate::bridge::Database;
 
 pub use chessdb_core_poc::parse::{ParseError, parse_fragment, parse_range};
-pub use chessdb_core_poc::{GameId, ReadSearch};
+pub use chessdb_core_poc::{GameId, OccurrenceRef, ReadSearch};
 pub use ending::Ending;
+pub use occurrence::{OccurrenceOptions, visit_position_occurrences};
 pub use position::{Fragment, Man, MoveNumbering, PositionQuery};
 pub use scan::{
     Found, QueryPagePlan, QueryPlan, SearchOptions, search, search_with, search_with_context, search_with_filter,

@@ -1170,6 +1170,42 @@ fn nested_and_sibling_variation_persistence_in_both_generations() {
             vec![],
         ),
     ];
+    // Canonical branch-local endpoints, not merely matching record IDs.
+    for db in [&db_cbh, &db_2cbh] {
+        let q = PositionQuery {
+            look_for: board_of("Bc4"),
+            include_variations: true,
+            first: 2,
+            last: 3,
+            length: 1,
+            ..Default::default()
+        };
+        let mut got = vec![];
+        let n =
+            cbvault::query::visit_position_occurrences(db, cbvault::query::GameId(1), &q, Default::default(), |h| {
+                assert!(h.well_formed());
+                got.push((h.variation.to_vec(), h.ply, h.next));
+            })
+            .unwrap();
+        assert_eq!(n, 5);
+        assert_eq!(
+            got.iter().map(|(p, ply, next)| (p.clone(), *ply, next.is_some())).collect::<Vec<_>>(),
+            vec![
+                (vec![2, 0], 3, true),
+                (vec![2, 0], 4, false),
+                (vec![2, 0, 1, 0], 3, true),
+                (vec![2, 0, 1, 0], 4, true),
+                (vec![2, 0, 1, 0], 5, false)
+            ]
+        );
+        let q = PositionQuery { length: 3, ..q };
+        let mut got = vec![];
+        cbvault::query::visit_position_occurrences(db, cbvault::query::GameId(1), &q, Default::default(), |h| {
+            got.push((h.variation.to_vec(), h.ply, h.next))
+        })
+        .unwrap();
+        assert_eq!(got, vec![(vec![2, 0, 1, 0], 5, None)]);
+    }
     for (label, q, expected) in checks {
         let cbh_ids = ids(&db_cbh, &q);
         let twocbh_ids = ids(&db_2cbh, &q);
