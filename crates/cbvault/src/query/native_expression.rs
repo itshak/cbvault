@@ -152,26 +152,65 @@ impl<'db> MetadataSession<'db> {
         if query.projection() != q::Projection::Ids {
             return Err(q::QueryError::Unsupported("use record_witnesses for evidence").into());
         }
-        let plan = q::ReplayPlan::new(query, &self.capabilities(), true)?;
         let mut collector = q::PageCollector::new(self.snapshot, query, request)?;
         let resume = collector.ordered_resume_after();
-        let mut diagnostics = q::ExecutionDiagnostics {
-            header_only: !plan.needs_replay(),
-            resumed_id_scan: resume.is_some(),
-            ..Default::default()
-        };
         let first_id = if let Some(after) = resume {
             if after.0 >= u64::from(self.db.records()) {
-                return Ok(q::MeasuredPage { page: collector.finish(), diagnostics });
+                // Validate the query even if the cursor exhausts the range.
+                let plan = q::ReplayPlan::new(query, &self.capabilities(), true)?;
+                return Ok(q::MeasuredPage {
+                    page: collector.finish(),
+                    diagnostics: q::ExecutionDiagnostics {
+                        header_only: !plan.needs_replay(),
+                        resumed_id_scan: true,
+                        ..Default::default()
+                    },
+                });
             }
             u32::try_from(after.0 + 1).map_err(|_| q::QueryError::ResourceLimit)?
         } else {
             1
         };
+        let mut diagnostics = self.scan_ids(query, first_id, cancel, |id, view| {
+            collector.push(id, view)?;
+            Ok(!collector.ordered_id_complete())
+        })?;
+        diagnostics.resumed_id_scan = resume.is_some();
+        Ok(q::MeasuredPage { page: collector.finish(), diagnostics })
+    }
+    /// Exact complete ascending ID membership. Unlike a page, this
+    /// intentionally materializes all matching IDs, without occurrences.
+    /// Useful for equivalent-output comparisons and explicit bulk callers.
+    pub fn search_ids(
+        &self,
+        query: &q::Query,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<(Vec<GameId>, q::ExecutionDiagnostics)> {
+        if query.sort() != q::Sort::Id || query.projection() != q::Projection::Ids {
+            return Err(q::QueryError::Unsupported("complete ID search requires ID sort and ID projection").into());
+        }
+        let mut ids = Vec::new();
+        let diagnostics = self.scan_ids(query, 1, cancel, |id, _| {
+            ids.push(id);
+            Ok(true)
+        })?;
+        Ok((ids, diagnostics))
+    }
+    fn scan_ids(
+        &self,
+        query: &q::Query,
+        first_id: u32,
+        cancel: q::Cancellation<'_>,
+        mut accept: impl FnMut(GameId, &View<'_>) -> Result<bool>,
+    ) -> Result<q::ExecutionDiagnostics> {
+        cancel.check()?;
+        let plan = q::ReplayPlan::new(query, &self.capabilities(), true)?;
+        let mut diagnostics = q::ExecutionDiagnostics { header_only: !plan.needs_replay(), ..Default::default() };
         let mut values = HeaderValues::new(self.db, query, cancel)?;
         let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
         let mut state = plan.state();
         let cancelled = || cancel.check().is_err();
+        let mut stopped = false;
         for (first, last) in ranges_sized(self.db, first_id, 0, 4096) {
             let mut error = None;
             let (_, complete) =
@@ -202,13 +241,16 @@ impl<'db> MetadataSession<'db> {
                             }
                             if matches {
                                 diagnostics.matches += 1;
-                                collector.push(chessdb_core_poc::GameId(u64::from(view.header.id())), view)?;
+                                return accept(GameId(u64::from(view.header.id())), view);
                             }
-                            Ok(!collector.ordered_id_complete())
+                            Ok(true)
                         })
                     })();
                     match result {
-                        Ok(v) => v,
+                        Ok(v) => {
+                            stopped = !v;
+                            v
+                        }
                         Err(e) => {
                             error = Some(e);
                             false
@@ -219,7 +261,7 @@ impl<'db> MetadataSession<'db> {
                 return Err(e);
             }
             cancel.check()?;
-            if collector.ordered_id_complete() {
+            if stopped {
                 break;
             }
             if !complete {
@@ -227,7 +269,7 @@ impl<'db> MetadataSession<'db> {
             }
         }
         cancel.check()?;
-        Ok(q::MeasuredPage { page: collector.finish(), diagnostics })
+        Ok(diagnostics)
     }
     /// Exact first-mainline continuation statistics and a bounded ranked
     /// record page. Uses native headers and the selected replay decoder;
