@@ -367,6 +367,8 @@ pub struct GameRef<'a> {
     /// start, which is all but about 1,500 games of the reference database and
     /// is therefore never rendered.
     pub start_fen: Option<&'a str>,
+    /// Explicit ruleset from the decoded native start, not inferred from FEN.
+    pub start_chess960: bool,
     /// The main line as 16-bit `moves2`, in the order the moves were played.
     pub moves: &'a [u16],
     /// One Polyglot key per position of the main line, the start position

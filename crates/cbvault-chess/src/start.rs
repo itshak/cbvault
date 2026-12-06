@@ -14,7 +14,7 @@
 //! checked against the position its number names. See `docs/provenance.md`.
 
 use cbvault_format::error::{Error, Result};
-use gigachess::fen::parse_fen;
+use gigachess::fen::parse_fen_with_variant;
 use gigachess::types::{CASTLE_BK, CASTLE_BQ, CASTLE_WK, CASTLE_WQ};
 use gigachess::{Board, Color, Role, Square};
 
@@ -343,7 +343,11 @@ fn setup_board(setup: &Setup, ep_file: Option<u8>) -> Result<Board> {
     // PGN's FEN tag (`pgn::write_tags::fen_tag`), never parsed back.
     fen.number(setup.move_number.max(1));
     let text = fen.text().ok_or_else(|| bad("the position does not fit a FEN"))?;
-    parse_fen(text).map_err(|e| bad(&format!("set-up position: {e}")))
+    parse_fen_with_variant(
+        text,
+        if setup.chess960 { gigachess::Variant::Chess960 } else { gigachess::Variant::Standard },
+    )
+    .map_err(|e| bad(&format!("set-up position: {e}")))
 }
 
 /// The en-passant square a stored file names, when a capture onto it is
@@ -575,9 +579,33 @@ mod tests {
     }
 
     #[test]
+    fn castling_free_setup_retains_explicit_variant() {
+        let mut setup = Setup {
+            chess960: true,
+            move_number: 1,
+            side_to_move: Color::White,
+            castling: 0,
+            castling_rooks: [None; 4],
+            castling_kings: [None; 2],
+            en_passant_file: None,
+            en_passant_raw: 0,
+            pieces: [None; 64],
+        };
+        setup.pieces[4] = Some((Color::White, Role::King));
+        setup.pieces[60] = Some((Color::Black, Role::King));
+        let frc = start_board(&Start::Setup(setup.clone())).unwrap();
+        setup.chess960 = false;
+        let std = start_board(&Start::Setup(setup)).unwrap();
+        assert_eq!(frc.variant(), gigachess::Variant::Chess960);
+        assert_eq!(std.variant(), gigachess::Variant::Standard);
+        assert_eq!(frc.to_fen(), std.to_fen());
+        assert_ne!(frc.to_board96().unwrap(), std.to_board96().unwrap());
+    }
+    #[test]
     fn a_chess960_board_is_built_from_its_number() {
         let board = start_board(&Start::Chess960(518)).unwrap();
         assert_eq!(placement_of(&board), placement_of(&Board::startpos()));
+        assert_eq!(board.variant(), gigachess::Variant::Chess960);
         assert_eq!(board.castling_rights(), CASTLE_WK | CASTLE_WQ | CASTLE_BK | CASTLE_BQ);
         let kingside_rook = |color| match color {
             Color::White => *b"h1",

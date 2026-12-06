@@ -323,6 +323,7 @@ struct V2Row {
     moves: (usize, usize),
     keys: (usize, usize),
     annotated: bool,
+    start_chess960: bool,
 }
 
 // An inline row avoids one heap allocation per game in the conversion
@@ -439,6 +440,7 @@ impl V2Chunk {
                 moves,
                 keys,
                 annotated: native_header.annotations_offset() != 0,
+                start_chess960: game.start_chess960,
             }));
         }
     }
@@ -514,6 +516,7 @@ fn v2_deliver(
                     GameHeaderRef::from(row.header),
                     names,
                     (!fen.is_empty()).then_some(fen),
+                    row.start_chess960,
                     v2_span(&chunk.moves, row.moves),
                     v2_span(&chunk.keys, row.keys),
                     None,
@@ -644,7 +647,15 @@ impl Default for Row {
     /// A row that was not failed. The derived one would be `err: 0`, which is
     /// the first error rather than the absence of one.
     fn default() -> Row {
-        Row { game: false, err: NO_ERROR, moves: (0, 0), keys: (0, 0), fen: (0, 0), annotated: false }
+        Row {
+            game: false,
+            err: NO_ERROR,
+            moves: (0, 0),
+            keys: (0, 0),
+            fen: (0, 0),
+            annotated: false,
+            start_chess960: false,
+        }
     }
 }
 
@@ -669,6 +680,7 @@ struct Row {
     /// nothing, and the 209 MB file is only touched at all when the sink asked
     /// for annotations.
     annotated: bool,
+    start_chess960: bool,
 }
 
 /// What one worker decoded, and what the writer stage reads back out of it.
@@ -814,6 +826,7 @@ impl Chunk {
             self.fens.push_str(fen);
             row.fen.1 = self.fens.len() as u32 - row.fen.0;
         }
+        row.start_chess960 = self.buf.start_chess960();
         row.annotated = want_annotations && db.annotation_offset(&header)? != 0;
         let slot = self.headers.len() - 46;
         if let Some(bytes) = self.headers.get_mut(slot..slot + 46) {
@@ -1067,7 +1080,7 @@ impl Writer<'_> {
             let moves = span(&chunk.moves, row.moves);
             let keys = span(&chunk.keys, row.keys);
             let fen = span_str(&chunk.fens, row.fen);
-            let game = game_ref(id, header_ref, self.buf.names(), fen, moves, keys, annotations);
+            let game = game_ref(id, header_ref, self.buf.names(), fen, row.start_chess960, moves, keys, annotations);
             sink.game(game);
             self.stats.games += 1;
             self.stats.plies += moves.len() as u64;

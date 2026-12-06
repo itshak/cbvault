@@ -204,6 +204,7 @@ pub struct GameBuf {
     /// The FEN of a set-up or Chess960 start. Only the games that do not start
     /// from the standard position ever touch it.
     fen: String,
+    start_chess960: bool,
     /// The name decoders, which are fixed-size and so never allocate.
     last: NameBuf,
     first: NameBuf,
@@ -291,6 +292,7 @@ impl GameBuf {
         self.annotator.clear();
         self.source.clear();
         self.fen.clear();
+        self.start_chess960 = false;
     }
 
     /// The main line of the last game walked, as `moves2`.
@@ -337,6 +339,10 @@ impl GameBuf {
     /// The start position of the last game as FEN, or `None` for the standard
     /// position — which is all but about 1,500 of the reference database's
     /// games, and is therefore never rendered.
+    /// Explicit variant of the last decoded start.
+    pub fn start_chess960(&self) -> bool {
+        self.start_chess960
+    }
     pub fn start_fen(&self) -> Option<&str> {
         (!self.fen.is_empty()).then_some(self.fen.as_str())
     }
@@ -391,6 +397,7 @@ impl GameBuf {
             board
         };
 
+        self.start_chess960 = board.is_chess960();
         if let Some(pred) = predicate {
             match pred(&board) {
                 Flow::Continue => {}
@@ -439,6 +446,7 @@ impl GameBuf {
             board
         };
 
+        self.start_chess960 = board.is_chess960();
         if let Some(pred) = predicate {
             match pred(&board) {
                 Flow::Continue => {}
@@ -484,13 +492,14 @@ impl GameBuf {
         } else {
             (None, None)
         };
-        let GameBuf { white, black, event, site, annotator, source, fen, line, .. } = self;
+        let GameBuf { white, black, event, site, annotator, source, fen, line, start_chess960, .. } = self;
         let start_fen = (!fen.is_empty()).then_some(fen.as_str());
         let mut game = game_ref(
             id,
             header,
             Names { white, black, event, site, annotator, source },
             start_fen,
+            *start_chess960,
             &line.moves,
             &line.keys,
             annotations,
@@ -517,11 +526,13 @@ impl GameBuf {
 /// game — while the payload may come from anywhere with the right lifetime: the
 /// same buffer on the sequential path, a worker's chunk on the parallel one.
 /// Nothing here copies, so the call is free however the payload got here.
+#[allow(clippy::too_many_arguments)]
 pub fn game_ref<'a>(
     id: u32,
     header: GameHeaderRef<'a>,
     names: Names<'a>,
     start_fen: Option<&'a str>,
+    start_chess960: bool,
     moves: &'a [u16],
     keys: &'a [u64],
     annotations: Option<GameAnnotations<'a>>,
@@ -536,6 +547,7 @@ pub fn game_ref<'a>(
         annotator: names.annotator,
         source: names.source,
         start_fen,
+        start_chess960,
         moves,
         keys,
         annotations,
