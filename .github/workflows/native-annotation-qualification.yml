@@ -1,7 +1,7 @@
 name: Native annotation qualification
 on:
   push:
-    branches: [experiment/coordinated-annotation-native, experiment/p0-annotation-convergence]
+    branches: [experiment/coordinated-annotation-native, experiment/p0-annotation-convergence, release/0.5.0-chessdb]
 permissions:
   contents: read
 concurrency:

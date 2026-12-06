@@ -43,12 +43,12 @@ checksum = "37b2a672a2cb129a2e41c10b1224bb368f9f37a2b16b612598138befd7b37eb5"
 
 [[package]]
 name = "cbvault"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "cbvault-chess",
  "cbvault-fixtures",
  "cbvault-format",
- "chessdb-core-poc",
+ "chessdb",
  "criterion",
  "gigachess",
  "rayon",
@@ -57,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "cbvault-chess"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "cbvault-fixtures",
  "cbvault-format",
@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "cbvault-cli"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "cbvault",
  "cbvault-chess",
@@ -77,7 +77,7 @@ dependencies = [
 
 [[package]]
 name = "cbvault-fixtures"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "cbvault-chess",
  "cbvault-format",
@@ -86,7 +86,7 @@ dependencies = [
 
 [[package]]
 name = "cbvault-format"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "cbvault-fixtures",
  "memmap2",
@@ -99,9 +99,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
-name = "chessdb-core-poc"
-version = "0.0.0"
-source = "git+https://github.com/itshak/plybyte.git?rev=0d36b3067bfe9f429ba80cf29b4bb76607020c51#0d36b3067bfe9f429ba80cf29b4bb76607020c51"
+name = "chessdb"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f8481ce37f8b6ff9641662d4ca5887442595475aa9542d66742be4c495f86d0"
 dependencies = [
  "gigachess",
  "unicode-normalization",
@@ -232,8 +233,9 @@ checksum = "252afb9ae5eaa683babdc6a068b3f5726eb19e05070c731f9b2a23a7c3e8ed34"
 
 [[package]]
 name = "gigachess"
-version = "0.3.1"
-source = "git+https://github.com/itshak/gigachess-rs.git?rev=b1859ee7d03b0cc9b3e422fac6e1b2c2aa929ff4#b1859ee7d03b0cc9b3e422fac6e1b2c2aa929ff4"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9dd7cb25cd7a6c8478df4c503db1f05bde5679c2179effe28cfd28f8b5929624"
 dependencies = [
  "arrayvec",
  "rayon",

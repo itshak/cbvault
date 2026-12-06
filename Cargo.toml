@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.88"
@@ -16,10 +16,10 @@ homepage = "https://github.com/itshak/cbvault"
 readme = "README.md"
 
 [workspace.dependencies]
-gigachess = { git = "https://github.com/itshak/gigachess-rs.git", rev = "b1859ee7d03b0cc9b3e422fac6e1b2c2aa929ff4" }
-cbvault-format = { version = "0.4.0", path = "crates/cbvault-format" }
-cbvault-chess = { version = "0.4.0", path = "crates/cbvault-chess" }
-cbvault = { version = "0.4.0", path = "crates/cbvault" }
+gigachess = "=0.4.0"
+cbvault-format = { version = "0.5.0", path = "crates/cbvault-format" }
+cbvault-chess = { version = "0.5.0", path = "crates/cbvault-chess" }
+cbvault = { version = "0.5.0", path = "crates/cbvault" }
 # Path-only on purpose. `cbvault-fixtures` is `publish = false`, so it will never
 # exist on crates.io — and a dev-dependency that carries a version requirement
 # makes cargo resolve it from the registry when preparing a package for upload,

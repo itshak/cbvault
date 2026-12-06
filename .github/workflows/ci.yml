@@ -3,7 +3,7 @@ name: CI
 on:
   workflow_call:
   push:
-    branches: [ "main", "integration/verified-reader-optimizations", "integration/native-readers-and-ctg", "integration/ctg-v4-acceptance", "integration/api-v03", "integration/api-v03-fidelity-review", "integration/api-v03-performance-candidate", "integration/api-v03-combined-candidate", "integration/api-v03-gigachess-020", "integration/api-v03-release-review", "integration/api-v03-gigachess-030", "integration/api-v03-board96-final" , "integration/position-search-pr11", "experiment/p0-native-query-maturity", "integration/material-search-pr16", "integration/coordinated-native-consolidation", "experiment/p0-annotation-foundation", "experiment/coordinated-annotation-native", "experiment/p0-annotation-convergence"]
+    branches: [ "main", "integration/verified-reader-optimizations", "integration/native-readers-and-ctg", "integration/ctg-v4-acceptance", "integration/api-v03", "integration/api-v03-fidelity-review", "integration/api-v03-performance-candidate", "integration/api-v03-combined-candidate", "integration/api-v03-gigachess-020", "integration/api-v03-release-review", "integration/api-v03-gigachess-030", "integration/api-v03-board96-final" , "integration/position-search-pr11", "experiment/p0-native-query-maturity", "integration/material-search-pr16", "integration/coordinated-native-consolidation", "experiment/p0-annotation-foundation", "experiment/coordinated-annotation-native", "experiment/p0-annotation-convergence", "release/0.5.0-chessdb"]
   pull_request:
     branches: [ "main" ]
 
