@@ -909,3 +909,61 @@ fn shared_explorer_native_scores_ratings_terminal_and_cursor() {
         ));
     }
 }
+
+/// Both native encodings reserve zero, not 13..=15, for an unknown month.
+/// A corrupt needed date is an error even under negation or presence tests.
+#[test]
+fn shared_date_distinguishes_corruption_and_absence() {
+    use cbvault::query::native_expression::{MetadataSession, NativeQueryError, contracts as q};
+    use q::{MetadataAtom as M, RecordAtom};
+    for (year, month, day, corrupt) in [
+        (0, 0, 0, false),
+        (2026, 0, 0, false),
+        (0, 13, 0, true),
+        (2026, 13, 0, true),
+        (2026, 14, 0, true),
+        (2026, 15, 0, true),
+        (2026, 2, 29, true),
+    ] {
+        let date = packed(year, month, day);
+        let board = Board::startpos();
+        let quiet =
+            classic::move_record(0, None, None, &classic::encode(&board, &[Tok::Mv("e2e4"), Tok::End], 0, false));
+        let mut classic = Builder::new();
+        classic.game(&quiet)[0x18..0x1b].copy_from_slice(&date.to_be_bytes()[1..]);
+        let classic = classic.write("shared-date-classic");
+        let modern = cbvault_fixtures::TempDb::create("shared-date-2cbh");
+        let mut b = twocbh::Builder::new();
+        let moves = b.moves(1, &twocbh::words(&mut Board::startpos(), "e2e4"));
+        b.game(moves)[0xbc..0xc0].copy_from_slice(&date.to_le_bytes());
+        b.write_to(&modern);
+        for path in [classic.base(), modern.base()] {
+            let db = Database::open(path).unwrap();
+            let s = MetadataSession::new(&db).unwrap();
+            let req = q::PageRequest::new(10).unwrap().with_total();
+            let c = q::Cancellation::default();
+            let range = M::Date(q::DateRange {
+                from: Some(q::PartialDate { year: 2026, month: None, day: None }),
+                to: Some(q::PartialDate { year: 2026, month: None, day: None }),
+            });
+            for (atom, negated, expected) in [
+                (M::Missing(q::Field::Date), false, u64::from(year == 0)),
+                (M::Present(q::Field::Date), false, u64::from(year != 0)),
+                (range.clone(), false, u64::from(year == 2026)),
+                (range, true, 0),
+            ] {
+                let expr = q::Expr::atom(RecordAtom::Metadata(atom));
+                let query = q::Query::new(if negated { expr.negate() } else { expr });
+                let result = s.page(&query, &req, c);
+                if corrupt {
+                    assert!(
+                        matches!(result, Err(NativeQueryError::Contract(q::QueryError::Undecodable(_)))),
+                        "corrupt date {year}-{month}-{day} must not become absent: {result:?}"
+                    );
+                } else {
+                    assert_eq!(result.unwrap().exact_total, Some(expected));
+                }
+            }
+        }
+    }
+}

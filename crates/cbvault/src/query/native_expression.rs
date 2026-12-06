@@ -58,7 +58,14 @@ impl std::fmt::Display for NativeQueryError {
         }
     }
 }
-impl std::error::Error for NativeQueryError {}
+impl std::error::Error for NativeQueryError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Contract(e) => Some(e),
+            Self::Database(e) => Some(e),
+        }
+    }
+}
 type Result<T> = std::result::Result<T, NativeQueryError>;
 
 /// Supported metadata fields, scope and sorts for this execution slice.
@@ -1163,8 +1170,10 @@ impl q::MetadataView for View<'_> {
         let d = self.header.played_date();
         q::date_fact(
             (d.year() != 0).then_some(d.year()),
-            (1..=12).contains(&d.month()).then_some(d.month()),
-            (1..=31).contains(&d.day()).then_some(d.day()),
+            // Zero is the native unknown marker. Pass every nonzero
+            // component to the shared validator, including corrupt months.
+            (d.month() != 0).then_some(d.month()),
+            (d.day() != 0).then_some(d.day()),
         )
     }
     fn score(&self) -> q::Fact<q::Score> {
