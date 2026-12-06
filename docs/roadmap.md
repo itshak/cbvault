@@ -10,6 +10,8 @@ Read quality, correctness and performance in CBH/2CBH are the primary product. C
 | 4 | [ctg-opening-tree-streaming-api](../openspec/changes/ctg-opening-tree-streaming-api/proposal.md) | Complete opening-tree and streaming API |
 | 5 | [advanced-position-search-and-index-feeds](../openspec/changes/advanced-position-search-and-index-feeds/proposal.md) | Differential search and resource bounds |
 
+Search pages (ChessBase's search dialog): see the [search roadmap](search-roadmap.md).
+
 ## Benchmark prerequisite
 
 See [benchmark corpus](benchmark-corpus.md). CI must actually execute meaningful release-mode workloads, not just compile benches. Public real-game data is allowed only after explicit provenance/redistribution review and checksum pinning. Private Mega, commercial books and proprietary content remain local; the private gold acceptance gate is distinct. Performance claims need paired measurements and correctness gates per ADR-001 through ADR-004.
