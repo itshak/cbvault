@@ -42,6 +42,7 @@ mod convert;
 mod namebase;
 pub(crate) mod search;
 mod sink;
+mod variation_view;
 mod walk;
 
 #[cfg(test)]

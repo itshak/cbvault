@@ -216,6 +216,7 @@ pub struct GameBuf {
     native_entity_scratch: Vec<u8>,
     /// Reusable positioned move-frame storage for single-game reads.
     pub(crate) move_scratch: Vec<u8>,
+    pub(crate) variation_words: Vec<u16>,
     /// Lazily created only for single-game PGN export; reused across reads.
     pub(crate) pgn_writer: Option<Box<crate::pgn::PgnWriter>>,
     /// Whether the walk keeps keys, asked of the sink once per run.
