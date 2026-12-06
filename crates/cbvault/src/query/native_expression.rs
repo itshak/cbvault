@@ -460,7 +460,7 @@ impl ReplaySink<'_, '_, '_> {
             self.state.branch_root(endpoint)
         } else {
             match (b, self.labels) {
-                (Some(b), Some(labels)) => self.state.observe(b, labels, endpoint),
+                (Some(b), Some(labels)) => self.state.observe_native(b, labels, endpoint),
                 _ => Err(q::QueryError::Backend),
             }
         };
