@@ -118,48 +118,36 @@ impl<'db> MetadataSession<'db> {
     pub fn capabilities(&self) -> MetadataCapabilities {
         MetadataCapabilities
     }
-    /// Execute a validated metadata-only query with bounded result storage.
+    /// Execute a validated query with bounded result storage. The initial
+    /// temporal slice supports mainline existential clauses; metadata-only
+    /// queries never open the move file.
     pub fn page(&self, query: &q::Query, request: &q::PageRequest, cancel: q::Cancellation<'_>) -> Result<q::Page> {
         cancel.check()?;
-        let compiled = q::CompiledMetadata::new(query, &MetadataCapabilities)?;
+        if query.projection() != q::Projection::Ids {
+            return Err(q::QueryError::Unsupported("use record_witnesses for evidence").into());
+        }
+        let plan = q::ReplayPlan::new(query, &MetadataCapabilities, false)?;
         let mut collector = q::PageCollector::new(self.snapshot, query, request)?;
-        // Resolve only the namebase categories requested by the query.
-        let mut flags = Fields::default();
-        flags.visit(query.expression());
+        let mut values = HeaderValues::new(self.db, query, cancel)?;
+        let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
+        let mut state = plan.state();
         let cancelled = || cancel.check().is_err();
-        let players = if flags.players { Some(names::cached(self.db, Table::Player, &cancelled)?) } else { None };
-        let tournaments =
-            if flags.tournaments { Some(names::cached(self.db, Table::Tournament, &cancelled)?) } else { None };
-        let twocbh = self.db.entity_source().as_twocbh().is_some();
-        let mut white = String::new();
-        let mut black = String::new();
-        let mut scratch = String::new();
         for (first, last) in ranges_sized(self.db, 1, 0, 4096) {
             let mut error = None;
             let (_, complete) =
                 visit_query_records(self.db, first, last, &Eligible(query.eligibility()), cancelled, |h| {
-                    let result = (|| -> q::Result<bool> {
+                    let result = (|| -> Result<bool> {
                         cancel.check()?;
-                        let w = player(players, h.white(), twocbh, &mut white);
-                        let b = player(players, h.black(), twocbh, &mut black);
-                        let (event, site) = tournament(tournaments, h.tournament(), twocbh);
-                        let eco = h.eco().code_text();
-                        let mut round = [0; ROUND_TEXT_BYTES];
-                        let (r, s) = h.round();
-                        let round = round_text(r, s, &mut round);
-                        let view = View {
-                            header: h,
-                            white: w,
-                            black: b,
-                            event,
-                            site,
-                            eco: eco.as_ref().and_then(|v| std::str::from_utf8(v).ok()),
-                            round,
-                        };
-                        if compiled.evaluate(&view, &mut scratch)? == q::Truth::Yes {
-                            collector.push(chessdb_core_poc::GameId(u64::from(view.header.id())), &view)?;
+                        state.reset();
+                        if plan.needs_replay() {
+                            replay_mainline(&mut replay, h, &mut state, cancel)?;
                         }
-                        Ok(!collector.ordered_id_complete())
+                        values.with_view(h, |view, scratch| {
+                            if state.finish(view, scratch)?.0 == q::Truth::Yes {
+                                collector.push(chessdb_core_poc::GameId(u64::from(view.header.id())), view)?;
+                            }
+                            Ok(!collector.ordered_id_complete())
+                        })
                     })();
                     match result {
                         Ok(v) => v,
@@ -170,7 +158,7 @@ impl<'db> MetadataSession<'db> {
                     }
                 })?;
             if let Some(e) = error {
-                return Err(e.into());
+                return Err(e);
             }
             cancel.check()?;
             if collector.ordered_id_complete() {
@@ -183,7 +171,168 @@ impl<'db> MetadataSession<'db> {
         cancel.check()?;
         Ok(collector.finish())
     }
+    /// Evaluate one eligible native record and return witnesses attributed
+    /// to individual positive existential clauses. None means nonmembership,
+    /// Some(empty) means membership without a positive witness.
+    pub fn record_witnesses(
+        &self,
+        id: chessdb_core_poc::GameId,
+        query: &q::Query,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<Option<Vec<q::Witness>>> {
+        cancel.check()?;
+        let plan = q::ReplayPlan::new(query, &MetadataCapabilities, false)?;
+        let native = u32::try_from(id).map_err(|_| q::QueryError::Invalid("record id outside native range"))?;
+        let h = self.db.header_ref(native)?;
+        if !Eligible(query.eligibility()).accepts(native, &h) {
+            return Ok(None);
+        }
+        let mut values = HeaderValues::new(self.db, query, cancel)?;
+        let mut state = plan.state();
+        if plan.needs_replay() {
+            replay_mainline(&mut crate::bridge::search::SelectedReplay::new(self.db), h, &mut state, cancel)?;
+        }
+        cancel.check()?;
+        values.with_view(h, |view, scratch| {
+            let (truth, witnesses) = state.finish(view, scratch)?;
+            Ok((truth == q::Truth::Yes).then(|| witnesses.to_vec()))
+        })
+    }
 }
+struct HeaderValues<'db> {
+    players: Option<&'db FoldedTable>,
+    tournaments: Option<&'db FoldedTable>,
+    twocbh: bool,
+    white: String,
+    black: String,
+    scratch: String,
+}
+impl<'db> HeaderValues<'db> {
+    fn new(db: &'db Database, query: &q::Query, cancel: q::Cancellation<'_>) -> Result<Self> {
+        let mut flags = Fields::default();
+        flags.visit(query.expression());
+        let cancelled = || cancel.check().is_err();
+        Ok(Self {
+            players: if flags.players { Some(names::cached(db, Table::Player, &cancelled)?) } else { None },
+            tournaments: if flags.tournaments { Some(names::cached(db, Table::Tournament, &cancelled)?) } else { None },
+            twocbh: db.entity_source().as_twocbh().is_some(),
+            white: String::new(),
+            black: String::new(),
+            scratch: String::new(),
+        })
+    }
+    fn with_view<R>(&mut self, h: GameHeaderRef<'_>, f: impl FnOnce(&View<'_>, &mut String) -> Result<R>) -> Result<R> {
+        let w = player(self.players, h.white(), self.twocbh, &mut self.white);
+        let b = player(self.players, h.black(), self.twocbh, &mut self.black);
+        let (event, site) = tournament(self.tournaments, h.tournament(), self.twocbh);
+        let eco = h.eco().code_text();
+        let mut round = [0; ROUND_TEXT_BYTES];
+        let (r, s) = h.round();
+        let round = round_text(r, s, &mut round);
+        let view = View {
+            header: h,
+            white: w,
+            black: b,
+            event,
+            site,
+            eco: eco.as_ref().and_then(|v| std::str::from_utf8(v).ok()),
+            round,
+        };
+        f(&view, &mut self.scratch)
+    }
+}
+use cbvault_chess::decode::MoveSink;
+use chessdb_core_poc::{GameId, OccurrenceRef};
+use gigachess::Board;
+/// Native decoder feeds the shared evaluator at each pre-move endpoint.
+/// The terminal endpoint is emitted on resume/end, including empty lines.
+struct ReplaySink<'state, 'plan, 'cancel> {
+    state: &'state mut q::ReplayState<'plan>,
+    cancel: q::Cancellation<'cancel>,
+    id: GameId,
+    labels: Option<q::MoveLabels>,
+    ply: u32,
+    last: Option<Board>,
+    done: bool,
+    error: Option<q::QueryError>,
+}
+impl ReplaySink<'_, '_, '_> {
+    fn start(&mut self, b: &Board) -> bool {
+        self.labels = Some(q::MoveLabels::new(b));
+        self.last = Some(*b);
+        self.stopped()
+    }
+    fn endpoint(&mut self, b: &Board, next: Option<u16>) {
+        if self.error.is_some() {
+            return;
+        }
+        let Some(labels) = self.labels else {
+            self.error = Some(q::QueryError::Backend);
+            return;
+        };
+        if let Err(e) =
+            self.state.observe(b, labels, OccurrenceRef { game: self.id, variation: &[], ply: self.ply, next })
+        {
+            self.error = Some(e);
+        }
+    }
+    fn terminal(&mut self) {
+        if !self.done && !self.state.decided() {
+            if let Some(b) = self.last {
+                self.endpoint(&b, None);
+            }
+        }
+        self.done = true;
+    }
+}
+impl MoveSink for ReplaySink<'_, '_, '_> {
+    fn play(&mut self, b: &Board, mv: u16, _: bool) {
+        self.endpoint(b, Some(mv));
+    }
+    fn played(&mut self, b: &Board) {
+        if let Some(n) = self.ply.checked_add(1) {
+            self.ply = n;
+            self.last = Some(*b);
+        } else {
+            self.error = Some(q::QueryError::ResourceLimit);
+        }
+    }
+    fn branch(&mut self) {}
+    fn resume(&mut self) {
+        self.terminal();
+    }
+    fn stopped(&self) -> bool {
+        self.done || self.error.is_some() || self.cancel.check().is_err() || self.state.decided()
+    }
+    fn wants_variation_caches(&self) -> bool {
+        false
+    }
+}
+fn replay_mainline(
+    replay: &mut crate::bridge::search::SelectedReplay<'_>,
+    h: GameHeaderRef<'_>,
+    state: &mut q::ReplayState<'_>,
+    cancel: q::Cancellation<'_>,
+) -> Result<()> {
+    let mut sink = ReplaySink {
+        state,
+        cancel,
+        id: GameId(u64::from(h.id())),
+        labels: None,
+        ply: 0,
+        last: None,
+        done: false,
+        error: None,
+    };
+    replay.walk_with_start(h, &mut sink, ReplaySink::start)?;
+    cancel.check()?;
+    sink.terminal();
+    if let Some(e) = sink.error {
+        return Err(e.into());
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 struct Fields {
     players: bool,

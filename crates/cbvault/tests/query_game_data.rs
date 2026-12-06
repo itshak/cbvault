@@ -663,3 +663,46 @@ fn shared_expression_native_header_pages() {
         ));
     }
 }
+
+#[test]
+fn shared_native_temporal_mainline_witnesses() {
+    use cbvault::query::native_expression::{MetadataSession, contracts as q};
+    let classic = classic_db("shared-temporal-classic");
+    let native = twocbh_db("shared-temporal-2cbh");
+    for path in [classic.base(), native.base()] {
+        let db = Database::open(path).unwrap();
+        let session = MetadataSession::new(&db).unwrap();
+        let window =
+            q::Window::new(1, 40, 1, cbvault::query::MoveNumbering::Relative, q::VariationScope::Mainline).unwrap();
+        let board = |name| {
+            q::Expr::atom(q::BoardAtom::Fragment(q::FragmentCondition::new(
+                cbvault::query::parse_fragment(name).unwrap(),
+            )))
+        };
+        let e4 = board("Pe4");
+        let e2 = board("Pe2");
+        let exists =
+            |expression| q::Expr::atom(q::RecordAtom::Exists(q::PositionSearch::new(expression, window).unwrap()));
+        let independent = q::Query::new(exists(e4.clone()).and(exists(e2.clone())));
+        let simultaneous = q::Query::new(exists(e4.clone().and(e2)));
+        let absent = q::Query::new(exists(e4).negate());
+        let req = q::PageRequest::new(10).unwrap().with_total();
+        let c = q::Cancellation::default();
+        let ids =
+            |query: &q::Query| session.page(query, &req, c).unwrap().ids.iter().map(|id| id.0).collect::<Vec<_>>();
+        assert_eq!(ids(&independent), vec![1, 2, 3, 4]);
+        assert!(ids(&simultaneous).is_empty());
+        assert_eq!(ids(&absent), vec![5]);
+        let witnesses = session
+            .record_witnesses(
+                cbvault::query::GameId(1),
+                &independent.with_projection(q::Projection::FirstWitnessPerClause),
+                c,
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(witnesses.iter().map(|w| (w.clause, w.ply)).collect::<Vec<_>>(), vec![(1, 0), (0, 1)]);
+        assert!(witnesses.iter().all(|w| w.borrowed().well_formed()));
+        assert_eq!(session.record_witnesses(cbvault::query::GameId(5), &absent, c).unwrap(), Some(vec![]));
+    }
+}
