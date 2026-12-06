@@ -38,7 +38,7 @@
 //! namebase tree itself because the format crate's reader addresses entities by
 //! id only — see the private `namebase` module.
 
-mod annotation_view;
+pub(crate) mod annotation_view;
 mod convert;
 mod namebase;
 pub(crate) mod search;

@@ -1,10 +1,11 @@
 //! Borrowed native annotation facts, independent of moves and PGN decoding.
-use super::{Database, Error, Generation, Result, search::SelectedReplay};
+use super::{Database, Error, GameHeaderRef, Generation, Result, search::SelectedReplay};
 use cbvault_chess::decode::MoveSink;
 use cbvault_format::game::{
     RecordKind,
     annotations::{Annotation, Kind},
 };
+use chessdb_core_poc::query as q;
 use gigachess::Board;
 
 /// Native attachment identity, before resolving the move tree.
@@ -55,6 +56,8 @@ pub struct ResolvedAnnotationMove {
     pub variation: Vec<u32>,
     /// Zero-based move index within the selected line.
     pub local_index: u32,
+    /// One-based ply relative to the record start, including branch prefixes.
+    pub ply: u32,
     /// Native stored move index.
     pub stored_index: u32,
     /// Native moves2 word.
@@ -77,13 +80,27 @@ impl Database {
         &self,
         id: u32,
         scratch: &mut Vec<u8>,
-        mut visit: impl FnMut(AnnotationFact<'_>) -> Result<()>,
+        visit: impl FnMut(AnnotationFact<'_>) -> Result<()>,
     ) -> Result<AnnotationRead> {
         let h = self.header_ref(id)?;
+        self.visit_annotation_facts_for_header(&h, scratch, visit, || Ok(()))
+    }
+
+    // One validated reader for raw facts and shared logical predicates. The
+    // header is already available during a scan; do not read it twice.
+    pub(crate) fn visit_annotation_facts_for_header<E: From<Error>>(
+        &self,
+        h: &GameHeaderRef<'_>,
+        scratch: &mut Vec<u8>,
+        mut visit: impl FnMut(AnnotationFact<'_>) -> std::result::Result<(), E>,
+        mut check: impl FnMut() -> std::result::Result<(), E>,
+    ) -> std::result::Result<AnnotationRead, E> {
+        check()?;
+        let id = h.id();
         if !matches!(h.kind(), RecordKind::Game | RecordKind::Analysis) {
-            return Err(Error::corrupt(self.base(), 0, "record not eligible for annotation access"));
+            return Err(Error::corrupt(self.base(), 0, "record not eligible for annotation access").into());
         }
-        let offset = self.annotation_offset(&h)?;
+        let offset = self.annotation_offset(h)?;
         if offset == 0 {
             return Ok(AnnotationRead::Absent);
         }
@@ -100,12 +117,9 @@ impl Database {
         };
         if let Some(classic) = h.as_classic() {
             let record = self.annotations()?.of_ref(&classic, self.wide(), scratch)?;
+            // Classic of_ref has already validated all item framing.
             for item in record.iter() {
-                if attachment(item?.position).is_none() {
-                    return Err(invalid());
-                }
-            }
-            for item in record.iter() {
+                check()?;
                 let i = item?;
                 emit(i.position, i.offset, i.annotation)?;
             }
@@ -116,17 +130,19 @@ impl Database {
             })?;
             let frame = segment.record_view_into(offset, scratch)?;
             if frame.tag() != cbvault_format::twocbh::annotations::ANNOTATION_TAG {
-                return Err(Error::corrupt(self.base(), offset, "unexpected annotation frame tag"));
+                return Err(Error::corrupt(self.base(), offset, "unexpected annotation frame tag").into());
             }
             let record = cbvault_format::twocbh::Annotations::from_record(frame);
             let mut count = 0u32;
             for item in record.iter_items() {
+                check()?;
                 if attachment(item?.position).is_none() {
-                    return Err(invalid());
+                    return Err(invalid().into());
                 }
                 count = count.checked_add(1).ok_or_else(invalid)?;
             }
             for item in record.iter_items() {
+                check()?;
                 let i = item?;
                 emit(i.position, i.offset, i.annotation)?;
             }
@@ -142,39 +158,102 @@ impl Database {
         if !matches!(h.kind(), RecordKind::Game | RecordKind::Analysis) {
             return Err(Error::corrupt(self.base(), 0, "record not eligible for attachment resolution"));
         }
+        let mut found =
+            self.resolve_annotation_indices(&h, &[stored_index], q::Cancellation::default()).map_err(|e| match e {
+                ResolveError::Native(e) => e,
+                ResolveError::Contract(_) => Error::corrupt(self.base(), 0, "annotation attachment resource limit"),
+            })?;
+        Ok(found.pop().flatten())
+    }
+
+    // Resolve only requested stored indices, in one selected replay. Unsorted
+    // and duplicate input is handled by the caller; no move tree is allocated.
+    pub(crate) fn resolve_annotation_indices(
+        &self,
+        h: &GameHeaderRef<'_>,
+        indices: &[u32],
+        cancel: q::Cancellation<'_>,
+    ) -> std::result::Result<Vec<Option<ResolvedAnnotationMove>>, ResolveError> {
+        cancel.check()?;
+        if indices.is_empty() {
+            return Ok(Vec::new());
+        }
+        if indices.len() > 65_536 || indices.windows(2).any(|w| w[0] >= w[1]) {
+            return Err(q::QueryError::ResourceLimit.into());
+        }
         let mut sink = Resolve {
-            target: stored_index,
+            targets: indices,
+            next: 0,
             stored: 0,
             local: 0,
             path: vec![],
             pending: vec![],
             candidate: None,
-            found: None,
+            found: Vec::new(),
             invalid: false,
+            cancel,
+            path_bytes: 0,
         };
-        SelectedReplay::new(self).walk(h, &mut sink)?;
+        SelectedReplay::new(self).walk(*h, &mut sink)?;
+        cancel.check()?;
         if sink.invalid {
-            return Err(Error::corrupt(self.base(), 0, "annotation attachment path overflow"));
+            return Err(Error::corrupt(self.base(), 0, "annotation attachment path or resource limit").into());
         }
+        sink.found.resize(indices.len(), None);
         Ok(sink.found)
     }
 }
-struct Resolve {
-    target: u32,
+
+pub(crate) enum ResolveError {
+    Native(Error),
+    Contract(q::QueryError),
+}
+impl From<Error> for ResolveError {
+    fn from(e: Error) -> Self {
+        Self::Native(e)
+    }
+}
+impl From<q::QueryError> for ResolveError {
+    fn from(e: q::QueryError) -> Self {
+        Self::Contract(e)
+    }
+}
+
+struct Resolve<'a> {
+    targets: &'a [u32],
+    next: usize,
     stored: u32,
     local: u32,
     path: Vec<u32>,
     pending: Vec<Vec<u32>>,
     candidate: Option<ResolvedAnnotationMove>,
-    found: Option<ResolvedAnnotationMove>,
+    found: Vec<Option<ResolvedAnnotationMove>>,
     invalid: bool,
+    cancel: q::Cancellation<'a>,
+    path_bytes: usize,
 }
-impl MoveSink for Resolve {
+impl MoveSink for Resolve<'_> {
     fn play(&mut self, _: &Board, word: u16, _: bool) {
-        if self.stored == self.target {
+        if self.targets.get(self.next) == Some(&self.stored) {
+            let Some(ply) = self
+                .path
+                .iter()
+                .step_by(2)
+                .try_fold(self.local, |p, &v| p.checked_add(v))
+                .and_then(|p| p.checked_add(1))
+            else {
+                self.invalid = true;
+                return;
+            };
+            self.path_bytes = self.path_bytes.saturating_add(self.path.len() * 4 + 64);
+            if self.path_bytes > 16 * 1024 * 1024 {
+                self.invalid = true;
+                return;
+            }
             self.candidate = Some(ResolvedAnnotationMove {
                 variation: self.path.clone(),
                 local_index: self.local,
+                ply,
                 stored_index: self.stored,
                 word,
             });
@@ -188,7 +267,10 @@ impl MoveSink for Resolve {
         }
     }
     fn played(&mut self, _: &Board) {
-        self.found = self.candidate.take();
+        if let Some(found) = self.candidate.take() {
+            self.found.push(Some(found));
+            self.next += 1;
+        }
     }
     fn branch(&mut self) {
         let Some(anchor) = self.local.checked_sub(1) else {
@@ -210,6 +292,10 @@ impl MoveSink for Resolve {
             }
             path.extend([anchor, 0]);
         }
+        if self.pending.len() >= 256 {
+            self.invalid = true;
+            return;
+        }
         self.pending.push(path);
     }
     fn resume(&mut self) {
@@ -222,7 +308,7 @@ impl MoveSink for Resolve {
         }
     }
     fn stopped(&self) -> bool {
-        self.invalid || self.found.is_some()
+        self.invalid || self.next == self.targets.len() || self.cancel.check().is_err()
     }
     fn wants_variation_caches(&self) -> bool {
         false
