@@ -206,6 +206,7 @@ impl<'db> MetadataSession<'db> {
         cancel.check()?;
         let plan = q::ReplayPlan::new(query, &self.capabilities(), true)?;
         let mut diagnostics = q::ExecutionDiagnostics { header_only: !plan.needs_replay(), ..Default::default() };
+        let material = plan.material_existence();
         let mut values = HeaderValues::new(self.db, query, cancel)?;
         let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
         let mut state = plan.state();
@@ -219,7 +220,10 @@ impl<'db> MetadataSession<'db> {
                         cancel.check()?;
                         values.with_view(h, |view, scratch| {
                             diagnostics.eligible_headers += 1;
-                            let (matches, header_only) = if plan.needs_replay() {
+                            let (matches, header_only) = if let Some(material) = &material {
+                                diagnostics.replayed_records += 1;
+                                (replay_material(&mut replay, h, material, cancel)?, false)
+                            } else if plan.needs_replay() {
                                 if let Some(answer) = plan.header_decision(view, scratch) {
                                     (answer, true)
                                 } else {
@@ -608,6 +612,76 @@ impl MoveSink for ReplaySink<'_, '_, '_> {
     fn wants_variation_caches(&self) -> bool {
         self.variation_checkers
     }
+}
+
+/// No occurrence collection or general Boolean lane bookkeeping for a
+/// validated single material existential.
+struct MaterialSink<'a, 'p, 'c> {
+    plan: &'p q::MaterialExistence<'a>,
+    state: Option<q::MaterialExistenceState<'a>>,
+    cancel: q::Cancellation<'c>,
+    ply: u32,
+    last: Option<Board>,
+    done: bool,
+    overflow: bool,
+}
+impl MaterialSink<'_, '_, '_> {
+    fn start(&mut self, b: &Board) -> bool {
+        self.state = Some(self.plan.state(b));
+        self.last = Some(*b);
+        self.stopped()
+    }
+    fn terminal(&mut self) {
+        if !self.done
+            && let (Some(state), Some(b)) = (&mut self.state, &self.last)
+        {
+            state.observe(b, self.ply, None);
+        }
+    }
+}
+impl MoveSink for MaterialSink<'_, '_, '_> {
+    fn play(&mut self, b: &Board, mv: u16, _: bool) {
+        if let Some(state) = &mut self.state {
+            state.observe(b, self.ply, Some(mv));
+        }
+    }
+    fn played(&mut self, b: &Board) {
+        if let Some(ply) = self.ply.checked_add(1) {
+            self.ply = ply;
+            self.last = Some(*b);
+        } else {
+            self.overflow = true;
+        }
+    }
+    fn branch(&mut self) {}
+    fn resume(&mut self) {
+        self.terminal();
+        self.done = true;
+    }
+    fn stopped(&self) -> bool {
+        self.done || self.overflow || self.cancel.check().is_err() || self.state.as_ref().is_some_and(|s| s.done())
+    }
+    fn wants_checkers(&self) -> bool {
+        false
+    }
+    fn wants_variation_caches(&self) -> bool {
+        false
+    }
+}
+fn replay_material(
+    replay: &mut crate::bridge::search::SelectedReplay<'_>,
+    h: GameHeaderRef<'_>,
+    plan: &q::MaterialExistence<'_>,
+    cancel: q::Cancellation<'_>,
+) -> Result<bool> {
+    let mut sink = MaterialSink { plan, state: None, cancel, ply: 0, last: None, done: false, overflow: false };
+    replay.walk_with_start(h, &mut sink, MaterialSink::start)?;
+    cancel.check()?;
+    if sink.overflow {
+        return Err(q::QueryError::ResourceLimit.into());
+    }
+    sink.terminal();
+    Ok(sink.state.ok_or(q::QueryError::Backend)?.found())
 }
 
 fn replay_mainline(
