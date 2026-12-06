@@ -287,6 +287,7 @@ impl<'db> MetadataSession<'db> {
     ) -> Result<q::ExplorerPage> {
         self.opening_mode(query, target, request, cancel, q::ExplorerOutput::Combined)
     }
+    /// Exact continuation aggregates independent of ranking and pagination.
     pub fn opening_statistics(
         &self,
         query: &q::Query,
@@ -298,6 +299,7 @@ impl<'db> MetadataSession<'db> {
             .opening_mode(&selection, target, &q::PageRequest::new(1)?, cancel, q::ExplorerOutput::Statistics)?
             .into_statistics(&selection, target))
     }
+    /// Bounded ranked first-occurrence rows with an optional exact total.
     pub fn opening_rows(
         &self,
         query: &q::Query,
