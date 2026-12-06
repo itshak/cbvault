@@ -18,7 +18,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum NativeQueryError {
+    /// Portable validation, capability, cancellation or cursor error.
     Contract(q::QueryError),
+    /// Underlying native reader failure, preserving native details.
     Database(Error),
 }
 impl From<q::QueryError> for NativeQueryError {
@@ -52,6 +54,7 @@ impl std::fmt::Display for NativeQueryError {
 impl std::error::Error for NativeQueryError {}
 type Result<T> = std::result::Result<T, NativeQueryError>;
 
+/// Supported metadata fields, scope and sorts for this execution slice.
 pub struct MetadataCapabilities;
 impl q::Capabilities for MetadataCapabilities {
     fn field(&self, f: q::Field) -> bool {
@@ -97,18 +100,25 @@ pub struct MetadataSession<'db> {
 }
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 impl<'db> MetadataSession<'db> {
+    /// Bind a new in-process query session to an immutable open database.
     pub fn new(db: &'db Database) -> Result<Self> {
-        let serial = NEXT_SESSION
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
-            .map_err(|_| q::QueryError::ResourceLimit)?;
+        let serial = loop {
+            let current = NEXT_SESSION.load(Ordering::Relaxed);
+            let next = current.checked_add(1).ok_or(q::QueryError::ResourceLimit)?;
+            if NEXT_SESSION.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+                break current;
+            }
+        };
         let mut source = [0; 16];
         source[..8].copy_from_slice(b"CBVQUERY");
         source[8..].copy_from_slice(&serial.to_le_bytes());
         Ok(Self { db, snapshot: q::Snapshot { source, generation: 0 } })
     }
+    /// Semantic support, not a guarantee of indexed acceleration.
     pub fn capabilities(&self) -> MetadataCapabilities {
         MetadataCapabilities
     }
+    /// Execute a validated metadata-only query with bounded result storage.
     pub fn page(&self, query: &q::Query, request: &q::PageRequest, cancel: q::Cancellation<'_>) -> Result<q::Page> {
         cancel.check()?;
         let compiled = q::CompiledMetadata::new(query, &MetadataCapabilities)?;
