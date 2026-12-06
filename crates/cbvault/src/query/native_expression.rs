@@ -263,6 +263,8 @@ struct ReplaySink<'state, 'plan, 'cancel> {
     pending: Vec<Branch>,
     pre: Vec<q::Persistence>,
     at_root: bool,
+    checkers: bool,
+    variation_checkers: bool,
     done: bool,
     error: Option<q::QueryError>,
 }
@@ -363,8 +365,11 @@ impl MoveSink for ReplaySink<'_, '_, '_> {
     fn stopped(&self) -> bool {
         self.done || self.error.is_some() || self.cancel.check().is_err() || self.state.decided()
     }
+    fn wants_checkers(&self) -> bool {
+        self.checkers
+    }
     fn wants_variation_caches(&self) -> bool {
-        false
+        self.variation_checkers
     }
 }
 
@@ -374,6 +379,8 @@ fn replay_mainline(
     state: &mut q::ReplayState<'_>,
     cancel: q::Cancellation<'_>,
 ) -> Result<()> {
+    let checkers = state.needs_checkers();
+    let variation_checkers = state.needs_variation_checkers();
     let mut sink = ReplaySink {
         state,
         cancel,
@@ -386,6 +393,8 @@ fn replay_mainline(
         pending: Vec::new(),
         pre: Vec::new(),
         at_root: false,
+        checkers,
+        variation_checkers,
         done: false,
         error: None,
     };

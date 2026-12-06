@@ -706,3 +706,31 @@ fn shared_native_temporal_mainline_witnesses() {
         assert_eq!(session.record_witnesses(cbvault::query::GameId(5), &absent, c).unwrap(), Some(vec![]));
     }
 }
+
+#[test]
+fn shared_exact_start_and_terminal_predicates() {
+    use cbvault::query::native_expression::{MetadataSession, contracts as q};
+    let classic = classic_db("shared-exact-classic");
+    let native = twocbh_db("shared-exact-2cbh");
+    for path in [classic.base(), native.base()] {
+        let db = Database::open(path).unwrap();
+        let session = MetadataSession::new(&db).unwrap();
+        let w = q::Window::new(1, 1, 1, cbvault::query::MoveNumbering::Relative, q::VariationScope::Mainline).unwrap();
+        let exact = q::Expr::atom(q::RecordAtom::Exists(
+            q::PositionSearch::new(
+                q::Expr::atom(q::BoardAtom::Exact(q::ExactPosition::from_board(&Board::startpos()))),
+                w,
+            )
+            .unwrap(),
+        ));
+        let mate = q::Expr::atom(q::RecordAtom::Terminal(cbvault::query::Ending::Mate));
+        let req = q::PageRequest::new(10).unwrap().with_total();
+        let cancel = q::Cancellation::default();
+        let ids = |expr| {
+            session.page(&q::Query::new(expr), &req, cancel).unwrap().ids.iter().map(|id| id.0).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(exact.clone()), vec![1, 2, 3, 4, 5]);
+        assert_eq!(ids(exact.clone().and(mate.clone())), vec![5]);
+        assert_eq!(ids(exact.and(mate.negate())), vec![1, 2, 3, 4]);
+    }
+}
