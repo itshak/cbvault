@@ -83,7 +83,17 @@ impl q::Capabilities for MetadataCapabilities {
         matches!(s, q::Eligibility::Games | q::Eligibility::Analysis | q::Eligibility::GamesAndAnalysis)
     }
     fn sort(&self, s: q::Sort) -> bool {
-        matches!(s, q::Sort::Id | q::Sort::YearAscending | q::Sort::YearDescending | q::Sort::WhiteEloDescending)
+        matches!(
+            s,
+            q::Sort::Id
+                | q::Sort::YearAscending
+                | q::Sort::YearDescending
+                | q::Sort::WhiteEloDescending
+                | q::Sort::BlackEloDescending
+                | q::Sort::StrongestDescending
+                | q::Sort::DateAscending
+                | q::Sort::DateDescending
+        )
     }
 }
 struct Eligible(q::Eligibility);
@@ -241,12 +251,12 @@ impl<'db> MetadataSession<'db> {
                     let result = values.with_view(h, |view, scratch| {
                         cancel.check()?;
                         if collector.matches_header(view, scratch)? {
-                            let mut sink = OpeningSink { target, cancel, last: None, found: None, done: false };
+                            let mut sink = OpeningSink { target, cancel, last: None, found: None, done: false, ply: 0 };
                             replay.walk_with_start(view.header, &mut sink, OpeningSink::start)?;
                             cancel.check()?;
                             sink.terminal();
-                            if let Some(next) = sink.found {
-                                collector.push(GameId(u64::from(view.header.id())), next, view)?;
+                            if let Some((ply, next)) = sink.found {
+                                collector.push(GameId(u64::from(view.header.id())), ply, next, view)?;
                             }
                         }
                         Ok(())
@@ -383,7 +393,8 @@ struct OpeningSink<'a, 'c> {
     target: &'a q::ExactPosition,
     cancel: q::Cancellation<'c>,
     last: Option<Board>,
-    found: Option<Option<u16>>,
+    found: Option<(u32, Option<u16>)>,
+    ply: u32,
     done: bool,
 }
 impl OpeningSink<'_, '_> {
@@ -393,17 +404,18 @@ impl OpeningSink<'_, '_> {
     }
     fn terminal(&mut self) {
         if !self.done && self.found.is_none() && self.last.as_ref().is_some_and(|b| self.target.holds(b)) {
-            self.found = Some(None);
+            self.found = Some((self.ply, None));
         }
     }
 }
 impl MoveSink for OpeningSink<'_, '_> {
     fn play(&mut self, b: &Board, mv: u16, _: bool) {
         if self.target.holds(b) {
-            self.found = Some(Some(mv));
+            self.found = Some((self.ply, Some(mv)));
         }
     }
     fn played(&mut self, b: &Board) {
+        self.ply += 1;
         self.last = Some(*b);
     }
     fn branch(&mut self) {}
