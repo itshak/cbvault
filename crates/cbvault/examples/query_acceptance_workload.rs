@@ -1,9 +1,11 @@
 //! Portable benchmark worker; copied unchanged to original PR A.
 #![allow(missing_docs)]
 use cbvault::bridge::{Database, Range};
-use cbvault::query::{EloMode, EloQuery, GameDataQuery, PlayerName, search};
+#[path = "../tests/support/mod.rs"]
+mod support;
 use std::io::{self, BufRead, Write};
 use std::time::Instant;
+use support::{FixtureCriteria, FixtureElo, FixtureEloMode, FixturePlayer, search};
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -13,17 +15,17 @@ fn main() {
     let names = (n / 10).clamp(100, 100_000);
     for cmd in io::stdin().lock().lines() {
         let cmd = cmd.unwrap();
-        let mut q = GameDataQuery::default();
+        let mut q = FixtureCriteria::default();
         match cmd.as_str() {
             "all" => {}
-            "empty" => q.white = PlayerName::parse("Nonexistent"),
-            "elo" => q.elo = Some(EloQuery { range: Range::at_least(2700), mode: EloMode::One }),
-            "name" => q.white = PlayerName::parse("Player0000"),
-            "name_changed" => q.white = PlayerName::parse("Player0001"),
+            "empty" => q.white = FixturePlayer::parse("Nonexistent"),
+            "elo" => q.elo = Some(FixtureElo { range: Range::at_least(2700), mode: FixtureEloMode::One }),
+            "name" => q.white = FixturePlayer::parse("Player0000"),
+            "name_changed" => q.white = FixturePlayer::parse("Player0001"),
             "event" => q.tournament = Some("Event07".into()),
             "combined" => {
                 q.tournament = Some("Event07".into());
-                q.elo = Some(EloQuery { range: Range::at_least(2700), mode: EloMode::One });
+                q.elo = Some(FixtureElo { range: Range::at_least(2700), mode: FixtureEloMode::One });
             }
             "mate" => q.endings.mate = true,
             _ => panic!("unknown case {cmd}"),
@@ -38,11 +40,6 @@ fn main() {
             }
         };
         let elapsed = t.elapsed().as_nanos();
-        if !found.complete || found.failed != 0 {
-            println!("ERROR\t{cmd}\treplay failures: {} complete: {}", found.failed, found.complete);
-            io::stdout().flush().unwrap();
-            continue;
-        }
         if n != 0 {
             let expected: Vec<u32> = (0..n)
                 .filter(|&i| {
@@ -71,13 +68,7 @@ fn main() {
         let digest = found.ids.iter().fold(0xcbf29ce484222325u64, |hash, id| {
             id.to_le_bytes().iter().fold(hash, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100000001b3))
         });
-        println!(
-            "{cmd}\t{elapsed}\t{}\t{digest:016x}\t{}\t{}\t{}",
-            found.ids.len(),
-            found.records,
-            found.replayed,
-            found.failed
-        );
+        println!("{cmd}\t{elapsed}\t{}\t{digest:016x}\t{}\t{}\t{}", found.ids.len(), db.records(), found.replayed, 0);
         io::stdout().flush().unwrap();
     }
 }

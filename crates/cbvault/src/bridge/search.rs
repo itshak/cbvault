@@ -744,15 +744,6 @@ impl SearchContext {
         self.threads
     }
 
-    pub(crate) fn collect_ranges<T: Send>(
-        &self,
-        db: &Database,
-        ranges: &[(u32, u32)],
-        f: impl Fn(&(u32, u32)) -> Result<T> + Sync + Send,
-    ) -> Result<Vec<T>> {
-        collect_chunks(db, ranges, self.threads, self.pool.as_ref(), f)
-    }
-
     pub(crate) fn collect_query_ranges<T: Send, E: Send>(
         &self,
         ranges: &[(u32, u32)],
@@ -963,7 +954,7 @@ pub(crate) fn visit_filter_ids(
 }
 
 // The uncancellable fast path retains the original v0.3 loop shape and
-// shares the same predicate interface with GameDataQuery.
+// shares the same native header predicate interface.
 pub(crate) fn visit_matching_ids(
     db: &Database,
     first: u32,
@@ -986,80 +977,6 @@ pub(crate) fn visit_matching_ids(
                 let header = window.get(id).ok_or(Error::NoSuchGame { id })?;
                 if predicate.accepts(id, &header) {
                     visit(id);
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Scan one header chunk, counting actual records visited. A false visitor
-/// response or cancellation stops at a confirmed prefix.
-pub(crate) fn visit_query_ids(
-    db: &Database,
-    first: u32,
-    last: u32,
-    predicate: &impl HeaderPredicate,
-    cancelled: impl Fn() -> bool,
-    mut visit: impl FnMut(u32) -> bool,
-) -> Result<(u64, bool)> {
-    let mut records = 0u64;
-    match db.header_source() {
-        super::HeaderSource::Classic(_) => {
-            for header in db.record_batch(first, last)? {
-                // Keep the classic concrete predicate fast (no header wrapping).
-                if records.is_multiple_of(256) && cancelled() {
-                    return Ok((records, false));
-                }
-                records += 1;
-                if predicate.accepts(header.id(), &header) && !visit(header.id()) {
-                    return Ok((records, false));
-                }
-            }
-        }
-        super::HeaderSource::TwoCbh(_) => {
-            let mut one = |id: u32, header: &cbvault_format::twocbh::GameHeader| {
-                if records.is_multiple_of(256) && cancelled() {
-                    return false;
-                }
-                records += 1;
-                !predicate.accepts(id, header) || visit(id)
-            };
-            let mut scratch = Vec::new();
-            let window = db.v2_header_window(first, last, &mut scratch)?;
-            for id in first..=last {
-                let header = window.get(id).ok_or(Error::NoSuchGame { id })?;
-                if !one(id, &header) {
-                    return Ok((records, false));
-                }
-            }
-        }
-    }
-    Ok((records, !cancelled()))
-}
-
-pub(crate) fn visit_matching_records(
-    db: &Database,
-    first: u32,
-    last: u32,
-    predicate: &impl HeaderPredicate,
-    mut visit: impl FnMut(GameHeaderRef<'_>),
-) -> Result<()> {
-    match db.header_source() {
-        super::HeaderSource::Classic(_) => {
-            for header in db.record_batch(first, last)? {
-                if predicate.accepts(header.id(), &header) {
-                    visit(GameHeaderRef::from(header));
-                }
-            }
-        }
-        super::HeaderSource::TwoCbh(_) => {
-            let mut scratch = Vec::new();
-            let window = db.v2_header_window(first, last, &mut scratch)?;
-            for id in first..=last {
-                let header = window.get(id).ok_or(Error::NoSuchGame { id })?;
-                if predicate.accepts(id, &header) {
-                    visit(GameHeaderRef::from(header));
                 }
             }
         }

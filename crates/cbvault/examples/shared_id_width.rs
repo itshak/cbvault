@@ -3,7 +3,7 @@
 #![allow(unsafe_code)]
 use cbvault::{
     bridge::{Database, SearchContext},
-    query::{GameDataQuery, GameId, PositionQuery, QueryPlan, SearchOptions, parse_fragment},
+    query::{GameId, NativeQuerySession, contracts as q, parse_fragment},
 };
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -53,23 +53,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db = Database::open(&a[1])?;
     let workers = a[2].parse()?;
     let ctx = SearchContext::new(workers)?;
-    let q = GameDataQuery {
-        position: Some(PositionQuery { look_for: parse_fragment("Pe2")?, last: 1, ..Default::default() }),
-        ..Default::default()
-    };
-    let opts = SearchOptions { threads: workers, ..Default::default() };
-    let plan = QueryPlan::new(&db, &q)?;
-    let narrow = || -> Result<_, Box<dyn std::error::Error>> {
-        let mut out = vec![];
-        let s = plan.visit(&ctx, opts, |id| out.push(id))?;
-        assert!(s.complete && s.failed == 0);
-        Ok((out, s))
-    };
+    let query = q::Query::new(q::Expr::atom(q::RecordAtom::Exists(q::PositionSearch::new(
+        q::Expr::atom(q::BoardAtom::Fragment(q::FragmentCondition::new(parse_fragment("Pe2")?))),
+        q::Window::new(1, 1, 1, cbvault::query::MoveNumbering::Fen, q::VariationScope::Mainline)?,
+    )?)));
+    let session = NativeQuerySession::new(&db)?;
     let wide = || -> Result<_, Box<dyn std::error::Error>> {
-        let mut out = vec![];
-        let s = plan.visit(&ctx, opts, |id| out.push(GameId::from(id)))?;
-        assert!(s.complete && s.failed == 0);
-        Ok((out, s))
+        Ok(session.search_range(&query, &ctx, 1, db.records(), None, q::Cancellation::default())?)
+    };
+    // Narrow output is an explicit caller conversion, not a competing executor.
+    let narrow = || -> Result<_, Box<dyn std::error::Error>> {
+        let (ids, d) = wide()?;
+        Ok((ids.into_iter().map(|id| u32::try_from(id.0)).collect::<Result<Vec<_>, _>>()?, d))
     };
     let (expected, stats) = narrow()?;
     let (w, ws) = wide()?;
@@ -79,8 +74,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!(
         "matches={} replayed={} records={} narrow_capacity_bytes={} wide_capacity_bytes={}",
         expected.len(),
-        stats.replayed,
-        stats.records,
+        stats.replayed_records,
+        stats.eligible_headers,
         expected.capacity() * std::mem::size_of::<u32>(),
         w.capacity() * std::mem::size_of::<GameId>()
     );
@@ -102,7 +97,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         let t = Instant::now();
-        black_box(QueryPlan::new(&db, &q)?);
+        black_box(q::ReplayPlan::new(&query, &session.capabilities())?);
         println!("compile_ns={}", t.elapsed().as_nanos());
     }
     for _ in 0..3 {
@@ -112,7 +107,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (r, c, b) = measured(wide);
         assert!(r?.0.iter().zip(&expected).all(|(x, &y)| x.0 == u64::from(y)));
         println!("wide_alloc_calls={c} bytes_requested={b}");
-        let (r, c, b) = measured(|| QueryPlan::new(&db, &q));
+        let (r, c, b) = measured(|| q::ReplayPlan::new(&query, &session.capabilities()));
         black_box(r?);
         println!("compile_alloc_calls={c} bytes_requested={b}");
     }

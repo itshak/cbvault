@@ -21,7 +21,7 @@ keywords = ["chess", "chessbase", "pgn", "2cbh", "ctg"]
 categories = ["games", "parser-implementations"]
 
 [dependencies]
-chessdb = { version = "0.2", git = "https://github.com/itshak/chessdb.git", rev = "93af12d679a58d30bb6d12ff4c005ce1d55371a7" }
+chessdb = { version = "0.2", git = "https://github.com/itshak/chessdb.git", rev = "06b34e0605ed675696d503db1a7aa21e497fbc6e" }
 cbvault-format.workspace = true
 cbvault-chess.workspace = true
 gigachess.workspace = true

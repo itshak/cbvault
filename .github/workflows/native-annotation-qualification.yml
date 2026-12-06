@@ -1,7 +1,7 @@
 name: Native annotation qualification
 on:
   push:
-    branches: [experiment/coordinated-annotation-native, experiment/p0-annotation-convergence, release/0.5.0-chessdb, experiment/cbvault-v05-final-native]
+    branches: [experiment/coordinated-annotation-native, experiment/p0-annotation-convergence, release/0.5.0-chessdb, experiment/cbvault-v05-final-native, experiment/cbvault-v05-canonical-api]
 permissions:
   contents: read
 concurrency:

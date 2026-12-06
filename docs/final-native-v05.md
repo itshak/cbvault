@@ -1,7 +1,7 @@
 # CBVault 0.5 native consolidation — development checkpoint
 
 **Not a release candidate.** Started from corrected CBVault e98d8c5;
-ChessDB 0.2 development pin 93af12d679a58d30bb6d12ff4c005ce1d55371a7;
+ChessDB 0.2 development pin 06b34e0605ed675696d503db1a7aa21e497fbc6e;
 GigaChess development pin 12217a72a3b01edacddb2513dcebc4ffa0e34003.
 Both native backends use the same chess implementation. The owner has not
 authorized a merge or publication.
@@ -33,17 +33,20 @@ visit_position_occurrences, the duplicate occurrence walker, the prototype
 dependency name and the empty shared-poc feature. The typed witness executor
 replaces the old occurrence operation.
 
-## Release blocker: common metadata coverage
+## Canonical metadata and CLI migration
 
-The remaining GameDataQuery/MetadataQuery, QueryPlan, QueryPagePlan and
-MaterialPage/search entry points still support the qualified CLI.
-They are not intended to survive 0.5 publication. Removing them immediately
-would discard previously qualified semantics. P0 owns the common contract;
-see [coordination issue](https://github.com/itshak/plybyte/issues/7#issuecomment-7466068234).
-Required decisions include separate name components and missing fact rules,
-Elo average/difference, ECO range and subcodes, capped native move count
-versus exact plies, guiding-text metadata and analysis title/author.
-Do not introduce a private competing query model or a compatibility shim.
+ChessDB 0.2 supplies independent name components, rating relations, ECO ranges,
+reported mainline move counts and analysis fields. The CLI now constructs typed
+expressions and uses the same native execution session. Removed library query
+types and methods: GameDataQuery/MetadataQuery, QueryPlan, QueryPagePlan,
+MaterialPage, dialog PositionQuery, SearchOptions, and the legacy search
+functions. No backward-compatibility wrapper. The separate bridge key probe
+remains a low-level Polyglot key operation, not a portable query predicate.
+Guiding-text date/eligibility is supported; body/title predicates are not
+advertised until a multilingual policy is qualified.
+Physical ID ranges and caller-side selection intersection replace the former
+backend-specific extra filter. Required errors and cancellation now fail the
+whole operation rather than returning a partial success.
 
 ## Semantics and limits
 
@@ -51,16 +54,14 @@ Do not introduce a private competing query model or a compatibility shim.
   except for explicit presence predicates. Unsupported semantics are rejected
   before scanning, including empty sources and negation.
 - Scoped annotation resolution reuses per-query replay buffers and caches the
-  per-record index-to-path mapping. Each predicate still validates its
-  annotation frame; whole-expression annotation frame reuse remains open.
-- A scoped replay increments replayed_records once per examined record, even
-  when only attachment topology is needed. Older receipts may exclude it.
+  per-record index-to-path mapping. Predicates of the same scope class share a validated frame scan and cached truth. Scoped and unscoped batches remain separate so an unused scoped predicate cannot demand a corrupt move tree.
+- Board replay and annotation topology/payload records have distinct diagnostics. Older receipts combine replay work.
 - Header-first witness rejection avoids unnecessary decoding. Bounded replay
   does not promise validity of a suffix outside the requested evidence; use
   explicit full verification when source integrity is required.
 - Native analysis title and author are separate borrowed fields. Deleted or
   guiding-text records cannot be borrowed as playable games or variations.
-  Distinct analysis title/author query predicates require P0's contract.
+  Native 2CBH analysis title/author predicates use the shared contract.
 - Native Chess960 identity is explicit even with no castling rights. The
   generated classic/2CBH fixtures distinguish identical piece placements by
   variant and verify exact canonical path and ply witnesses.
@@ -94,3 +95,18 @@ configure required environment reviewers and Trusted Publishing for each
 crate. Publish order: cbvault-format, cbvault-chess, cbvault, cbvault-cli.
 Do not dispatch until P0 accepts exact source/dependency pins, public
 qualification and complete package rehearsal.
+
+
+## Public qualification evidence
+
+The predecessor 97fd219 passed 192 paired comparisons on the 25k and 100k
+corpora, with identical ordered membership/counts. Raw evidence and environment:
+[qualification/97fd219](qualification/97fd219/). Typed material median ratios
+(candidate / corrected baseline): 0.985 (25k) and 0.999 (100k); scoped mainline
+annotation ratios 0.759 and 0.941. Whole-word annotation 100k median ratio
+1.123 remains a performance investigation. These do not qualify the final
+canonical API revision.
+
+The previous c83277a Windows ARM64 diagnostic isolated a CLI main-thread stack
+overflow in PGN export (0xc00000fd); the candidate reserves 8 MiB for the Windows
+MSVC executable and must pass the unmodified integration test.

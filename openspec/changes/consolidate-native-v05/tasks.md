@@ -5,7 +5,7 @@
 - [x] Separate native analysis title and author and qualify playable borrowed access.
 - [x] Add generated empty-database, negation, borrowed paths, eligibility and castling-free Chess960 fixtures.
 - [x] Gate publication by exact revision, manual approval, protected environment and registry-only dependencies.
-- [ ] Coordinate missing portable predicates with P0 and remove legacy metadata, Position and Material entry points after CLI migration.
+- [x] Coordinate missing portable predicates with P0 and remove legacy metadata, Position and Material entry points after CLI migration.
 - [ ] Qualify full corruption policy and every preserved search capability through the single canonical executor.
 - [ ] Finish exact-revision public 25k/100k comparisons and six-platform CI.
 - [ ] Rehearse all four registry archives and external consumers against qualified published dependency versions and exact locks.

@@ -1,6 +1,6 @@
 # Searching a database: the "Game data", "Position" and "Material" pages
 
-This guide describes the qualified dialog/CLI semantics and the pre-consolidation search model. The unreleased 0.5 native API migration is tracked in [final-native-v05.md](final-native-v05.md); old Rust signatures are not a release compatibility commitment.
+This guide describes the dialog/CLI semantics and the canonical ChessDB 0.2 query API for the 0.5 candidate. Earlier library query forms are intentionally removed; no compatibility wrappers are shipped.
 
 `cbvault::query` answers the supported fields of the **Game data** and
 **Position** pages of ChessBase's search dialog, combined, over a raw classic
@@ -9,20 +9,26 @@ This guide describes the qualified dialog/CLI semantics and the pre-consolidatio
 A task-oriented guide for command-line users is in [search-guide.md](search-guide.md); what is done and planned for the remaining dialog pages is in [search-roadmap.md](search-roadmap.md).
 
 ```rust,no_run
-use cbvault::bridge::{Database, Range};
-use cbvault::query::{EloMode, EloQuery, GameDataQuery, PlayerName, search};
-
+use cbvault::{bridge::Database, query::{NativeQuerySession, contracts as q}};
 let db = Database::open("Mega Database 2026.2cbh")?;
-let mut query = GameDataQuery {
-    white: PlayerName::parse("Carlsen, Magnus"),
-    black: PlayerName::parse("Caruana"),
-    ignore_colours: true,
-    elo: Some(EloQuery { range: Range::at_least(2700), mode: EloMode::Both }),
-    ..GameDataQuery::default()
-};
-query.results.draw = true;
-let found = search(&db, &query, 8)?;
-println!("{} games", found.ids.len());
+let text = |field, value: &str| q::Expr::atom(q::RecordAtom::Metadata(
+    q::MetadataAtom::Text { field, mode: q::TextMatch::Prefix, value: value.into() }
+));
+let first = text(q::TextField::WhiteLastName, "Carlsen")
+    .and(text(q::TextField::WhiteFirstName, "Magnus"))
+    .and(text(q::TextField::BlackLastName, "Caruana"));
+let swapped = text(q::TextField::BlackLastName, "Carlsen")
+    .and(text(q::TextField::BlackFirstName, "Magnus"))
+    .and(text(q::TextField::WhiteLastName, "Caruana"));
+let rating = |field| q::Expr::atom(q::RecordAtom::Metadata(
+    q::MetadataAtom::Number { field, min: Some(2700), max: None }
+));
+let query = q::Query::new(first.or(swapped)
+    .and(rating(q::NumberField::WhiteElo))
+    .and(rating(q::NumberField::BlackElo))
+    .and(q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Score(q::Score::Draw)))));
+let session = NativeQuerySession::new(&db)?;
+println!("{} games", session.count(&query, q::Cancellation::default())?);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -35,33 +41,32 @@ cbvault search "Mega Database 2026.2cbh" --white "Carlsen, Magnus" --black Carua
 
 Every supported criterion is optional; an empty query matches every live game. Score selections are OR within the score group, final-position selections OR within the ending group, and the two groups combine with AND. This preserves the contributor's Rust behavior; independent ChessBase verification of mixed groups remains pending.
 
-| Dialog | `GameDataQuery` | `cbvault search` | Meaning |
+| Dialog | Canonical expression | `cbvault search` | Meaning |
 |---|---|---|---|
-| White / Black | `white`, `black` (`PlayerName { last, first }`) | `--white "Last, First"`, `--black` | The last name and/or forename, by default **from their start** (`names_match`: prefix, contains, exact) |
-| Ignore colours | `ignore_colours` | `--ignore-colours` | The two lines may name either side |
-| Wins only | `wins_only` | `--wins-only` | The player of the White line won, with the colour they had; needs a White line |
-| Tournament | `tournament` | `--tournament` | The title **or the place** contains the text (`texts_match`) |
-| Annotator | `annotator` | `--annotator` | The annotator contains the text |
-| Year | `date` (`DateRange`) | `--year 2020-2026.11` | `year`, `year.month` or `year.month.day` at either end; an upper bound without a month keeps the whole year. A game without a date is outside every range |
-| ECO | `eco` (`EcoRange`) | `--eco A00-E99/99` | Codes with optional sub-codes; an upper bound without a sub-code keeps them all. A game without an ECO code (or a Chess960 game) is outside every range |
-| Moves | `moves` | `--moves 0-22` | The header's move count; the classic format caps it at 255 |
-| Elo + mode | `elo` (`EloQuery { range, mode }`) | `--elo 2500-3500 --elo-mode one\|both\|avg` | One rating, both, or their average in the range ("None" is no `elo`). Missing ratings never satisfy numeric ranges; both/average need both ratings; average uses the exact half-point value |
-| Difference | `elo_difference` | `--elo-diff-max N`, `--elo-diff-min N` | The gap between the ratings, both of which must be known |
-| 1-0, 0-1, ½, 0-0 | `results` | `--result 1-0,0-1,1/2,0-0` | Any ticked result; a forfeit counts with the result it gave |
-| Mate, Stalemate, Check | `endings` | `--result mate,stalemate,check` | The final position of the main line (see below) |
-| Text | `text_records` | `--text` | Guiding texts instead of games; only date and extra Filter are supported, other criteria are rejected |
-| Any text + Not | `any_text` (`AnyText { text, negate }`) | `--any-text T [--not]` | The text in a player, the tournament (title or place), the annotator or the source; "Not" keeps the games where it appears nowhere |
-| Time control | `time_control` | `--time-control classical\|rapid\|blitz\|correspondence` | From the tournament's type byte: **2CBH only**. A classic database answers `QueryError::Unsupported` (its `.cbt` type byte is not decoded) |
+| White / Black | `TextField::{White,Black}{Last,First}Name` | `--white "Last, First"`, `--black` | The last name and/or forename, by default **from their start** (`names_match`: prefix, contains, exact) |
+| Ignore colours | OR with colour-swapped expression | `--ignore-colours` | The two lines may name either side |
+| Wins only | Side-specific `Score` predicate | `--wins-only` | The player of the White line won, with the colour they had; needs a White line |
+| Tournament | `TextField::Event` OR `Site` | `--tournament` | The title **or the place** contains the text (`texts_match`) |
+| Annotator | `TextField::Annotator` | `--annotator` | The annotator contains the text |
+| Year | `MetadataAtom::Date` | `--year 2020-2026.11` | `year`, `year.month` or `year.month.day` at either end; an upper bound without a month keeps the whole year. A game without a date is outside every range |
+| ECO | `MetadataAtom::EcoRange` | `--eco A00-E99/99` | Codes with optional sub-codes; an upper bound without a sub-code keeps them all. A game without an ECO code (or a Chess960 game) is outside every range |
+| Moves | `NumberField::ReportedMainlineMoves` | `--moves 0-22` | The header's move count; the classic format caps it at 255 |
+| Elo + mode | `NumberField::{WhiteElo,BlackElo}`, `RatingPair` | `--elo 2500-3500 --elo-mode one\|both\|avg` | One rating, both, or their average in the range ("None" is no `elo`). Missing ratings never satisfy numeric ranges; both/average need both ratings; average uses the exact half-point value |
+| Difference | `RatingRelation::AbsoluteDifference` | `--elo-diff-max N`, `--elo-diff-min N` | The gap between the ratings, both of which must be known |
+| 1-0, 0-1, ½, 0-0 | `MetadataAtom::Score` | `--result 1-0,0-1,1/2,0-0` | Any ticked result; a forfeit counts with the result it gave |
+| Mate, Stalemate, Check | `RecordAtom::Terminal` | `--result mate,stalemate,check` | The final position of the main line (see below) |
+| Text | `Eligibility::GuidingTexts` | `--text` | Guiding texts instead of games; only date is supported by the CLI, other criteria are rejected |
+| Any text + Not | OR of text predicates; explicit presence guards for CLI negation | `--any-text T [--not]` | The text in a player, the tournament (title or place), the annotator or the source; "Not" keeps the games where it appears nowhere |
+| Time control | `MetadataAtom::TimeControl` | `--time-control classical\|rapid\|blitz\|correspondence` | From the tournament's type byte: **2CBH only**. A classic database answers `QueryError::Unsupported` (its `.cbt` type byte is not decoded) |
 
 Texts are compared case-insensitively and with the accents of Latin letters
 removed, so `gonzalez` finds `González` and the decomposed Latin spelling. Canonical Unicode decomposition and recomposition also equate composed/decomposed non-Latin spellings without dropping non-Latin accents. This is lowercasing with the documented Latin expansions and Greek sigma equivalence, not full Unicode case folding.
 
-A bridge `Filter` can be added as one more criterion with
-`QueryPlan::new_with_filter` or `search_with_filter` in this candidate (the v0.4.0 field was `GameDataQuery::extra`).
+Use the shared expression to compose portable predicates. Native physical ID bounds are available through `NativeQuerySession::search_range`; external ID selections can be intersected by the caller.
 
 ## The "Position" page
 
-`GameDataQuery::position` (a `PositionQuery`) adds the "Position" page: a
+`RecordAtom::Exists(PositionSearch)` over a `BoardAtom::Fragment` adds the "Position" page: a
 partial position that must stand on the board at some point of the main line.
 It combines with every field above, which are checked first, on the header.
 
@@ -70,10 +75,10 @@ cbvault search "Mega Database 2026.2cbh" --look-for "Bh7 kg8" --mirror v \
   --elo 2600- --elo-mode both --result 1-0
 ```
 
-| Dialog | `PositionQuery` | `cbvault search` | Meaning |
+| Dialog | Canonical fragment/window | `cbvault search` | Meaning |
 |---|---|---|---|
 | "Look for" board | `look_for` (`Fragment`) | `--look-for BOARD` | Every man set stands on its square; other squares are free |
-| "Or" board | `or` | `--or BOARD` | At least one of its men stands on its square, together with "Look for". A square may hold several men |
+| "Or" board | `alternatives` | `--or BOARD` | At least one of its men stands on its square, together with "Look for". A square may hold several men |
 | "Exclude" board | `exclude` | `--exclude BOARD` | None of its men stands on its square. A square may hold several men |
 | White and black jokers | `Man::Any(colour)` | `X`, `x` | Any man of that colour, pawn or piece |
 | Mirror: Horizontal | `mirror_horizontal` | `--mirror h` | Also the fragment reflected across the horizontal axis (1↔8), with the colours swapped |
@@ -81,17 +86,17 @@ cbvault search "Mega Database 2026.2cbh" --look-for "Bh7 kg8" --mirror v \
 | First, Last | `first`, `last` | `--first-move N`, `--last-move N` | Bounded inclusive move window `First..=Last` (defaults 1 and 40). Both initial and final positions are evaluated whenever their move number lies in `First..=Last`. `Last` is never silently expanded and no extra White move beyond `Last` is searched |
 | Move numbering | `numbering` (`MoveNumbering`) | `--move-numbering fen\|relative` | `fen` (default) uses the initial FEN fullmove number; `relative` starts at move 1 regardless of the initial FEN counter. The initial board has that label; subsequent boards use the number of the move just played. Both sides of move 1 belong to move 1, and the next move number increments after Black, including a null move |
 | Length | `length` | `--length N` | The fragment stands in this many consecutive counted positions (plies) within `First..=Last` (a persistence run cannot start before `First` or extend past `Last`). Each position may match a different enabled mirror orientation (confirmed against ChessBase 26). Default 1 |
-| Variations | `include_variations` | `--include-variations` | Also search variation branches with branch-local move numbering and persistence state (persistence never spans unrelated branches; matching game IDs are deduplicated). Default `false` (main line only) |
-| Record scope | `GameDataQuery::record_scope` (`RecordScope`) | `--records games\|analysis\|all` | Playable record kinds: `games` (default, `RecordKind::Game`), `analysis` (`RecordKind::Analysis`), or `all` (games and analysis). Deleted records and guiding texts are always excluded |
+| Variations | `VariationScope::AllVariations` | `--include-variations` | Also search variation branches with branch-local move numbering and persistence state (persistence never spans unrelated branches; matching game IDs are deduplicated). Default `false` (main line only) |
+| Record scope | `Query::with_eligibility` | `--records games\|analysis\|all` | Playable record kinds: `games` (default, `RecordKind::Game`), `analysis` (`RecordKind::Analysis`), or `all` (games and analysis). Deleted records and guiding texts are always excluded |
 | Sacrifice | `sacrifice` | `--sacrifice` | Refused with `QueryError::Unsupported`: no independently specified sacrifice algorithm is implemented |
 
 `BOARD` is men and squares separated by spaces or commas: `KQRBNP` are White's
 pieces, `kqrbnp` Black's, `X` and `x` the jokers; one letter may take several
 squares (`Kg1 Rf1 Pf2g2h2 bh7`). `parse_fragment` reads the same text.
 
-By default, only the **main line** of live game records (`RecordScope::Games`)
-is searched, from its start position. Set `record_scope: RecordScope::GamesAndAnalysis`
-(`--records all`) to include analysis records, and `include_variations: true`
+By default, only the **main line** of live game records (`Eligibility::Games`)
+is searched, from its start position. Set `Eligibility::GamesAndAnalysis`
+(`--records all`) to include analysis records, and `VariationScope::AllVariations`
 (`--include-variations`) to search variations. Missing metadata on analysis
 records never silently satisfies header criteria (such as Elo, players, date,
 or ECO). A board with two men on one "Look for" square, empty boards, First
@@ -103,7 +108,7 @@ position is a dozen integer operations. The main line is replayed with the
 same walk as the ending stage, and stops as soon as the answer is known: at
 the first match (including the validated start board, before decoding moves, unless the final position is also asked for), when the configured window is exhausted, or at the end of the main line.
 
-Measured on Mega Database 2026 (2CBH, 11,740,862 records), warm,
+Historical measurements (pre-consolidation) on Mega Database 2026 (2CBH, 11,740,862 records), warm,
 `CBVAULT_QUERY_REPORT=1 cargo bench -p cbvault --bench query`:
 
 | Query | Matches | 1 thread | 10 threads |
@@ -131,7 +136,7 @@ diagnostics, not universal speed gates.
 
 ## The "Material" page
 
-**Unreleased candidate.** `MaterialPage` adds the "Material" page: how
+`BoardAtom::Material(MaterialCondition)` adds the "Material" page: how
 many men of each kind each side has, and the shape of the pawns, at some point
 of the main line. It combines with the fields above and with the "Position"
 page; each page keeps its own window and both must hold. The rules follow
@@ -146,14 +151,14 @@ cbvault search "Mega Database 2026.2cbh" --white-material "Q0 R1 B0 N0" --black-
 cbvault search "Mega Database 2026.2cbh" --material-flags difference --black-material "R-1 P1"
 ```
 
-| Dialog | `MaterialPage.condition` (unless window) | `cbvault search` | Meaning |
+| Dialog | `MaterialCondition` (unless window) | `cbvault search` | Meaning |
 |---|---|---|---|
 | Q, R, B, N, P boxes | `white`, `black` (`SideMaterial`, each box an `Option<Count>`) | `--white-material "Q0 R1 P0..8"` | Minimum and maximum of that man. An empty box accepts any number |
 | Minor pieces | `minors` | `M` | Bishops and knights together |
 | Total | `total` | `T` | The king and the pieces, **pawns not counted** (measured: "No pieces" with Total 1-1 is exactly the games without pieces) |
 | Doubled, Passed, Connected, Isolated, Backward | `pawn_flags` (`PawnFlags`, `Some(true)`) | `--white-pawns "isolated,passed"` | At least one pawn of the side is so. Several boxes must all hold |
 | ! Doubled … ! Backward | `Some(false)` | `--white-pawns "!doubled"` | No pawn of the side is so |
-| Ignore colours | `ignore_colours` | `--material-flags ignore-colours` | The sides may be swapped, pawn boxes included |
+| Ignore colours | OR with colour-swapped expression | `--material-flags ignore-colours` | The sides may be swapped, pawn boxes included |
 | Difference | `difference` | `difference` | Black's boxes hold Black's count minus White's (measured); White's stay absolute |
 | Total (box) | `total` | `total` | White count boxes hold both sides together; Black count boxes are unused; pawn flags retain side-specific meaning |
 | Opposite / Even bishops | `opposite_bishops`, `even_bishops` | `opposite-bishops`, `even-bishops` | Each side has a single bishop, on squares of different / the same colour |
@@ -181,8 +186,7 @@ counts (open lower bounds remain allowed), and repeated fields in a single
 material/pawn specification. Ignore colours also swaps the side-specific pawn
 flags in Total mode. Material and Position are independently existential on a
 game, not required to match the same position. Material remains mainline-only.
-Use `QueryPlan::new_with_material` with a legacy GameDataQuery and a separate
-MaterialPage, or use the shared typed query directly. For simultaneous matching,
+Use the shared typed query directly. For simultaneous matching,
 put both board predicates inside a single Exists. For independent matching,
 AND two record-level Exists clauses. Initial and post-move positions are included
 when their label is within the window; the FEN or relative initial label is
@@ -220,20 +224,21 @@ possible 99,027, by any man 170,849.
 ## How it runs
 
 1. **Name fields are cached lazily.** Canonical readers populate compact folded fields once per database/name table. Both player lines, annotator (native) and any text share the player scan. Cancelled builds are not published; no lock is held during I/O.
-2. **Header scan and worker pool are shared** with the bridge. The native positioned reader uses bounded header windows. A reusable `SearchContext` and compiled `QueryPlan` avoid pool and query compilation on repeated runs. Header-only queries never read move files.
-3. **Native ending evaluation** reads the actual record start, including custom Chess960 setups, and uses GigaChess move-walk callbacks to classify the final mainline board without materialized names, annotations, FEN or a second move replay. Unreadable records are counted, not matched.
-4. **Ordered streaming and bounded pages**: `QueryPlan::visit` delivers confirmed IDs; `prepare_pages` stores cumulative chunk counts and re-reads only intersecting chunks. A page plan assumes immutable inputs. Replay pages re-evaluate those chunks. Cancellation is incomplete, not an exact count.
-5. **CLI**: `--no-mmap` uses positioned I/O. Ordinary limited listing prepares a bounded page; `--limit 0` and PGN export request all IDs. PGN destination must not exist, protecting read-only source files; failed export is nonzero. JSON includes a record kind. `--ids-only --limit 0` emits ordered IDs without resolving metadata and JSON statistics on stderr (or a single JSON object with `--json`).
+2. **Header scan and worker pool are shared** with the bridge. The native positioned reader uses bounded header windows. A reusable `SearchContext` avoids pool creation on repeated parallel searches. Header-only queries never read move files.
+3. **Native ending evaluation** reads the actual record start, including custom Chess960 setups, and uses GigaChess move-walk callbacks to classify the final mainline board without materialized names, annotations, FEN or a second move replay. A required unreadable record aborts the query with its native error; it is never silently skipped.
+4. **Ordered streaming and bounded pages**: `NativeQuerySession::page` returns snapshot- and expression-bound cursors; `search_range` returns ordered IDs with an optional retained-result limit and exact total. Cancellation returns a typed error, never a partial exact count.
+5. **CLI**: `--no-mmap` uses positioned I/O. Ordinary limited listing retains a bounded prefix while counting all matches; `--limit 0` and PGN export request all IDs. PGN destination must not exist, protecting read-only source files; failed export is nonzero. JSON includes a record kind. `--ids-only --limit 0` emits ordered IDs without resolving metadata and JSON statistics on stderr (or a single JSON object with `--json`).
 
 ```rust,no_run
-use cbvault::bridge::{Database, SearchContext};
-use cbvault::query::{GameDataQuery, QueryPlan, SearchOptions};
+use cbvault::{bridge::Database, query::{NativeQuerySession, contracts as q}};
 let db = Database::open("reference.2cbh")?;
-let context = SearchContext::new(4)?;
-let plan = QueryPlan::new(&db, &GameDataQuery::default())?;
-let pages = plan.prepare_pages(&context, SearchOptions::default())?;
-let first = pages.page(0, 100)?;
-let next = pages.page(100, 100)?;
+let session = NativeQuerySession::new(&db)?;
+let query = q::Query::new(q::Expr::True);
+let first = session.page(&query, &q::PageRequest::new(100)?.with_total(), q::Cancellation::default())?;
+if let Some(cursor) = first.next {
+    let next = session.page(&query, &q::PageRequest::new(100)?.after(cursor), q::Cancellation::default())?;
+    println!("{:?}", next.ids);
+}
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -310,7 +315,7 @@ Run `scripts/query-paired-bench.py --report /absolute/private/report.json` for t
   Independent exact-membership verification against ChessBase 26 across all
   eleven searches on a current Mega Database 2026 snapshot accounted for 100%
   of the remaining differences: (1) ChessBase includes `Analysis` records while
-  `cbvault` defaults to `RecordScope::Games` (`--records all` opts in); (2)
+  `cbvault` defaults to `Eligibility::Games` (`--records all` opts in); (2)
   ChessBase's native-database search counts plies from 0 regardless of a custom
   FEN's starting move number or side to move (and ignores `First` on indexed
   native databases, while honoring `First` on unindexed PGN); and (3) ChessBase

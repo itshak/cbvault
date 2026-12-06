@@ -1,10 +1,13 @@
 //! Resource acceptance for generated header workloads, independent of timing benchmarks.
 #![allow(missing_docs, unsafe_code)]
 use cbvault::bridge::{Database, ReadMode, SearchContext};
-use cbvault::query::{GameDataQuery, PlayerName, QueryPlan, SearchOptions, search_with_context};
+use cbvault::query::{NativeQueryError, NativeQuerySession, contracts as q};
+#[path = "../tests/support/mod.rs"]
+mod support;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
+use support::{FixtureCriteria, FixturePlayer};
 
 struct Tracked;
 static LIVE: AtomicUsize = AtomicUsize::new(0);
@@ -60,20 +63,29 @@ fn main() {
     };
     let db = Database::open_with_mode(&path, mode).unwrap();
     let ctx = SearchContext::new(4).unwrap();
-    let expected: Vec<u32> = (0..n).filter(|i| i % 103 != 0).map(|i| i + 1).collect();
-    let query = GameDataQuery::default();
+    let expected: Vec<u32> = (0..n).filter(|i| !i.is_multiple_of(103)).map(|i| i + 1).collect();
+    let query = q::Query::new(q::Expr::True);
+    let session = NativeQuerySession::new(&db).unwrap();
     // Warm the fixed worker/runtime and I/O buffers before measuring query heap.
-    let _ =
-        QueryPlan::new(&db, &query).unwrap().prepare_pages(&ctx, SearchOptions::default()).unwrap().page(0, 1).unwrap();
+    let _ = session.page(&query, &q::PageRequest::new(1).unwrap(), q::Cancellation::default()).unwrap();
     for size in [50, 100, 1000] {
-        let plan = QueryPlan::new(&db, &query).unwrap();
         let base = LIVE.load(Relaxed);
         PEAK.store(base, Relaxed);
-        let pages = plan.prepare_pages(&ctx, SearchOptions::default()).unwrap();
-        let count = pages.count();
-        let first = pages.page(0, size).unwrap();
-        let offset = count.saturating_sub(size as u64 + 100);
-        let deep = pages.page(offset, size).unwrap();
+        let page =
+            session.page(&query, &q::PageRequest::new(size).unwrap().with_total(), q::Cancellation::default()).unwrap();
+        let count = page.exact_total.unwrap();
+        let first = page.ids.iter().map(|x| x.0 as u32).collect::<Vec<_>>();
+        let mut offset = 0usize;
+        let mut next = page.next;
+        let mut deep = first.clone();
+        while let Some(cursor) = next {
+            let page = session
+                .page(&query, &q::PageRequest::new(size).unwrap().after(cursor), q::Cancellation::default())
+                .unwrap();
+            offset += deep.len();
+            deep = page.ids.iter().map(|x| x.0 as u32).collect();
+            next = page.next;
+        }
         let peak = PEAK.load(Relaxed).saturating_sub(base);
         // Query page plan uses <=768KiB in fixed concurrent input windows.
         let bytes_per_header = if path.ends_with(".2cbh") { 192 } else { 46 };
@@ -82,16 +94,16 @@ fn main() {
         let budget = 1024 * 1024 + 128 * chunks + 128 * size;
         assert_eq!(count, expected.len() as u64);
         assert_eq!(first, expected[..size]);
-        assert_eq!(deep, expected[offset as usize..offset as usize + size]);
+        assert_eq!(deep, expected[offset..]);
         println!("page,{mode:?},{n},{size},{peak},{budget}");
         assert!(peak <= budget, "page heap peak {peak} exceeds {budget}");
     }
     for case in ["header", "name", "ending"] {
         let mut ack = Vec::new();
         for _ in 0..20 {
-            let mut q = GameDataQuery::default();
+            let mut q = FixtureCriteria::default();
             if case == "name" {
-                q.white = PlayerName::parse("Player0000");
+                q.white = FixturePlayer::parse("Player0000");
             }
             if case == "ending" {
                 q.endings.mate = true;
@@ -104,13 +116,14 @@ fn main() {
             let elapsed = std::thread::scope(|s| {
                 let t = s.spawn(|| {
                     started.store(true, Relaxed);
-                    search_with_context(
-                        source,
-                        &q,
+                    NativeQuerySession::new(source).unwrap().search_range(
+                        &q.clone().compile().unwrap(),
                         &ctx,
-                        SearchOptions { cancelled: Some(&|| flag.load(Relaxed)), ..Default::default() },
+                        1,
+                        source.records(),
+                        None,
+                        q::Cancellation(Some(&|| flag.load(Relaxed))),
                     )
-                    .unwrap()
                 });
                 while !started.load(Relaxed) {
                     std::thread::yield_now();
@@ -120,9 +133,14 @@ fn main() {
                 flag.store(true, Relaxed);
                 let found = t.join().unwrap();
                 let elapsed = start.elapsed();
-                for &id in &found.ids {
-                    let i = id - 1;
-                    assert!(i < n && i % 103 != 0);
+                let ids = match found {
+                    Ok((ids, _)) => ids,
+                    Err(NativeQueryError::Contract(q::QueryError::Cancelled)) => Vec::new(),
+                    Err(e) => panic!("{e:?}"),
+                };
+                for id in ids {
+                    let i = id.0 as u32 - 1;
+                    assert!(i < n && !i.is_multiple_of(103));
                     if case == "ending" {
                         assert_eq!(i % 101, 0);
                     }

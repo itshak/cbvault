@@ -417,34 +417,56 @@ impl Entities {
 
     /// Decodes the first non-empty title of game tag `id` within `limit` bytes.
     pub fn title_within(&self, id: i64, limit: usize) -> Result<Option<String>> {
-        let Some(r) = self.raw_cow_within(GAME_TAG, id, limit)? else { return Ok(None) };
-        let mut c = Cursor(&r, 0);
-        let Some(count) = c.i32() else { return Ok(None) };
-        for _ in 0..count.max(0) {
-            if c.i32().is_none() {
-                break;
+        let mut first = None;
+        self.visit_game_tags(id, limit, |_, text| {
+            if first.is_none() && !text.is_empty() {
+                first = Some(text.into_owned());
             }
-            let Some(title) = c.string() else { break };
-            if !title.is_empty() {
-                return Ok(Some(title));
-            }
-        }
-        Ok(None)
+        })?;
+        Ok(first)
     }
 
     /// Decodes all localized game-tag entries for `id`.
     pub fn game_tags(&self, id: i64) -> Result<Vec<GameTagEntry>> {
-        let Some(r) = self.raw_cow_within(GAME_TAG, id, usize::MAX)? else { return Ok(Vec::new()) };
-        let mut c = Cursor(&r, 0);
-        let Some(count) = c.i32() else { return Ok(Vec::new()) };
         let mut out = Vec::new();
-        for _ in 0..count.max(0) {
-            let Some(raw_language) = c.u32() else { break };
-            let Some(text) = c.string() else { break };
+        self.visit_game_tags(id, usize::MAX, |raw_language, text| {
             let lang = u8::try_from(raw_language).map_or(language::ANY, language::from_nation);
-            out.push(GameTagEntry { raw_language, language: lang, text });
-        }
+            out.push(GameTagEntry { raw_language, language: lang, text: text.into_owned() });
+        })?;
         Ok(out)
+    }
+
+    fn visit_game_tags(&self, id: i64, limit: usize, mut visit: impl FnMut(u32, Cow<'_, str>)) -> Result<()> {
+        if id < 0 {
+            return Ok(());
+        }
+        let Some((offset, want)) = self.payload_location(GAME_TAG, id, limit) else {
+            return Err(Error::corrupt(self.file.path(), 0, "invalid localized game tag reference"));
+        };
+        let bad = || Error::corrupt(self.file.path(), offset, "malformed localized game tag");
+        let block = match self.file.slice_at(offset, want) {
+            Some(bytes) => Cow::Borrowed(bytes),
+            None => Cow::Owned(self.file.read(offset, want)?),
+        };
+        let n = usize::try_from(le_i32(&block, 0)).map_err(|_| bad())?;
+        if n == 0 {
+            return Ok(());
+        }
+        let r = block.get(4..4 + n).ok_or_else(bad)?;
+        if n == DEL_PAYLOAD_LEN && r.starts_with(&DEL_MAGIC) {
+            return Ok(());
+        }
+        let mut c = Cursor(r, 0);
+        let count = usize::try_from(c.i32().ok_or_else(bad)?).map_err(|_| bad())?;
+        if count > r.len().saturating_sub(4) / 8 {
+            return Err(bad());
+        }
+        for _ in 0..count {
+            let language = c.u32().ok_or_else(bad)?;
+            let text = c.text().ok_or_else(bad)?;
+            visit(language, text);
+        }
+        Ok(())
     }
 
     /// Decodes source title entity `id`.
@@ -808,6 +830,8 @@ mod tests {
             assert_eq!(e.source_name(1).unwrap(), None);
             assert_eq!(e.team_name(1).unwrap(), None);
             assert_eq!(e.title(1).unwrap(), None);
+            assert_eq!(e.title(2).unwrap(), None);
+            assert!(e.title(3).is_err());
 
             let mut scratch = Vec::new();
             for id in [0, 1, 2, 0, -1, i64::MAX] {

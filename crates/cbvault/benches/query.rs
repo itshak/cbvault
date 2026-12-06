@@ -2,7 +2,7 @@
 //!
 //! - The **fixture** benches scan a generated set of 20,000 games on one
 //!   thread: the bridge's `scan` with `EloAtLeast(1)`, the same criterion as a
-//!   [`GameDataQuery`], and a query that sets every header field at once. The
+//!   [`FixtureCriteria`], and a query that sets every header field at once. The
 //!   first two compare the two scans on equal work; the third is the cost of a
 //!   full form.
 //! - The **report** times a set of queries over a whole database, on one
@@ -19,8 +19,11 @@
 use std::time::Instant;
 
 use cbvault::bridge::{Database, Filter, Range, scan};
-use cbvault::query::{EloMode, EloQuery, GameDataQuery, PlayerName, PositionQuery, parse_fragment, search};
+use cbvault::query::parse_fragment;
+#[path = "../tests/support/mod.rs"]
+mod support;
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
+use support::{FixtureCriteria, FixtureElo, FixtureEloMode, FixturePlayer, FixturePosition, search};
 
 /// How many games the fixture benches scan per iteration.
 const GAMES: u32 = 20_000;
@@ -36,9 +39,9 @@ fn fixture(criterion: &mut Criterion) {
     group.bench_function("bridge_scan_elo_1_thread", |b| {
         b.iter(|| std::hint::black_box(scan(&database, &Filter::EloAtLeast(1), 1).expect("a scan").len()))
     });
-    let elo = GameDataQuery {
-        elo: Some(EloQuery { range: Range::at_least(1), mode: EloMode::One }),
-        ..GameDataQuery::default()
+    let elo = FixtureCriteria {
+        elo: Some(FixtureElo { range: Range::at_least(1), mode: FixtureEloMode::One }),
+        ..FixtureCriteria::default()
     };
     group.bench_function("query_elo_1_thread", |b| {
         b.iter(|| std::hint::black_box(search(&database, &elo, 1).expect("a search").ids.len()))
@@ -49,7 +52,7 @@ fn fixture(criterion: &mut Criterion) {
     });
     // The replay stage: every game's main line, to its end (mate) or to the
     // first position that settles the fragment.
-    let mut mate = GameDataQuery::default();
+    let mut mate = FixtureCriteria::default();
     mate.endings.mate = true;
     group.bench_function("query_mate_1_thread", |b| {
         b.iter(|| std::hint::black_box(search(&database, &mate, 1).expect("a search").ids.len()))
@@ -62,27 +65,27 @@ fn fixture(criterion: &mut Criterion) {
 }
 
 /// A query with only the "Position" page: `look_for` on the dialog's defaults.
-fn position(look_for: &str) -> GameDataQuery {
-    GameDataQuery {
-        position: Some(PositionQuery {
+fn position(look_for: &str) -> FixtureCriteria {
+    FixtureCriteria {
+        position: Some(FixturePosition {
             look_for: parse_fragment(look_for).expect("a board"),
-            ..PositionQuery::default()
+            ..FixturePosition::default()
         }),
-        ..GameDataQuery::default()
+        ..FixtureCriteria::default()
     }
 }
 
 /// A query that sets every header field the fixture can satisfy.
-fn full_query() -> GameDataQuery {
-    let mut q = GameDataQuery {
-        white: PlayerName::parse("Keres"),
+fn full_query() -> FixtureCriteria {
+    let mut q = FixtureCriteria {
+        white: FixturePlayer::parse("Keres"),
         ignore_colours: true,
         tournament: Some("Zurich".into()),
         date: "1950-1960".parse().expect("a date range"),
         eco: Some("A00-E99/99".parse().expect("an ECO range")),
         moves: Some(Range::new(0, 80)),
-        elo: Some(EloQuery { range: Range::new(2500, 2800), mode: EloMode::Average }),
-        ..GameDataQuery::default()
+        elo: Some(FixtureElo { range: Range::new(2500, 2800), mode: FixtureEloMode::Average }),
+        ..FixtureCriteria::default()
     };
     q.results.white_wins = true;
     q.results.draw = true;
@@ -126,29 +129,29 @@ fn report(_criterion: &mut Criterion) {
     };
     let db = Database::open(&path).expect("the reference set");
     println!("\n=== query report: {} ({} records) ===", path.to_string_lossy(), db.records());
-    let elo = |low, mode| GameDataQuery {
-        elo: Some(EloQuery { range: Range::at_least(low), mode }),
-        ..GameDataQuery::default()
+    let elo = |low, mode| FixtureCriteria {
+        elo: Some(FixtureElo { range: Range::at_least(low), mode }),
+        ..FixtureCriteria::default()
     };
-    let mut mate = GameDataQuery { date: "2025-".parse().expect("a date range"), ..GameDataQuery::default() };
+    let mut mate = FixtureCriteria { date: "2025-".parse().expect("a date range"), ..FixtureCriteria::default() };
     mate.endings.mate = true;
-    let queries: Vec<(&str, GameDataQuery)> = vec![
-        ("bridge Filter::EloAtLeast(2700)", GameDataQuery::default()),
-        ("elo >= 2700, one", elo(2700, EloMode::One)),
-        ("elo >= 2700, both", elo(2700, EloMode::Both)),
+    let queries: Vec<(&str, FixtureCriteria)> = vec![
+        ("bridge Filter::EloAtLeast(2700)", FixtureCriteria::default()),
+        ("elo >= 2700, one", elo(2700, FixtureEloMode::One)),
+        ("elo >= 2700, both", elo(2700, FixtureEloMode::Both)),
         (
             "white Carlsen, black Caruana, ignore colours",
-            GameDataQuery {
-                white: PlayerName::parse("Carlsen, Magnus"),
-                black: PlayerName::parse("Caruana"),
+            FixtureCriteria {
+                white: FixturePlayer::parse("Carlsen, Magnus"),
+                black: FixturePlayer::parse("Caruana"),
                 ignore_colours: true,
                 ..Default::default()
             },
         ),
-        ("tournament contains Wijk", GameDataQuery { tournament: Some("Wijk".into()), ..Default::default() }),
+        ("tournament contains Wijk", FixtureCriteria { tournament: Some("Wijk".into()), ..Default::default() }),
         (
             "ECO B20-B99, moves <= 22",
-            GameDataQuery {
+            FixtureCriteria {
                 eco: Some("B20-B99".parse().expect("an ECO range")),
                 moves: Some(Range::at_most(22)),
                 ..Default::default()
@@ -163,28 +166,22 @@ fn report(_criterion: &mut Criterion) {
         }),
         ("position: bishop h7 and Elo >= 2700, both", {
             let mut q = position("Bh7");
-            q.elo = Some(EloQuery { range: Range::at_least(2700), mode: EloMode::Both });
+            q.elo = Some(FixtureElo { range: Range::at_least(2700), mode: FixtureEloMode::Both });
             q
         }),
     ];
-    let _ = search(&db, &GameDataQuery::default(), 10);
+    let _ = search(&db, &FixtureCriteria::default(), 10);
     println!("| query | matches | 1 thread | 10 threads |");
     println!("|---|---:|---:|---:|");
     for (name, query) in &queries {
         let time = |threads| {
             let started = Instant::now();
-            let found = if name.starts_with("bridge Filter") {
-                cbvault::query::search_with_filter(
-                    &db,
-                    query,
-                    &Filter::EloAtLeast(2700),
-                    cbvault::query::SearchOptions { threads, ..Default::default() },
-                )
+            let matches = if name.starts_with("bridge Filter") {
+                scan(&db, &Filter::EloAtLeast(2700), threads).expect("bridge scan").len()
             } else {
-                search(&db, query, threads)
-            }
-            .expect("a search");
-            (found.ids.len(), started.elapsed().as_secs_f64())
+                search(&db, query, threads).expect("typed search").ids.len()
+            };
+            (matches, started.elapsed().as_secs_f64())
         };
         let (matches, one) = time(1);
         let (_, ten) = time(10);

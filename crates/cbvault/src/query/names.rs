@@ -12,7 +12,7 @@ use cbvault_format::game::Tournament;
 use cbvault_format::twocbh;
 
 use super::text::fold_into;
-use crate::bridge::{Database, EntityIdSet};
+use crate::bridge::Database;
 
 /// The namebase a name is looked up in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,12 +67,12 @@ pub(crate) fn cached<'a>(
     db: &'a Database,
     table: Table,
     cancelled: &impl Fn() -> bool,
-) -> super::QueryResult<&'a FoldedTable> {
+) -> super::native::Result<&'a FoldedTable> {
     let table =
         if table == Table::Annotator && db.entity_source().as_twocbh().is_some() { Table::Player } else { table };
     let slot = &db.query_names.tables[table as usize];
     if cancelled() {
-        return Err(super::QueryError::Cancelled);
+        return Err(chessdb::query::QueryError::Cancelled.into());
     }
     if let Some(value) = slot.get() {
         return Ok(value);
@@ -108,46 +108,10 @@ pub(crate) fn cached<'a>(
             })?
     };
     if !complete || cancelled() {
-        return Err(super::QueryError::Cancelled);
+        return Err(chessdb::query::QueryError::Cancelled.into());
     }
     let _ = slot.set(data);
     Ok(slot.get().expect("cache initialized"))
-}
-
-/// The IDs whose folded fields satisfy a predicate.
-pub(crate) fn ids_where(
-    db: &Database,
-    table: Table,
-    cancelled: &impl Fn() -> bool,
-    mut keep: impl FnMut(&str, &str) -> bool,
-) -> super::QueryResult<EntityIdSet> {
-    let [ids] = ids_where_each(db, table, cancelled, |a, b| [keep(a, b)])?;
-    Ok(ids)
-}
-
-/// Evaluate several criteria in one pass over the cached fields.
-pub(crate) fn ids_where_each<const N: usize>(
-    db: &Database,
-    table: Table,
-    cancelled: &impl Fn() -> bool,
-    mut keep: impl FnMut(&str, &str) -> [bool; N],
-) -> super::QueryResult<[EntityIdSet; N]> {
-    let data = cached(db, table, cancelled)?;
-    let mut ids: [Vec<i64>; N] = std::array::from_fn(|_| Vec::new());
-    for (i, &(id, start, mid, end)) in data.rows.iter().enumerate() {
-        if i.is_multiple_of(256) && cancelled() {
-            return Err(super::QueryError::Cancelled);
-        }
-        for (set, hit) in ids.iter_mut().zip(keep(&data.text[start..mid], &data.text[mid..end])) {
-            if hit {
-                set.push(id);
-            }
-        }
-    }
-    if cancelled() {
-        return Err(super::QueryError::Cancelled);
-    }
-    Ok(ids.map(EntityIdSet::from_ids))
 }
 
 /// Runs `read` over `0..count` in batches until it stops advancing. `read`
@@ -157,12 +121,12 @@ fn batched(
     count: i64,
     cancelled: &impl Fn() -> bool,
     mut read: impl FnMut(std::ops::Range<i64>, &mut [u8], &mut i64) -> Result<u64>,
-) -> super::QueryResult<()> {
+) -> super::native::Result<()> {
     let mut buf = vec![0u8; BATCH_BYTES];
     let mut at = 0i64;
     while at < count {
         if cancelled() {
-            return Err(super::QueryError::Cancelled);
+            return Err(chessdb::query::QueryError::Cancelled.into());
         }
         let mut next = at;
         let n = read(at..count, &mut buf, &mut next)?;
@@ -174,47 +138,17 @@ fn batched(
     Ok(())
 }
 
-/// The ids of the tournaments whose time control is `want`, from the event
-/// type byte. Only 2CBH decodes that byte; the classic `.cbt` keeps a type
-/// byte this reader does not yet know, so a classic database answers `None`.
-pub(crate) fn tournaments_with(
-    db: &Database,
-    want: super::TimeControl,
-    cancelled: &impl Fn() -> bool,
-) -> super::QueryResult<Option<EntityIdSet>> {
-    let Some(entities) = db.entity_source().as_twocbh() else { return Ok(None) };
-    let count = entities.stored_count(twocbh::entities::TOURNAMENT);
-    let mut ids = Vec::new();
-    batched(count, cancelled, |range, buf, at| {
-        entities.read_tournaments_within(range, buf, usize::MAX, &mut |t: Option<Tournament>| {
-            if let Some(t) = t
-                && match want {
-                    super::TimeControl::Classical => !(t.is_blitz() || t.is_rapid() || t.is_correspondence()),
-                    super::TimeControl::Rapid => t.is_rapid(),
-                    super::TimeControl::Blitz => t.is_blitz(),
-                    super::TimeControl::Correspondence => t.is_correspondence(),
-                }
-            {
-                ids.push(*at);
-            }
-            *at += 1;
-            Ok::<(), Error>(())
-        })
-    })?;
-    Ok(Some(EntityIdSet::from_ids(ids)))
-}
-
 /// Read native event flags only for a query that references time control.
 /// Missing slots remain distinct from decoded flags of zero.
 pub(crate) fn tournament_flags<'a>(
     db: &'a Database,
     cancelled: &impl Fn() -> bool,
-) -> super::QueryResult<&'a std::collections::BTreeMap<i64, u8>> {
+) -> super::native::Result<&'a std::collections::BTreeMap<i64, u8>> {
     let Some(entities) = db.entity_source().as_twocbh() else {
-        return Err(super::QueryError::Unsupported("classic time control"));
+        return Err(chessdb::query::QueryError::Unsupported("classic time control").into());
     };
     if cancelled() {
-        return Err(super::QueryError::Cancelled);
+        return Err(chessdb::query::QueryError::Cancelled.into());
     }
     let slot = &db.query_names.tournament_flags;
     if let Some(flags) = slot.get() {
@@ -232,7 +166,7 @@ pub(crate) fn tournament_flags<'a>(
         })
     })?;
     if cancelled() {
-        return Err(super::QueryError::Cancelled);
+        return Err(chessdb::query::QueryError::Cancelled.into());
     }
     Ok(slot.get_or_init(|| flags))
 }

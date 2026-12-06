@@ -38,16 +38,6 @@ impl From<Error> for NativeQueryError {
         Self::Database(e)
     }
 }
-impl From<super::QueryError> for NativeQueryError {
-    fn from(e: super::QueryError) -> Self {
-        match e {
-            super::QueryError::Database(e) => Self::Database(e),
-            super::QueryError::Cancelled => q::QueryError::Cancelled.into(),
-            super::QueryError::Unsupported(s) => q::QueryError::Unsupported(s).into(),
-            super::QueryError::Invalid(s) => q::QueryError::Invalid(s).into(),
-        }
-    }
-}
 impl std::fmt::Display for NativeQueryError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -64,8 +54,15 @@ impl std::error::Error for NativeQueryError {
         }
     }
 }
-type Result<T> = std::result::Result<T, NativeQueryError>;
+pub(super) type Result<T> = std::result::Result<T, NativeQueryError>;
 
+fn new_diagnostics(header_only: bool) -> q::ExecutionDiagnostics {
+    let mut d = q::ExecutionDiagnostics::default();
+    d.header_only = header_only;
+    d.annotation_payload_records = Some(0);
+    d.annotation_topology_records = Some(0);
+    d
+}
 /// Supported metadata fields, scope and sorts for this execution slice.
 pub struct NativeCapabilities {
     twocbh: bool,
@@ -132,25 +129,44 @@ impl q::Capabilities for NativeCapabilities {
     fn field(&self, f: q::Field) -> bool {
         // A classic header stores a capped move count, not exact plies.
         // Do not label that value as shared MainlinePlies.
-        (self.twocbh && f == q::Field::TimeControl)
+        (self.twocbh
+            && matches!(
+                f,
+                q::Field::TimeControl | q::Field::Text(q::TextField::AnalysisTitle | q::TextField::AnalysisAuthor)
+            ))
             || matches!(
                 f,
                 q::Field::Text(
                     q::TextField::White
                         | q::TextField::Black
+                        | q::TextField::WhiteLastName
+                        | q::TextField::WhiteFirstName
+                        | q::TextField::BlackLastName
+                        | q::TextField::BlackFirstName
                         | q::TextField::Event
                         | q::TextField::Site
                         | q::TextField::Eco
                         | q::TextField::Round
                         | q::TextField::Annotator
                         | q::TextField::Source
-                ) | q::Field::Number(q::NumberField::Year | q::NumberField::WhiteElo | q::NumberField::BlackElo)
+                ) | q::Field::Number(
+                    q::NumberField::Year
+                        | q::NumberField::WhiteElo
+                        | q::NumberField::BlackElo
+                        | q::NumberField::ReportedMainlineMoves
+                ) | q::Field::EcoCode
                     | q::Field::Date
                     | q::Field::Score
             )
     }
     fn eligibility(&self, s: q::Eligibility) -> bool {
-        matches!(s, q::Eligibility::Games | q::Eligibility::Analysis | q::Eligibility::GamesAndAnalysis)
+        matches!(
+            s,
+            q::Eligibility::Games
+                | q::Eligibility::Analysis
+                | q::Eligibility::GamesAndAnalysis
+                | q::Eligibility::GuidingTexts
+        )
     }
     fn sort(&self, s: q::Sort) -> bool {
         matches!(
@@ -193,6 +209,17 @@ impl q::QuerySession for NativeQuerySession<'_> {
     fn capabilities(&self) -> impl q::Capabilities + '_ {
         self.capabilities()
     }
+    fn witness_capabilities(&self) -> impl q::Capabilities + '_ {
+        self.witness_capabilities()
+    }
+    fn record_witnesses(
+        &self,
+        id: GameId,
+        query: &q::Query,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<Option<Vec<q::Witness>>> {
+        self.record_witnesses(id, query, cancel)
+    }
     fn page(&self, query: &q::Query, request: &q::PageRequest, cancel: q::Cancellation<'_>) -> Result<q::Page> {
         self.page(query, request, cancel)
     }
@@ -200,6 +227,23 @@ impl q::QuerySession for NativeQuerySession<'_> {
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 static SESSION_NAMESPACE: OnceLock<u64> = OnceLock::new();
 impl<'db> NativeQuerySession<'db> {
+    fn validate_scope(query: &q::Query) -> Result<()> {
+        if query.eligibility() != q::Eligibility::GuidingTexts {
+            return Ok(());
+        }
+        fn metadata_only(e: &q::Expr<q::RecordAtom>) -> bool {
+            match e {
+                q::Expr::Atom(a) => matches!(a, q::RecordAtom::Metadata(_)),
+                q::Expr::All(v) | q::Expr::Any(v) => v.iter().all(metadata_only),
+                q::Expr::Not(e) => metadata_only(e),
+                _ => true,
+            }
+        }
+        if !metadata_only(query.expression()) {
+            return Err(q::QueryError::Unsupported("guiding texts have no playable board or move annotations").into());
+        }
+        Ok(())
+    }
     /// Bind a new in-process query session to an immutable open database.
     pub fn new(db: &'db Database) -> Result<Self> {
         let serial = loop {
@@ -255,15 +299,11 @@ impl<'db> NativeQuerySession<'db> {
         let first_id = if let Some(after) = resume {
             if after.0 >= u64::from(self.db.records()) {
                 // Validate the query even if the cursor exhausts the range.
+                Self::validate_scope(query)?;
                 let plan = q::ReplayPlan::new(query, &self.capabilities())?;
-                return Ok(q::MeasuredPage {
-                    page: collector.finish(),
-                    diagnostics: q::ExecutionDiagnostics {
-                        header_only: !plan.needs_replay() && !query.references_annotations(),
-                        resumed_id_scan: true,
-                        ..Default::default()
-                    },
-                });
+                let mut diagnostics = new_diagnostics(!plan.needs_replay() && !query.references_annotations());
+                diagnostics.resumed_id_scan = true;
+                return Ok(q::MeasuredPage { page: collector.finish(), diagnostics });
             }
             u32::try_from(after.0 + 1).map_err(|_| q::QueryError::ResourceLimit)?
         } else {
@@ -311,11 +351,9 @@ impl<'db> NativeQuerySession<'db> {
         if query.sort() != q::Sort::Id || query.projection() != q::Projection::Ids {
             return Err(q::QueryError::Unsupported("bulk search requires ID sort and ID projection").into());
         }
+        Self::validate_scope(query)?;
         let plan = q::ReplayPlan::new(query, &self.capabilities())?;
-        let mut total = q::ExecutionDiagnostics {
-            header_only: !plan.needs_replay() && !query.references_annotations(),
-            ..Default::default()
-        };
+        let mut total = new_diagnostics(!plan.needs_replay() && !query.references_annotations());
         let first = first.max(1);
         let last = if last == 0 { self.db.records() } else { last.min(self.db.records()) };
         if first > last {
@@ -353,6 +391,8 @@ impl<'db> NativeQuerySession<'db> {
             total.header_accepted += d.header_accepted;
             total.header_rejected += d.header_rejected;
             total.replayed_records += d.replayed_records;
+            *total.annotation_payload_records.get_or_insert(0) += d.annotation_payload_records.unwrap_or(0);
+            *total.annotation_topology_records.get_or_insert(0) += d.annotation_topology_records.unwrap_or(0);
             total.matches += d.matches;
         }
         cancel.check()?;
@@ -367,12 +407,24 @@ impl<'db> NativeQuerySession<'db> {
         mut accept: impl FnMut(GameId, &View<'_, '_>) -> Result<bool>,
     ) -> Result<q::ExecutionDiagnostics> {
         cancel.check()?;
+        Self::validate_scope(query)?;
         let plan = q::ReplayPlan::new(query, &self.capabilities())?;
-        let mut diagnostics = q::ExecutionDiagnostics {
-            header_only: !plan.needs_replay() && !query.references_annotations(),
-            ..Default::default()
-        };
+        let mut diagnostics = new_diagnostics(!plan.needs_replay() && !query.references_annotations());
         let material = plan.material_existence();
+        // Membership-only fragment/exact predicates need boards, not outgoing
+        // edges. Never demand an irrelevant corrupt suffix to prove them.
+        fn terminal(e: &q::Expr<q::RecordAtom>) -> bool {
+            match e {
+                q::Expr::Atom(q::RecordAtom::Terminal(_)) => true,
+                q::Expr::All(xs) | q::Expr::Any(xs) => xs.iter().any(terminal),
+                q::Expr::Not(x) => terminal(x),
+                _ => false,
+            }
+        }
+        let board_only = query.projection() == q::Projection::Ids
+            && !plan.needs_variations()
+            && !plan.has_material_bounds()
+            && !terminal(query.expression());
         let mut values = HeaderValues::new(self.db, query, cancel)?;
         values.set_annotation_predicates(plan.annotation_predicates());
         let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
@@ -409,16 +461,19 @@ impl<'db> NativeQuerySession<'db> {
                                 } else {
                                     state.reset();
                                     replayed = true;
-                                    replay_mainline(&mut replay, h, &mut state, cancel)?;
+                                    replay_mainline(&mut replay, h, &mut state, cancel, board_only)?;
                                     (state.finish(view, scratch)?.0 == q::Truth::Yes, false)
                                 }
                             } else {
                                 state.reset();
                                 (state.finish(view, scratch)?.0 == q::Truth::Yes, !query.references_annotations())
                             };
-                            let topology = &view.annotation_scratch.borrow().topology;
-                            diagnostics.replayed_records +=
-                                u64::from(replayed || (topology.ready && !topology.indices.is_empty()));
+                            let annotations = view.annotation_scratch.borrow();
+                            diagnostics.replayed_records += u64::from(replayed);
+                            *diagnostics.annotation_payload_records.get_or_insert(0) +=
+                                u64::from(annotations.inspected);
+                            *diagnostics.annotation_topology_records.get_or_insert(0) +=
+                                u64::from(annotations.topology.ready && !annotations.topology.indices.is_empty());
                             if header_only {
                                 if matches {
                                     diagnostics.header_accepted += 1;
@@ -518,6 +573,9 @@ impl<'db> NativeQuerySession<'db> {
         output: q::ExplorerOutput,
     ) -> Result<q::ExplorerPage> {
         cancel.check()?;
+        if query.eligibility() == q::Eligibility::GuidingTexts {
+            return Err(q::QueryError::Unsupported("guiding texts have no opening position").into());
+        }
         let mut collector =
             q::ExplorerCollector::new_mode(self.snapshot, query, target, request, &self.capabilities(), output)?;
         let first_id = if let Some(after) = collector.ordered_resume_after() {
@@ -633,6 +691,7 @@ impl<'db> NativeQuerySession<'db> {
         cancel: q::Cancellation<'_>,
     ) -> Result<Option<Vec<q::Witness>>> {
         cancel.check()?;
+        Self::validate_scope(query)?;
         let plan = q::ReplayPlan::new(query, &self.witness_capabilities())?;
         let native = u32::try_from(id).map_err(|_| q::QueryError::Invalid("record id outside native range"))?;
         let h = self.db.header_ref(native)?;
@@ -647,7 +706,7 @@ impl<'db> NativeQuerySession<'db> {
             return Ok(None);
         }
         if plan.needs_replay() {
-            replay_mainline(&mut crate::bridge::search::SelectedReplay::new(self.db), h, &mut state, cancel)?;
+            replay_mainline(&mut crate::bridge::search::SelectedReplay::new(self.db), h, &mut state, cancel, false)?;
         }
         cancel.check()?;
         values.with_view(h, |view, scratch| {
@@ -672,6 +731,7 @@ struct HeaderValues<'db, 'c> {
     white: String,
     black: String,
     annotator: String,
+    author: String,
     scratch: String,
 }
 impl<'db, 'c> HeaderValues<'db, 'c> {
@@ -707,6 +767,7 @@ impl<'db, 'c> HeaderValues<'db, 'c> {
             white: String::new(),
             black: String::new(),
             annotator: String::new(),
+            author: String::new(),
             scratch: String::new(),
         })
     }
@@ -719,8 +780,15 @@ impl<'db, 'c> HeaderValues<'db, 'c> {
         h: GameHeaderRef<'_>,
         f: impl FnOnce(&View<'_, '_>, &mut String) -> Result<R>,
     ) -> Result<R> {
-        let w = player(self.players, h.white(), self.twocbh, &mut self.white);
-        let b = player(self.players, h.black(), self.twocbh, &mut self.black);
+        let game = h.kind() == RecordKind::Game;
+        let white_id = if game { h.white() } else { -1 };
+        let black_id = if game { h.black() } else { -1 };
+        let w = player(self.players, white_id, self.twocbh, &mut self.white);
+        let b = player(self.players, black_id, self.twocbh, &mut self.black);
+        let (white_last, white_first) = tournament(self.players, white_id, self.twocbh);
+        let (black_last, black_first) = tournament(self.players, black_id, self.twocbh);
+        let author =
+            player(self.players, h.as_twocbh().map_or(-1, |v| v.analysis_author()), self.twocbh, &mut self.author);
         let (event, site) = tournament(self.tournaments, h.tournament(), self.twocbh);
         let annotator = player(self.annotators, h.annotator(), self.twocbh, &mut self.annotator);
         let source = self.sources.map_or(q::Fact::Unsupported, |t| {
@@ -749,6 +817,13 @@ impl<'db, 'c> HeaderValues<'db, 'c> {
             header: h,
             white: w,
             black: b,
+            white_last,
+            white_first,
+            black_last,
+            black_first,
+            author,
+            analysis_title: std::cell::OnceCell::new(),
+            title_error_used: std::cell::Cell::new(false),
             event,
             site,
             annotator,
@@ -758,6 +833,12 @@ impl<'db, 'c> HeaderValues<'db, 'c> {
             round,
         };
         let result = f(&view, &mut self.scratch);
+        if result.is_err()
+            && view.title_error_used.get()
+            && let Some(Err(e)) = view.analysis_title.into_inner()
+        {
+            return Err(e.into());
+        }
         if let Some(e) = self.annotation_scratch.get_mut().error.take() {
             return Err(e.into());
         }
@@ -832,6 +913,7 @@ struct ReplaySink<'state, 'plan, 'cancel> {
     pending: Vec<Branch>,
     pre: Vec<q::Persistence>,
     at_root: bool,
+    board_only: bool,
     checkers: bool,
     variation_checkers: bool,
     done: bool,
@@ -841,7 +923,17 @@ impl ReplaySink<'_, '_, '_> {
     fn start(&mut self, b: &Board) -> bool {
         self.labels = Some(q::MoveLabels::new(b));
         self.last = Some(*b);
+        if self.board_only {
+            self.observe_board(b);
+        }
         self.stopped()
+    }
+    fn observe_board(&mut self, b: &Board) {
+        self.endpoint(Some(b), None);
+        self.done = self.state.decided()
+            || self.labels.is_some_and(|labels| {
+                self.ply.checked_add(1).is_none_or(|p| self.state.line_exhausted(labels, p, false))
+            });
     }
     fn endpoint(&mut self, b: Option<&Board>, next: Option<u16>) {
         if self.error.is_some() {
@@ -862,7 +954,7 @@ impl ReplaySink<'_, '_, '_> {
         }
     }
     fn terminal(&mut self) {
-        if !self.done && !self.state.decided() {
+        if !self.board_only && !self.done && !self.state.decided() {
             let b = self.last;
             self.endpoint(b.as_ref(), None);
         }
@@ -870,6 +962,9 @@ impl ReplaySink<'_, '_, '_> {
 }
 impl MoveSink for ReplaySink<'_, '_, '_> {
     fn play(&mut self, b: &Board, mv: u16, _: bool) {
+        if self.board_only {
+            return;
+        }
         self.endpoint(Some(b), Some(mv));
         // Decoder callbacks cannot skip a single branch without walking its
         // token stream. Only a mainline-only query may stop here.
@@ -886,6 +981,9 @@ impl MoveSink for ReplaySink<'_, '_, '_> {
         if let Some(n) = self.ply.checked_add(1) {
             self.ply = n;
             self.last = Some(*b);
+            if self.board_only {
+                self.observe_board(b);
+            }
         } else {
             self.error = Some(q::QueryError::ResourceLimit);
         }
@@ -1014,6 +1112,7 @@ fn replay_mainline(
     h: GameHeaderRef<'_>,
     state: &mut q::ReplayState<'_>,
     cancel: q::Cancellation<'_>,
+    board_only: bool,
 ) -> Result<()> {
     let checkers = state.needs_checkers();
     let variation_checkers = state.needs_variation_checkers();
@@ -1029,6 +1128,7 @@ fn replay_mainline(
         pending: Vec::new(),
         pre: Vec::new(),
         at_root: false,
+        board_only,
         checkers,
         variation_checkers,
         done: false,
@@ -1066,7 +1166,15 @@ impl Fields {
                     _ => None,
                 };
                 match field {
-                    Some(q::TextField::White | q::TextField::Black) => self.players = true,
+                    Some(
+                        q::TextField::White
+                        | q::TextField::Black
+                        | q::TextField::WhiteLastName
+                        | q::TextField::WhiteFirstName
+                        | q::TextField::BlackLastName
+                        | q::TextField::BlackFirstName
+                        | q::TextField::AnalysisAuthor,
+                    ) => self.players = true,
                     Some(q::TextField::Event | q::TextField::Site) => self.tournaments = true,
                     _ => {}
                 }
@@ -1222,15 +1330,23 @@ struct AnnotationScratch<'db> {
     topology: AnnotationTopology<'db>,
     error: Option<Error>,
     truths: Vec<Option<q::Truth>>,
+    inspected: bool,
 }
 impl<'db> AnnotationScratch<'db> {
     fn new(db: &'db Database) -> Self {
-        Self { bytes: Vec::new(), topology: AnnotationTopology::new(db), error: None, truths: Vec::new() }
+        Self {
+            bytes: Vec::new(),
+            topology: AnnotationTopology::new(db),
+            error: None,
+            truths: Vec::new(),
+            inspected: false,
+        }
     }
     fn reset_record(&mut self) {
         self.topology.reset_record();
         self.error = None;
         self.truths.fill(None);
+        self.inspected = false;
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -1290,6 +1406,13 @@ struct View<'a, 'db> {
     header: GameHeaderRef<'a>,
     white: q::Fact<&'a str>,
     black: q::Fact<&'a str>,
+    white_last: q::Fact<&'a str>,
+    white_first: q::Fact<&'a str>,
+    black_last: q::Fact<&'a str>,
+    black_first: q::Fact<&'a str>,
+    author: q::Fact<&'a str>,
+    analysis_title: std::cell::OnceCell<std::result::Result<Option<String>, Error>>,
+    title_error_used: std::cell::Cell<bool>,
     event: q::Fact<&'a str>,
     site: q::Fact<&'a str>,
     annotator: q::Fact<&'a str>,
@@ -1317,6 +1440,7 @@ impl View<'_, '_> {
         cancel: q::Cancellation<'_>,
     ) -> q::Result<bool> {
         let mut state = self.annotation_scratch.borrow_mut();
+        state.inspected = true;
         let AnnotationScratch { bytes, topology, error, .. } = &mut *state;
         visit_native_annotations(self.db, &self.header, bytes, topology, demand, resolve, visit, cancel).map_err(|e| {
             match e {
@@ -1402,6 +1526,33 @@ impl q::MetadataView for View<'_, '_> {
         match f {
             q::TextField::White => self.white,
             q::TextField::Black => self.black,
+            q::TextField::WhiteLastName => self.white_last,
+            q::TextField::WhiteFirstName => self.white_first,
+            q::TextField::BlackLastName => self.black_last,
+            q::TextField::BlackFirstName => self.black_first,
+            q::TextField::AnalysisAuthor => self.author,
+            q::TextField::AnalysisTitle => {
+                let Some(h) = self.header.as_twocbh() else { return q::Fact::Unsupported };
+                let id = h.analysis_title();
+                if id < 0 {
+                    return q::Fact::Missing;
+                }
+                match self.analysis_title.get_or_init(|| {
+                    let entities = self
+                        .db
+                        .entity_source()
+                        .as_twocbh()
+                        .ok_or_else(|| Error::corrupt(self.db.base(), 0, "missing native entity store"))?;
+                    entities.title(id)
+                }) {
+                    Ok(Some(v)) => value(v),
+                    Ok(None) => q::Fact::Missing,
+                    Err(_) => {
+                        self.title_error_used.set(true);
+                        q::Fact::Undecodable
+                    }
+                }
+            }
             q::TextField::Event => self.event,
             q::TextField::Site => self.site,
             q::TextField::Eco => {
@@ -1417,6 +1568,16 @@ impl q::MetadataView for View<'_, '_> {
             _ => q::Fact::Unsupported,
         }
     }
+    fn eco_code(&self) -> q::Fact<q::EcoCode> {
+        if self.header.kind() != RecordKind::Game {
+            return q::Fact::Missing;
+        }
+        match self.header.eco() {
+            Eco::Code { code, sub } => q::Fact::Value(q::EcoCode { code, sub: Some(sub) }),
+            Eco::None | Eco::Chess960(_) => q::Fact::Missing,
+            Eco::Invalid(_) => q::Fact::Undecodable,
+        }
+    }
     fn date(&self) -> q::Fact<q::PartialDate> {
         let d = self.header.played_date();
         q::date_fact(
@@ -1429,6 +1590,9 @@ impl q::MetadataView for View<'_, '_> {
     }
     fn score(&self) -> q::Fact<q::Score> {
         use cbvault_format::game::GameResult as R;
+        if self.header.kind() == RecordKind::Text {
+            return q::Fact::Missing;
+        }
         q::Fact::Value(match self.header.result() {
             R::WhiteWins | R::WhiteWinsForfeit => q::Score::WhiteWin,
             R::BlackWins | R::BlackWinsForfeit => q::Score::BlackWin,
@@ -1442,9 +1606,26 @@ impl q::MetadataView for View<'_, '_> {
         self.flags
     }
     fn number(&self, f: q::NumberField) -> q::Fact<u32> {
+        if f == q::NumberField::Year {
+            return match self.date() {
+                q::Fact::Value(d) => q::Fact::Value(u32::from(d.year)),
+                q::Fact::Missing => q::Fact::Missing,
+                q::Fact::Undecodable => q::Fact::Undecodable,
+                q::Fact::Unsupported => q::Fact::Unsupported,
+            };
+        }
+        if f == q::NumberField::ReportedMainlineMoves {
+            return if self.header.kind() == RecordKind::Text {
+                q::Fact::Missing
+            } else {
+                u32::try_from(self.header.move_count()).map_or(q::Fact::Undecodable, q::Fact::Value)
+            };
+        }
+        if self.header.kind() != RecordKind::Game {
+            return q::Fact::Missing;
+        }
         let (w, b) = self.header.elo();
         let v = match f {
-            q::NumberField::Year => i32::from(self.header.played_date().year()),
             q::NumberField::WhiteElo => w,
             q::NumberField::BlackElo => b,
             _ => return q::Fact::Unsupported,

@@ -89,9 +89,8 @@ fn material_composition_and_witnesses() {
 }
 
 #[test]
-fn legacy_material_and_typed_membership_agree() {
+fn parallel_material_and_typed_membership_agree() {
     use cbvault::bridge::{ReadMode, SearchContext};
-    use cbvault::query::{GameDataQuery, MaterialPage, QueryPlan, SearchOptions};
     let a = classic_db("legacy-material-classic");
     let b = twocbh_db("legacy-material-2cbh");
     for path in [a.base(), b.base()] {
@@ -105,26 +104,17 @@ fn legacy_material_and_typed_membership_agree() {
                 (8, 7, 1, 1, vec![]),
                 (8, 7, 40, 2, vec![]),
             ] {
-                let side = |n| q::SideMaterial { pawns: Some(q::Count::exactly(n)), ..Default::default() };
-                let page = MaterialPage {
-                    condition: q::MaterialCondition { white: side(white), black: side(black), ..Default::default() },
-                    last,
-                    length,
-                    numbering: cbvault::query::MoveNumbering::Relative,
-                };
-                let query = GameDataQuery::default();
                 let typed = q::Query::new(exists(pawns(white, black), last, length));
                 let res = session.page(&typed, &q::PageRequest::new(10).unwrap(), q::Cancellation::default()).unwrap();
                 assert_eq!(res.ids.iter().map(|id| id.0 as u32).collect::<Vec<_>>(), expected);
                 assert_eq!(session.count(&typed, q::Cancellation::default()).unwrap(), expected.len() as u64);
                 for threads in [1, 4] {
                     let context = SearchContext::new(threads).unwrap();
-                    let found = QueryPlan::new_with_material(&db, &query, &page)
-                        .unwrap()
-                        .execute(&context, SearchOptions::default())
+                    let (ids, d) = session
+                        .search_range(&typed, &context, 1, db.records(), None, q::Cancellation::default())
                         .unwrap();
-                    assert!(found.complete);
-                    assert_eq!(found.ids, expected);
+                    assert_eq!(ids.into_iter().map(|id| id.0 as u32).collect::<Vec<_>>(), expected);
+                    assert_eq!(d.matches, expected.len() as u64);
                 }
             }
         }

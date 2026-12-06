@@ -1,11 +1,13 @@
 //! The "Game data" search over generated classic and 2CBH databases: every
 //! field alone, combined, and the queries that must be refused.
 
-use cbvault::bridge::{Database, Filter, IdSet, Range};
-use cbvault::query::{
-    AnyText, DateRange, EloDifference, EloMode, EloQuery, GameDataQuery, PlayerName, QueryError, TextMatch,
-    TimeControl, search,
-};
+use cbvault::bridge::{Database, Range, SearchContext};
+mod support;
+use cbvault::query::NativeQueryError;
+use cbvault::query::{NativeQuerySession, TextMatch, TimeControl, contracts as q};
+use q::DateRange;
+use support::*;
+
 use cbvault_fixtures::classic::{self, Builder, Tok};
 use cbvault_fixtures::twocbh;
 use gigachess::Board;
@@ -141,66 +143,66 @@ fn twocbh_db(name: &str) -> cbvault_fixtures::TempDb {
     temp
 }
 
-fn ids(db: &Database, query: &GameDataQuery) -> Vec<u32> {
+fn ids(db: &Database, query: &FixtureCriteria) -> Vec<u32> {
     let one = search(db, query, 1).expect("a search").ids;
     let many = search(db, query, 4).expect("a parallel search").ids;
     assert_eq!(one, many, "the thread count does not change the answer");
     one
 }
 
-fn white(last: &str) -> GameDataQuery {
-    GameDataQuery { white: PlayerName::parse(last), ..GameDataQuery::default() }
+fn white(last: &str) -> FixtureCriteria {
+    FixtureCriteria { white: FixturePlayer::parse(last), ..FixtureCriteria::default() }
 }
 
 /// The checks both generations must pass alike.
 fn shared_checks(db: &Database) {
-    let q = GameDataQuery::default;
+    let q = FixtureCriteria::default;
     assert_eq!(ids(db, &q()), [1, 2, 3, 4, 5], "an empty query is every game, and only games");
 
     // Players, colours and wins.
     assert_eq!(ids(db, &white("Morphy")), [1, 5]);
-    assert_eq!(ids(db, &GameDataQuery { ignore_colours: true, ..white("Morphy") }), [1, 2, 5]);
-    assert_eq!(ids(db, &GameDataQuery { ignore_colours: true, wins_only: true, ..white("Morphy") }), [1, 2]);
-    assert_eq!(ids(db, &GameDataQuery { wins_only: true, ..white("Morphy") }), [1]);
+    assert_eq!(ids(db, &FixtureCriteria { ignore_colours: true, ..white("Morphy") }), [1, 2, 5]);
+    assert_eq!(ids(db, &FixtureCriteria { ignore_colours: true, wins_only: true, ..white("Morphy") }), [1, 2]);
+    assert_eq!(ids(db, &FixtureCriteria { wins_only: true, ..white("Morphy") }), [1]);
     assert_eq!(ids(db, &white("gonzalez")), [3], "case and accents fold away");
     assert_eq!(ids(db, &white("Gonza\u{301}lez")), [3]);
-    assert_eq!(ids(db, &GameDataQuery { ignore_colours: true, ..white("GONZ") }), [3, 4]);
+    assert_eq!(ids(db, &FixtureCriteria { ignore_colours: true, ..white("GONZ") }), [3, 4]);
     assert_eq!(ids(db, &white(", Magnus")), [4], "a forename alone");
     assert!(ids(db, &white("arlsen")).is_empty(), "names match from their start by default");
-    assert_eq!(ids(db, &GameDataQuery { names_match: TextMatch::Contains, ..white("arlsen") }), [4]);
-    let both = GameDataQuery { black: PlayerName::parse("Carlsen"), ignore_colours: true, ..white("González") };
+    assert_eq!(ids(db, &FixtureCriteria { names_match: TextMatch::Contains, ..white("arlsen") }), [4]);
+    let both = FixtureCriteria { black: FixturePlayer::parse("Carlsen"), ignore_colours: true, ..white("González") };
     assert_eq!(ids(db, &both), [3, 4]);
 
     // Tournament and annotator.
-    assert_eq!(ids(db, &GameDataQuery { tournament: Some("wijk".into()), ..q() }), [3, 4]);
-    assert_eq!(ids(db, &GameDataQuery { tournament: Some("NED".into()), ..q() }), [3, 4], "the place counts");
-    assert_eq!(ids(db, &GameDataQuery { annotator: Some("kasp".into()), ..q() }), [3]);
+    assert_eq!(ids(db, &FixtureCriteria { tournament: Some("wijk".into()), ..q() }), [3, 4]);
+    assert_eq!(ids(db, &FixtureCriteria { tournament: Some("NED".into()), ..q() }), [3, 4], "the place counts");
+    assert_eq!(ids(db, &FixtureCriteria { annotator: Some("kasp".into()), ..q() }), [3]);
 
     // Dates.
-    let date = |text: &str| GameDataQuery { date: text.parse::<DateRange>().unwrap(), ..q() };
+    let date = |text: &str| FixtureCriteria { date: text.parse::<DateRange>().unwrap(), ..q() };
     assert_eq!(ids(db, &date("2026")), [3, 4]);
     assert_eq!(ids(db, &date("2026-2026.10")), [3]);
     assert_eq!(ids(db, &date("1858.12.28-")), [2, 3, 4, 5]);
 
     // ECO.
-    let eco = |text: &str| GameDataQuery { eco: Some(text.parse().unwrap()), ..q() };
+    let eco = |text: &str| FixtureCriteria { eco: Some(text.parse().unwrap()), ..q() };
     assert_eq!(ids(db, &eco("B20-E99")), [2, 3], "an upper bound without a sub-code takes them all");
     assert_eq!(ids(db, &eco("B20-E99/02")), [2]);
     assert_eq!(ids(db, &eco("A00-E99/99")), [1, 2, 3, 4], "a game without ECO is outside every range");
 
     // Moves.
-    assert_eq!(ids(db, &GameDataQuery { moves: Some(Range::new(0, 22)), ..q() }), [3, 4, 5]);
+    assert_eq!(ids(db, &FixtureCriteria { moves: Some(Range::new(0, 22)), ..q() }), [3, 4, 5]);
 
     // Elo, in each mode, and the difference.
-    let elo = |low, high, mode| GameDataQuery { elo: Some(EloQuery { range: Range::new(low, high), mode }), ..q() };
-    assert_eq!(ids(db, &elo(2550, 2650, EloMode::One)), [1, 2]);
-    assert_eq!(ids(db, &elo(2600, 2900, EloMode::Both)), [3]);
-    assert!(ids(db, &elo(0, 100, EloMode::One)).is_empty(), "missing Elo is not zero Elo");
-    assert!(ids(db, &elo(0, 3000, EloMode::Both)).iter().all(|id| *id <= 3));
-    assert_eq!(ids(db, &elo(2700, 2800, EloMode::Average)), [3]);
-    let diff = |d| GameDataQuery { elo_difference: Some(d), ..q() };
-    assert_eq!(ids(db, &diff(EloDifference::AtMost(100))), [1, 2], "both ratings must be known");
-    assert_eq!(ids(db, &diff(EloDifference::AtLeast(150))), [3]);
+    let elo = |low, high, mode| FixtureCriteria { elo: Some(FixtureElo { range: Range::new(low, high), mode }), ..q() };
+    assert_eq!(ids(db, &elo(2550, 2650, FixtureEloMode::One)), [1, 2]);
+    assert_eq!(ids(db, &elo(2600, 2900, FixtureEloMode::Both)), [3]);
+    assert!(ids(db, &elo(0, 100, FixtureEloMode::One)).is_empty(), "missing Elo is not zero Elo");
+    assert!(ids(db, &elo(0, 3000, FixtureEloMode::Both)).iter().all(|id| *id <= 3));
+    assert_eq!(ids(db, &elo(2700, 2800, FixtureEloMode::Average)), [3]);
+    let diff = |d| FixtureCriteria { elo_difference: Some(d), ..q() };
+    assert_eq!(ids(db, &diff(FixtureEloDifference::AtMost(100))), [1, 2], "both ratings must be known");
+    assert_eq!(ids(db, &diff(FixtureEloDifference::AtLeast(150))), [3]);
 
     // Results and endings.
     let mut r = q();
@@ -218,52 +220,42 @@ fn shared_checks(db: &Database) {
     let found = search(db, &r, 2).unwrap();
     assert_eq!(found.ids, [5], "the fool's mate is the one game that ends in mate");
     assert_eq!(found.replayed, 5);
-    assert_eq!(found.failed, 0);
+
     let mut r = q();
     r.endings.stalemate = true;
     r.endings.check = true;
     assert!(ids(db, &r).is_empty());
 
     // Any text, with and without "not".
-    let any = |text: &str, negate| GameDataQuery { any_text: Some(AnyText { text: text.into(), negate }), ..q() };
+    let any =
+        |text: &str, negate| FixtureCriteria { any_text: Some(FixtureAnyText { text: text.into(), negate }), ..q() };
     assert_eq!(ids(db, &any("kasparov", false)), [3]);
     assert_eq!(ids(db, &any("kasparov", true)), [1, 2, 4, 5]);
     assert_eq!(ids(db, &any("paris", false)), [1, 2, 5]);
 
     // Everything at once.
-    let all = GameDataQuery {
+    let all = FixtureCriteria {
         ignore_colours: true,
         tournament: Some("Wijk".into()),
         date: "2026".parse().unwrap(),
         eco: Some("E00-E99/99".parse().unwrap()),
         moves: Some(Range::at_most(30)),
-        elo: Some(EloQuery { range: Range::at_least(2700), mode: EloMode::Both }),
+        elo: Some(FixtureElo { range: Range::at_least(2700), mode: FixtureEloMode::Both }),
         ..white("Carlsen")
     };
     let mut all = all;
     all.results.draw = true;
     assert_eq!(ids(db, &all), [3]);
 
-    // A filter of the bridge's own vocabulary combines with the rest.
-    let extra = Filter::Ids(IdSet::from_ids([2, 3, 4]));
-    assert_eq!(
-        cbvault::query::search_with_filter(
-            db,
-            &white("Anderssen"),
-            &extra,
-            cbvault::query::SearchOptions { threads: 1, ..Default::default() }
-        )
-        .unwrap()
-        .ids,
-        [2]
-    );
+    // A caller can intersect typed membership with an external selection.
+    assert_eq!(ids(db, &white("Anderssen")).into_iter().filter(|id| [2, 3, 4].contains(id)).collect::<Vec<_>>(), [2]);
 
     // Refusals.
-    let wins = GameDataQuery { wins_only: true, ..q() };
-    assert!(matches!(search(db, &wins, 1), Err(QueryError::Invalid(_))));
-    let mut text_mate = GameDataQuery { text_records: true, ..q() };
+    let wins = FixtureCriteria { wins_only: true, ..q() };
+    assert!(matches!(search(db, &wins, 1), Err(NativeQueryError::Contract(q::QueryError::Invalid(_)))));
+    let mut text_mate = FixtureCriteria { text_records: true, ..q() };
     text_mate.endings.mate = true;
-    assert!(matches!(search(db, &text_mate, 1), Err(QueryError::Invalid(_))));
+    assert!(matches!(search(db, &text_mate, 1), Err(NativeQueryError::Contract(q::QueryError::Invalid(_)))));
 }
 
 #[test]
@@ -271,10 +263,10 @@ fn every_game_data_field_works_on_a_classic_database() {
     let temp = classic_db("query-classic");
     let db = Database::open(temp.base()).expect("open");
     shared_checks(&db);
-    assert_eq!(ids(&db, &GameDataQuery { text_records: true, ..GameDataQuery::default() }), [6]);
-    let blitz = GameDataQuery { time_control: Some(TimeControl::Blitz), ..GameDataQuery::default() };
+    assert_eq!(ids(&db, &FixtureCriteria { text_records: true, ..FixtureCriteria::default() }), [6]);
+    let blitz = FixtureCriteria { time_control: Some(TimeControl::Blitz), ..FixtureCriteria::default() };
     assert!(
-        matches!(search(&db, &blitz, 1), Err(QueryError::Unsupported(_))),
+        matches!(search(&db, &blitz, 1), Err(NativeQueryError::Contract(q::QueryError::Unsupported(_)))),
         "the classic tournament type is not decoded, so the time control is refused rather than guessed"
     );
 }
@@ -284,7 +276,7 @@ fn every_game_data_field_works_on_a_twocbh_database() {
     let temp = twocbh_db("query-twocbh");
     let db = Database::open(temp.base().with_extension("2cbh")).expect("open");
     shared_checks(&db);
-    let tc = |t| GameDataQuery { time_control: Some(t), ..GameDataQuery::default() };
+    let tc = |t| FixtureCriteria { time_control: Some(t), ..FixtureCriteria::default() };
     assert_eq!(ids(&db, &tc(TimeControl::Blitz)), [3, 4]);
     assert_eq!(ids(&db, &tc(TimeControl::Classical)), [1, 2, 5]);
     assert!(ids(&db, &tc(TimeControl::Rapid)).is_empty());
@@ -296,7 +288,7 @@ fn a_header_only_search_never_opens_the_moves_file() {
     let db = Database::open(temp.base()).expect("open");
     let hidden = temp.dir().join("query-nomoves.cbg.hidden");
     std::fs::rename(temp.path(".cbg"), &hidden).expect("hide .cbg");
-    let found = search(&db, &GameDataQuery { ignore_colours: true, ..white("Morphy") }, 2);
+    let found = search(&db, &FixtureCriteria { ignore_colours: true, ..white("Morphy") }, 2);
     std::fs::rename(&hidden, temp.path(".cbg")).expect("put .cbg back");
     assert_eq!(found.expect("a search with .cbg absent").ids, [1, 2, 5]);
 }
@@ -306,12 +298,15 @@ fn invalid_query_criteria_are_not_silently_ignored() {
     let temp = classic_db("query-invalid");
     let db = Database::open(temp.base()).unwrap();
     for query in [
-        GameDataQuery { text_records: true, ..white("Morphy") },
-        GameDataQuery { date: "2026-2020".parse().unwrap(), ..GameDataQuery::default() },
-        GameDataQuery { elo_difference: Some(EloDifference::AtMost(-1)), ..GameDataQuery::default() },
-        GameDataQuery { any_text: Some(AnyText { text: " ".into(), negate: true }), ..GameDataQuery::default() },
+        FixtureCriteria { text_records: true, ..white("Morphy") },
+        FixtureCriteria { date: "2026-2020".parse().unwrap(), ..FixtureCriteria::default() },
+        FixtureCriteria { elo_difference: Some(FixtureEloDifference::AtMost(-1)), ..FixtureCriteria::default() },
+        FixtureCriteria {
+            any_text: Some(FixtureAnyText { text: " ".into(), negate: true }),
+            ..FixtureCriteria::default()
+        },
     ] {
-        assert!(matches!(search(&db, &query, 1), Err(QueryError::Invalid(_))));
+        assert!(matches!(search(&db, &query, 1), Err(NativeQueryError::Contract(q::QueryError::Invalid(_)))));
     }
     assert!("2026.02.29".parse::<cbvault::query::PartialDate>().is_err());
     assert!("2024.02.29".parse::<cbvault::query::PartialDate>().is_ok());
@@ -319,62 +314,68 @@ fn invalid_query_criteria_are_not_silently_ignored() {
 
 #[test]
 fn cancelled_ending_query_never_returns_header_candidates() {
-    use cbvault::query::{SearchOptions, search_with};
     use std::sync::atomic::{AtomicUsize, Ordering};
     let temp = classic_db("query-cancel");
     let db = Database::open(temp.base()).unwrap();
-    let mut query = GameDataQuery::default();
+    let ctx = SearchContext::new(1).unwrap();
+    let mut query = FixtureCriteria::default();
     query.endings.mate = true;
-    let expected = search(&db, &query, 1).unwrap().ids;
-    assert_eq!(expected, [5]);
     for limit in 0..12 {
         let calls = AtomicUsize::new(0);
         let cancel = || calls.fetch_add(1, Ordering::Relaxed) >= limit;
-        let got =
-            search_with(&db, &query, SearchOptions { threads: 1, cancelled: Some(&cancel), ..Default::default() })
-                .unwrap();
-        assert!(got.ids.iter().all(|id| expected.contains(id)), "limit {limit}: {got:?}");
-        if got.complete {
-            assert_eq!(got.ids, expected);
+        match run(&db, &query, &ctx, 1, db.records(), None, q::Cancellation(Some(&cancel))) {
+            Ok(got) => assert_eq!(got.ids, [5]),
+            Err(NativeQueryError::Contract(q::QueryError::Cancelled)) => {}
+            Err(e) => panic!("{e:?}"),
         }
     }
 }
 
 #[test]
 fn plans_stream_and_page_in_both_read_modes() {
-    use cbvault::bridge::{ReadMode, SearchContext};
-    use cbvault::query::{QueryPlan, SearchOptions};
+    use cbvault::bridge::ReadMode;
     for (temp, native) in [(classic_db("query-page-classic"), false), (twocbh_db("query-page-native"), true)] {
         let path = temp.base().with_extension(if native { "2cbh" } else { "cbh" });
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
             let db = Database::open_with_mode(&path, mode).unwrap();
-            let mut mate = GameDataQuery::default();
+            let mut mate = FixtureCriteria::default();
             mate.endings.mate = true;
-            let elo = |min| GameDataQuery {
-                elo: Some(EloQuery { range: Range::at_least(min), mode: EloMode::One }),
+            let elo = |min| FixtureCriteria {
+                elo: Some(FixtureElo { range: Range::at_least(min), mode: FixtureEloMode::One }),
                 ..Default::default()
             };
-            for query in [GameDataQuery::default(), white("Morphy"), mate, elo(0), elo(2700)] {
-                let opts = SearchOptions { first: 2, last: 5, ..Default::default() };
-                let expected = cbvault::query::search_with(&db, &query, opts).unwrap();
+            for query in [FixtureCriteria::default(), white("Morphy"), mate, elo(0), elo(2700)] {
+                let expected =
+                    run(&db, &query, &SearchContext::new(1).unwrap(), 2, 5, None, q::Cancellation::default()).unwrap();
                 for workers in [1, 2, 4] {
                     let context = SearchContext::new(workers).unwrap();
-                    let plan = QueryPlan::new(&db, &query).unwrap();
-                    let mut streamed = Vec::new();
-                    let stats = plan.visit(&context, opts, |id| streamed.push(id)).unwrap();
-                    assert_eq!(streamed, expected.ids);
-                    assert_eq!(stats.records, expected.records);
-                    let pages = plan.prepare_pages(&context, opts).unwrap();
-                    assert_eq!(pages.count(), expected.ids.len() as u64);
-                    assert_eq!(pages.stats().replayed, expected.replayed);
-                    let mut actual = Vec::new();
-                    for offset in 0..pages.count() {
-                        actual.extend(pages.page(offset, 1).unwrap());
-                    }
-                    assert_eq!(actual, expected.ids);
-                    assert!(pages.page(pages.count(), 100).unwrap().is_empty());
-                    assert!(matches!(pages.page_with_cancel(0, 1, Some(&|| true)), Err(QueryError::Cancelled)));
+                    let got = run(&db, &query, &context, 2, 5, None, q::Cancellation::default()).unwrap();
+                    assert_eq!(got, expected);
+                    let (bounded, d) = NativeQuerySession::new(&db)
+                        .unwrap()
+                        .search_range(
+                            &query.clone().compile().unwrap(),
+                            &context,
+                            2,
+                            5,
+                            Some(1),
+                            q::Cancellation::default(),
+                        )
+                        .unwrap();
+                    assert_eq!(
+                        bounded.iter().map(|x| x.0 as u32).collect::<Vec<_>>(),
+                        expected.ids.iter().take(1).copied().collect::<Vec<_>>()
+                    );
+                    assert_eq!(d.matches, expected.ids.len() as u64);
                 }
+                let session = NativeQuerySession::new(&db).unwrap();
+                let typed = query.clone().compile().unwrap();
+                let all = session.search_ids(&typed, q::Cancellation::default()).unwrap().0;
+                let page = session
+                    .page(&typed, &q::PageRequest::new(1).unwrap().with_total(), q::Cancellation::default())
+                    .unwrap();
+                assert_eq!(page.exact_total, Some(all.len() as u64));
+                assert_eq!(page.ids, all.iter().take(1).copied().collect::<Vec<_>>());
             }
         }
     }
@@ -382,7 +383,6 @@ fn plans_stream_and_page_in_both_read_modes() {
 
 #[test]
 fn cancelled_name_compilation_never_publishes_partial_cache() {
-    use cbvault::query::{QueryPlan, SearchOptions, search_with};
     use std::sync::atomic::{AtomicUsize, Ordering};
     for (temp, native) in [(classic_db("query-cache-classic"), false), (twocbh_db("query-cache-native"), true)] {
         let path = temp.base().with_extension(if native { "2cbh" } else { "cbh" });
@@ -391,15 +391,21 @@ fn cancelled_name_compilation_never_publishes_partial_cache() {
             let calls = AtomicUsize::new(0);
             let cancel = || calls.fetch_add(1, Ordering::Relaxed) >= limit;
             let query = white("Morphy");
-            let found =
-                search_with(&db, &query, SearchOptions { cancelled: Some(&cancel), ..Default::default() }).unwrap();
-            assert!(found.ids.iter().all(|id| [1, 5].contains(id)));
-            if found.complete {
-                assert_eq!(found.ids, [1, 5]);
+            match run(
+                &db,
+                &query,
+                &SearchContext::new(1).unwrap(),
+                1,
+                db.records(),
+                None,
+                q::Cancellation(Some(&cancel)),
+            ) {
+                Ok(found) => assert_eq!(found.ids, [1, 5]),
+                Err(NativeQueryError::Contract(q::QueryError::Cancelled)) => {}
+                Err(e) => panic!("{e:?}"),
             }
             assert_eq!(search(&db, &query, 2).unwrap().ids, [1, 5]);
             assert_eq!(search(&db, &white("Carlsen"), 2).unwrap().ids, [4]);
-            assert!(matches!(QueryPlan::new_until(&db, &query, &|| true), Err(QueryError::Cancelled)));
         }
     }
 }
@@ -423,13 +429,20 @@ fn native_sources_are_not_game_tags_and_text_is_searchable() {
     let temp = cbvault_fixtures::TempDb::create("query-native-source");
     b.write_to(&temp);
     let db = Database::open(temp.base()).unwrap();
-    let any =
-        |s: &str| GameDataQuery { any_text: Some(AnyText { text: s.into(), negate: false }), ..Default::default() };
-    assert_eq!(ids(&db, &any("Actual Source")), [1]);
-    assert!(ids(&db, &any("Unrelated Tag")).is_empty());
-    assert_eq!(ids(&db, &GameDataQuery { text_records: true, ..Default::default() }), [4]);
+    let any = |s: &str| FixtureCriteria {
+        any_text: Some(FixtureAnyText { text: s.into(), negate: false }),
+        ..Default::default()
+    };
+    let ctx = SearchContext::new(1).unwrap();
+    assert_eq!(run(&db, &any("Actual Source"), &ctx, 1, 2, None, q::Cancellation::default()).unwrap().ids, [1]);
+    assert!(run(&db, &any("Unrelated Tag"), &ctx, 1, 2, None, q::Cancellation::default()).unwrap().ids.is_empty());
+    assert!(matches!(
+        search(&db, &any("Actual Source"), 1),
+        Err(NativeQueryError::Contract(q::QueryError::Undecodable(_))) | Err(NativeQueryError::Database(_))
+    ));
+    assert_eq!(ids(&db, &FixtureCriteria { text_records: true, ..Default::default() }), [4]);
     assert_eq!(
-        ids(&db, &GameDataQuery { text_records: true, date: "2026".parse().unwrap(), ..Default::default() }),
+        ids(&db, &FixtureCriteria { text_records: true, date: "2026".parse().unwrap(), ..Default::default() }),
         [4]
     );
     let set = cbvault::bridge::EntityIdSet::from_ids([-1, 0, 1, i64::from(u32::MAX) + 1]);
@@ -455,69 +468,60 @@ fn native_custom_chess960_endings_use_actual_setup() {
         let h = b.game(offset);
         h[0x80..0x82].copy_from_slice(&(64576u16 + 518).to_le_bytes());
     }
-    // Unreadable record: excluded from results, counted as failure.
+    // Unreadable record: a complete search requiring it must fail.
     b.game(i64::MAX);
     let temp = cbvault_fixtures::TempDb::create("query-native-setup");
     b.write_to(&temp);
     let db = Database::open(temp.base()).unwrap();
     for (id, endings) in [
-        (1, cbvault::query::Endings { stalemate: true, ..Default::default() }),
-        (2, cbvault::query::Endings { mate: true, ..Default::default() }),
-        (3, cbvault::query::Endings { check: true, ..Default::default() }),
+        (1, FixtureEndings { stalemate: true, ..Default::default() }),
+        (2, FixtureEndings { mate: true, ..Default::default() }),
+        (3, FixtureEndings { check: true, ..Default::default() }),
     ] {
-        let query = GameDataQuery { endings, ..Default::default() };
-        let found = search(&db, &query, 4).unwrap();
-        assert_eq!(found.ids, [id], "{endings:?}");
-        assert_eq!(found.failed, 1);
-        assert_eq!(found.replayed, 4);
+        let query = FixtureCriteria { endings, ..Default::default() };
+        let found = run(&db, &query, &SearchContext::new(4).unwrap(), 1, 3, None, q::Cancellation::default()).unwrap();
+        assert_eq!(found.ids, [id]);
+        assert_eq!(found.replayed, 3);
+        assert!(matches!(search(&db, &query, 4), Err(NativeQueryError::Database(_))));
     }
 }
 
 #[test]
 fn concurrent_cancellation_does_not_cancel_another_query() {
-    use cbvault::bridge::SearchContext;
-    use cbvault::query::{SearchOptions, search_with_context};
     let temp = twocbh_db("query-concurrent");
     let db = Database::open(temp.base()).unwrap();
     let ctx = SearchContext::new(4).unwrap();
     std::thread::scope(|scope| {
-        let cancelled = scope.spawn(|| {
-            search_with_context(
-                &db,
-                &white("Morphy"),
-                &ctx,
-                SearchOptions { cancelled: Some(&|| true), ..Default::default() },
-            )
-            .unwrap()
-        });
-        let normal =
-            scope.spawn(|| search_with_context(&db, &white("Carlsen"), &ctx, SearchOptions::default()).unwrap());
-        assert!(!cancelled.join().unwrap().complete);
+        let cancelled =
+            scope.spawn(|| run(&db, &white("Morphy"), &ctx, 1, db.records(), None, q::Cancellation(Some(&|| true))));
+        let normal = scope
+            .spawn(|| run(&db, &white("Carlsen"), &ctx, 1, db.records(), None, q::Cancellation::default()).unwrap());
+        assert!(matches!(cancelled.join().unwrap(), Err(NativeQueryError::Contract(q::QueryError::Cancelled))));
         assert_eq!(normal.join().unwrap().ids, [4]);
     });
 }
 
 #[test]
 fn specialized_tournament_and_combined_match_general_path() {
-    use cbvault::bridge::{Filter, ReadMode};
+    use cbvault::bridge::ReadMode;
     let classic = classic_db("query-tourn-spec-cbh");
     let native = twocbh_db("query-tourn-spec-2cbh");
     let queries = [
-        GameDataQuery { tournament: Some("Wijk".into()), ..Default::default() },
-        GameDataQuery {
+        FixtureCriteria { tournament: Some("Wijk".into()), ..Default::default() },
+        FixtureCriteria {
             tournament: Some("a".into()),
-            texts_match: cbvault::query::TextsMatch(TextMatch::Contains),
+            texts_match: FixtureTextMatch(TextMatch::Contains),
             ..Default::default()
         },
-        GameDataQuery {
+        FixtureCriteria {
             tournament: Some("Wijk".into()),
-            elo: Some(EloQuery { range: Range::at_least(2700), mode: EloMode::One }),
+            elo: Some(FixtureElo { range: Range::at_least(2700), mode: FixtureEloMode::One }),
             ..Default::default()
         },
-        GameDataQuery {
+        FixtureCriteria {
             tournament: Some("a".into()),
-            texts_match: cbvault::query::TextsMatch(TextMatch::Contains),
-            elo: Some(EloQuery { range: Range::at_least(0), mode: EloMode::One }),
+            texts_match: FixtureTextMatch(TextMatch::Contains),
+            elo: Some(FixtureElo { range: Range::at_least(0), mode: FixtureEloMode::One }),
             ..Default::default()
         },
     ];
@@ -525,14 +529,14 @@ fn specialized_tournament_and_combined_match_general_path() {
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
             let db = Database::open_with_mode(&path, mode).unwrap();
             for q in &queries {
-                let expected = cbvault::query::search_with_filter(
-                    &db,
-                    q,
-                    &Filter::All,
-                    cbvault::query::SearchOptions { threads: 1, ..Default::default() },
-                )
-                .unwrap()
-                .ids;
+                let expected = NativeQuerySession::new(&db)
+                    .unwrap()
+                    .search_ids(&q.clone().compile().unwrap(), q::Cancellation::default())
+                    .unwrap()
+                    .0
+                    .into_iter()
+                    .map(|id| id.0 as u32)
+                    .collect::<Vec<_>>();
                 for threads in [1, 4] {
                     let actual = search(&db, q, threads).unwrap().ids;
                     assert_eq!(actual, expected, "{path:?} {mode:?} threads={threads} {q:?}");
@@ -545,61 +549,54 @@ fn specialized_tournament_and_combined_match_general_path() {
 #[test]
 fn empty_required_sets_preserve_scan_counts_pages_and_cancellation() {
     use cbvault::bridge::{ReadMode, SearchContext};
-    use cbvault::query::{QueryPlan, SearchOptions};
     let classic = classic_db("query-empty-cbh");
     let native = twocbh_db("query-empty-native");
     for path in [classic.base().to_owned(), native.base().with_extension("2cbh")] {
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
             let db = Database::open_with_mode(&path, mode).unwrap();
             let queries = [
-                GameDataQuery {
-                    white: PlayerName::parse("NoSuchPlayer"),
+                FixtureCriteria {
+                    white: FixturePlayer::parse("NoSuchPlayer"),
                     ignore_colours: true,
                     wins_only: true,
                     ..Default::default()
                 },
-                GameDataQuery { black: PlayerName::parse("NoSuchPlayer"), ..Default::default() },
-                GameDataQuery { tournament: Some("NoSuchEvent".into()), ..Default::default() },
-                GameDataQuery { annotator: Some("NoSuchAnnotator".into()), ..Default::default() },
-                GameDataQuery {
-                    any_text: Some(AnyText { text: "NoSuchEntity".into(), negate: false }),
+                FixtureCriteria { black: FixturePlayer::parse("NoSuchPlayer"), ..Default::default() },
+                FixtureCriteria { tournament: Some("NoSuchEvent".into()), ..Default::default() },
+                FixtureCriteria { annotator: Some("NoSuchAnnotator".into()), ..Default::default() },
+                FixtureCriteria {
+                    any_text: Some(FixtureAnyText { text: "NoSuchEntity".into(), negate: false }),
                     ..Default::default()
                 },
-                GameDataQuery {
-                    white: PlayerName::parse("NoSuchPlayer"),
-                    endings: cbvault::query::Endings { mate: true, ..Default::default() },
+                FixtureCriteria {
+                    white: FixturePlayer::parse("NoSuchPlayer"),
+                    endings: FixtureEndings { mate: true, ..Default::default() },
                     ..Default::default()
                 },
             ];
             for q in queries {
                 for threads in [1, 4] {
                     let ctx = SearchContext::new(threads).unwrap();
-                    let opts = SearchOptions { first: 2, last: 4, ..Default::default() };
-                    let found = QueryPlan::new(&db, &q).unwrap().execute(&ctx, opts).unwrap();
-                    assert!(found.complete);
+                    let found = run(&db, &q, &ctx, 2, 4, None, q::Cancellation::default()).unwrap();
                     assert!(found.ids.is_empty());
-                    assert_eq!((found.records, found.replayed, found.failed), (3, 0, 0));
-                    let with_cancel = QueryPlan::new(&db, &q)
+                    assert_eq!(found.replayed, 0);
+                    assert!(matches!(
+                        run(&db, &q, &ctx, 2, 4, None, q::Cancellation(Some(&|| true))),
+                        Err(NativeQueryError::Contract(q::QueryError::Cancelled))
+                    ));
+                    let (ids, d) = NativeQuerySession::new(&db)
                         .unwrap()
-                        .execute(&ctx, SearchOptions { cancelled: Some(&|| false), ..opts })
+                        .search_range(&q.clone().compile().unwrap(), &ctx, 2, 4, Some(50), q::Cancellation::default())
                         .unwrap();
-                    assert_eq!(found, with_cancel);
-                    let stopped = QueryPlan::new(&db, &q)
-                        .unwrap()
-                        .execute(&ctx, SearchOptions { cancelled: Some(&|| true), ..opts })
-                        .unwrap();
-                    assert!(!stopped.complete);
-                    assert_eq!(stopped.records, 0);
-                    let pages = QueryPlan::new(&db, &q).unwrap().prepare_pages(&ctx, opts).unwrap();
-                    assert_eq!(pages.stats().records, 3);
-                    assert!(pages.page(0, 50).unwrap().is_empty());
+                    assert!(ids.is_empty());
+                    assert_eq!(d.matches, 0);
                 }
             }
-            let negated = GameDataQuery {
-                any_text: Some(AnyText { text: "NoSuchEntity".into(), negate: true }),
+            let negated = FixtureCriteria {
+                any_text: Some(FixtureAnyText { text: "NoSuchEntity".into(), negate: true }),
                 ..Default::default()
             };
-            assert_eq!(search(&db, &negated, 1).unwrap(), search(&db, &GameDataQuery::default(), 1).unwrap());
+            assert_eq!(search(&db, &negated, 1).unwrap(), search(&db, &FixtureCriteria::default(), 1).unwrap());
         }
     }
 }

@@ -3,9 +3,12 @@
 //! the "Game data" page.
 
 use cbvault::bridge::Database;
-use cbvault::query::{
-    Endings, GameDataQuery, MoveNumbering, PlayerName, PositionQuery, QueryError, RecordScope, parse_fragment, search,
-};
+mod support;
+use cbvault::query::NativeQueryError;
+use cbvault::query::{MoveNumbering, NativeQuerySession, contracts as q, parse_fragment};
+use q::Eligibility;
+use support::*;
+
 use cbvault_fixtures::classic::{self, Builder, Tok};
 use cbvault_fixtures::twocbh;
 use gigachess::Board;
@@ -74,7 +77,7 @@ fn twocbh_db(name: &str) -> cbvault_fixtures::TempDb {
     temp
 }
 
-fn ids(db: &Database, query: &GameDataQuery) -> Vec<u32> {
+fn ids(db: &Database, query: &FixtureCriteria) -> Vec<u32> {
     let one = search(db, query, 1).expect("a search").ids;
     let many = search(db, query, 4).expect("a parallel search").ids;
     assert_eq!(one, many, "the thread count does not change the answer");
@@ -82,10 +85,10 @@ fn ids(db: &Database, query: &GameDataQuery) -> Vec<u32> {
 }
 
 /// A query with only the "Position" page, built by `set`.
-fn position(set: impl FnOnce(&mut PositionQuery)) -> GameDataQuery {
-    let mut p = PositionQuery::default();
+fn position(set: impl FnOnce(&mut FixturePosition)) -> FixtureCriteria {
+    let mut p = FixturePosition::default();
     set(&mut p);
-    GameDataQuery { position: Some(p), ..GameDataQuery::default() }
+    FixtureCriteria { position: Some(p), ..FixtureCriteria::default() }
 }
 
 fn board_of(text: &str) -> cbvault::query::Fragment {
@@ -201,25 +204,28 @@ fn shared_checks(db: &Database) {
 
     // Combined with the "Game data" page: names, results and endings.
     let mut q = position(|p| p.look_for = board_of("qh4"));
-    q.endings = Endings { mate: true, ..Endings::default() };
+    q.endings = FixtureEndings { mate: true, ..FixtureEndings::default() };
     assert_eq!(ids(db, &q), [2]);
     let mut q = position(|p| p.look_for = board_of("Bc4"));
-    q.endings = Endings { mate: true, ..Endings::default() };
+    q.endings = FixtureEndings { mate: true, ..FixtureEndings::default() };
     assert_eq!(ids(db, &q), [] as [u32; 0]);
     let mut q = position(|p| p.look_for = board_of("Ke1"));
-    q.white = PlayerName::parse("Anderssen");
+    q.white = FixturePlayer::parse("Anderssen");
     assert_eq!(ids(db, &q), [2]);
 
     // Refusals.
-    let refused = |q: GameDataQuery| search(db, &q, 1).expect_err("refused");
-    assert!(matches!(refused(position(|p| p.sacrifice = true)), QueryError::Unsupported(_)));
-    assert!(matches!(refused(position(|_| {})), QueryError::Invalid(_)));
+    let refused = |q: FixtureCriteria| search(db, &q, 1).expect_err("refused");
+    assert!(matches!(
+        refused(position(|p| p.sacrifice = true)),
+        NativeQueryError::Contract(q::QueryError::Unsupported(_))
+    ));
+    assert!(matches!(refused(position(|_| {})), NativeQueryError::Contract(q::QueryError::Invalid(_))));
     assert!(matches!(
         refused(position(|p| {
             p.look_for = board_of("Ke1");
             (p.first, p.last) = (10, 5);
         })),
-        QueryError::Invalid(_)
+        NativeQueryError::Contract(q::QueryError::Invalid(_))
     ));
 }
 
@@ -258,11 +264,18 @@ fn cancelled_position_search_reports_incomplete() {
     let temp = twocbh_db("query_position_cancel");
     let db = Database::open(temp.base()).expect("open");
     let q = position(|p| p.look_for = board_of("Ke1"));
-    let stop = || true;
-    let options = cbvault::query::SearchOptions { threads: 2, cancelled: Some(&stop), ..Default::default() };
-    let found = cbvault::query::search_with(&db, &q, options).expect("a cancelled search is not an error");
-    assert!(!found.complete);
-    assert!(found.ids.is_empty());
+    assert!(matches!(
+        run(
+            &db,
+            &q,
+            &cbvault::bridge::SearchContext::new(2).unwrap(),
+            1,
+            db.records(),
+            None,
+            q::Cancellation(Some(&|| true))
+        ),
+        Err(NativeQueryError::Contract(q::QueryError::Cancelled))
+    ));
 }
 
 /// A 2CBH database of `games`, each a list of raw move words.
@@ -323,9 +336,9 @@ fn the_search_stops_at_last_before_a_corrupt_move() {
     });
     let found = search(&db, &q, 1).expect("a search");
     assert!(found.ids.is_empty());
-    assert_eq!(found.failed, 0, "Last 2 stops after 2...Nc6, before 3.Bc4 and the corrupt move");
+
     let q = position(|p| p.look_for = board_of("Nc3"));
-    assert_eq!(search(&db, &q, 1).expect("a search").failed, 1, "without the bound it is");
+    assert!(matches!(search(&db, &q, 1), Err(NativeQueryError::Database(_))));
 }
 
 #[test]
@@ -392,7 +405,7 @@ fn a_set_up_start_counts_with_its_own_move_number() {
 }
 
 /// The fragment, tested square by square: the reference the bitboards must equal.
-fn reference_holds(q: &PositionQuery, board: &Board) -> bool {
+fn reference_holds(q: &FixturePosition, board: &Board) -> bool {
     use cbvault::query::Man;
     [(false, false), (true, false), (false, true), (true, true)].iter().any(|&(h, v)| {
         if (h && !q.mirror_vertical) || (v && !q.mirror_horizontal) {
@@ -422,7 +435,7 @@ fn reference_holds(q: &PositionQuery, board: &Board) -> bool {
 }
 
 /// The games of [`LINES`] matching `q`, by replaying each with gigachess.
-fn reference(q: &PositionQuery) -> Vec<u32> {
+fn reference(q: &FixturePosition) -> Vec<u32> {
     let mut out = Vec::new();
     for (i, line) in LINES.iter().enumerate() {
         let mut board = Board::startpos();
@@ -460,8 +473,8 @@ fn bitboards_equal_an_exhaustive_square_by_square_reference() {
     use gigachess::{Color, Role};
     let temp = twocbh_db("query_position_reference");
     let db = Database::open(temp.base()).expect("open");
-    let run = |q: &PositionQuery| {
-        let query = GameDataQuery { position: Some(q.clone()), ..GameDataQuery::default() };
+    let run = |q: &FixturePosition| {
+        let query = FixtureCriteria { position: Some(q.clone()), ..FixtureCriteria::default() };
         assert_eq!(search(&db, &query, 1).expect("a search").ids, reference(q), "{q:?}");
     };
     let roles = [Role::Pawn, Role::Knight, Role::Bishop, Role::Rook, Role::Queen, Role::King];
@@ -473,7 +486,7 @@ fn bitboards_equal_an_exhaustive_square_by_square_reference() {
     // Every man on every square, alone.
     for &man in &men {
         for sq in 0..64u8 {
-            run(&PositionQuery { look_for: Fragment { men: vec![(sq, man)] }, ..PositionQuery::default() });
+            run(&FixturePosition { look_for: Fragment { men: vec![(sq, man)] }, ..FixturePosition::default() });
         }
     }
     // Pseudo-random combinations of the three boards, mirrors and windows.
@@ -496,7 +509,7 @@ fn bitboards_equal_an_exhaustive_square_by_square_reference() {
             continue;
         }
         let first = 1 + next(3) as u16;
-        run(&PositionQuery {
+        run(&FixturePosition {
             look_for,
             or,
             exclude,
@@ -523,20 +536,17 @@ fn start_position_match_does_not_decode_corrupt_first_move() {
     let q = position(|p| p.look_for = board_of("Pe2"));
     let found = search(&db, &q, 1).expect("search");
     assert_eq!(found.ids, [1]);
-    assert_eq!(found.failed, 0);
+
     let q = position(|p| p.look_for = board_of("Pe4"));
-    let found = search(&db, &q, 1).expect("search");
-    assert!(found.ids.is_empty());
-    assert_eq!(found.failed, 1);
+    assert!(matches!(search(&db, &q, 1), Err(NativeQueryError::Database(_))));
     let mut q = position(|p| p.look_for = board_of("Pe2"));
-    q.endings = Endings { mate: true, ..Endings::default() };
-    assert_eq!(search(&db, &q, 1).expect("search").failed, 1, "ending still needs replay");
+    q.endings = FixtureEndings { mate: true, ..FixtureEndings::default() };
+    assert!(matches!(search(&db, &q, 1), Err(NativeQueryError::Database(_))));
 }
 
 #[test]
 fn strict_window_and_execution_paths_agree() {
     use cbvault::bridge::SearchContext;
-    use cbvault::query::{QueryPlan, SearchOptions};
     let temp = twocbh_db("query_position_strict");
     let db = Database::open(temp.base()).expect("open");
     let q = position(|p| {
@@ -561,17 +571,14 @@ fn strict_window_and_execution_paths_agree() {
     let q = position(|p| p.look_for = board_of("Bc4"));
     let expected = ids(&db, &q);
     let context = SearchContext::new(2).expect("context");
-    let plan = QueryPlan::new(&db, &q).expect("plan");
-    let opts = SearchOptions { threads: 2, ..SearchOptions::default() };
-    let mut visited = Vec::new();
-    let stats = plan.visit(&context, opts, |id| visited.push(id)).expect("visit");
-    assert!(stats.complete);
-    assert_eq!(visited, expected);
-    let pages = plan.prepare_pages(&context, opts).expect("pages");
-    assert_eq!(pages.count(), expected.len() as u64);
-    assert_eq!(pages.page(0, 1).expect("page"), [1]);
-    assert_eq!(pages.page(1, 1).expect("page"), [3]);
-    assert!(pages.page(2, 1).expect("page").is_empty());
+    let got = run(&db, &q, &context, 1, db.records(), None, q::Cancellation::default()).unwrap();
+    assert_eq!(got.ids, expected);
+    let session = NativeQuerySession::new(&db).unwrap();
+    let typed = q.compile().unwrap();
+    let (ids, d) =
+        session.search_range(&typed, &context, 1, db.records(), Some(1), q::Cancellation::default()).unwrap();
+    assert_eq!(ids, [cbvault::query::GameId(1)]);
+    assert_eq!(d.matches, 2);
 }
 
 /// Exercise actual replay occupancy changes, not just static FEN predicates.
@@ -626,7 +633,7 @@ fn special_moves_update_the_fragment_in_both_generations() {
                 p.length = length;
             });
             let found = search(&db, &q, 1).expect("search");
-            assert_eq!(found.failed, 0, "{look}");
+
             assert_eq!(found.ids, expected, "{look}");
             assert_eq!(ids(&db, &q), expected, "{look}");
         }
@@ -643,10 +650,9 @@ fn corrupt_alternative_is_not_needed_for_position_and_ending() {
     let temp = twocbh_words_db("query_bad_alternative", &[words]);
     let db = Database::open(temp.base()).expect("open");
     let mut q = position(|p| p.look_for = board_of("Pe2"));
-    q.endings = Endings { mate: true, ..Endings::default() };
+    q.endings = FixtureEndings { mate: true, ..FixtureEndings::default() };
     let found = search(&db, &q, 1).expect("search");
     assert_eq!(found.ids, [1]);
-    assert_eq!(found.failed, 0);
 }
 
 #[test]
@@ -846,7 +852,6 @@ fn variation_persistence_is_branch_local_and_restores_move_numbers() {
 #[test]
 fn record_scope_controls_game_and_analysis_eligibility() {
     use cbvault::bridge::Range;
-    use cbvault::query::{EloMode, EloQuery};
     let temp = cbvault_fixtures::TempDb::create("query_record_scope");
     let mut b = twocbh::Builder::new();
     b.player("Morphy", "Paul");
@@ -881,17 +886,17 @@ fn record_scope_controls_game_and_analysis_eligibility() {
     let mut q = position(|p| p.look_for = board_of("Pe4"));
     assert_eq!(ids(&db, &q), [1]);
     // Analysis only: only record 2.
-    q.record_scope = RecordScope::Analysis;
+    q.record_scope = Eligibility::Analysis;
     assert_eq!(ids(&db, &q), [2]);
     // GamesAndAnalysis: records 1 and 2 (deleted 3 and guiding text 4 excluded).
-    q.record_scope = RecordScope::GamesAndAnalysis;
+    q.record_scope = Eligibility::GamesAndAnalysis;
     assert_eq!(ids(&db, &q), [1, 2]);
     // Missing metadata on Analysis record must NOT satisfy an Elo filter.
-    q.elo = Some(EloQuery { range: Range::at_least(2000), mode: EloMode::One });
+    q.elo = Some(FixtureElo { range: Range::at_least(2000), mode: FixtureEloMode::One });
     assert_eq!(ids(&db, &q), [1]);
     // Combining text_records with non-default record_scope is rejected.
-    let bad = GameDataQuery { text_records: true, record_scope: RecordScope::GamesAndAnalysis, ..Default::default() };
-    assert!(matches!(search(&db, &bad, 1), Err(QueryError::Invalid(_))));
+    let bad = FixtureCriteria { text_records: true, record_scope: Eligibility::GamesAndAnalysis, ..Default::default() };
+    assert!(matches!(search(&db, &bad, 1), Err(NativeQueryError::Contract(q::QueryError::Invalid(_)))));
 }
 
 /// Encodes a custom 2CBH setup section (`0xfffb ... 0xfffc`) for synthetic tests.
@@ -989,7 +994,7 @@ fn custom_fen_null_moves_boundaries_and_mirror_switch_agree_across_generations()
     let db_cbh = Database::open(classic_temp.base()).expect("open cbh");
     let db_2cbh = Database::open(native_temp.base()).expect("open 2cbh");
 
-    let queries: Vec<(&str, GameDataQuery, Vec<u32>)> = vec![
+    let queries: Vec<(&str, FixtureCriteria, Vec<u32>)> = vec![
         // Black-to-move FEN numbering: 10...Kd8 is move 10, 11.e4 is move 11.
         (
             "fen_btm_m10",
@@ -1131,7 +1136,7 @@ fn nested_and_sibling_variation_persistence_in_both_generations() {
     let db_cbh = Database::open(classic_temp.base()).expect("open cbh");
     let db_2cbh = Database::open(native_temp.base()).expect("open 2cbh");
 
-    let checks: Vec<(&str, GameDataQuery, Vec<u32>)> = vec![
+    let checks: Vec<(&str, FixtureCriteria, Vec<u32>)> = vec![
         // Nested variation Bc4 + bc5 + Pd3 on move 3: only with include_variations.
         (
             "nested_off",
@@ -1197,7 +1202,7 @@ fn nested_and_sibling_variation_persistence_in_both_generations() {
             ]
         );
 
-        let q = PositionQuery {
+        let q = FixturePosition {
             look_for: board_of("Bc4"),
             include_variations: true,
             first: 2,
@@ -1207,7 +1212,7 @@ fn nested_and_sibling_variation_persistence_in_both_generations() {
         };
         use cbvault::query::{NativeQuerySession, contracts as typed};
         let session = NativeQuerySession::new(db).unwrap();
-        let witnesses = |p: &PositionQuery| {
+        let witnesses = |p: &FixturePosition| {
             let fragment = typed::FragmentCondition::new(p.look_for.clone());
             let window =
                 typed::Window::new(p.first, p.last, p.length, p.numbering, typed::VariationScope::AllVariations)
@@ -1240,7 +1245,7 @@ fn nested_and_sibling_variation_persistence_in_both_generations() {
                 (vec![2, 0, 1, 0], 5, false)
             ]
         );
-        let q = PositionQuery { length: 3, ..q };
+        let q = FixturePosition { length: 3, ..q };
         let got = witnesses(&q);
         assert_eq!(got, vec![(vec![2, 0, 1, 0], 5, None)]);
     }
@@ -1255,7 +1260,6 @@ fn nested_and_sibling_variation_persistence_in_both_generations() {
 #[test]
 fn classic_record_scope_and_missing_metadata() {
     use cbvault::bridge::Range;
-    use cbvault::query::{EloMode, EloQuery};
     let line = [Tok::Mv("e2e4"), Tok::Mv("e7e5"), Tok::End];
     let rec_bytes = classic::move_record(0, None, None, &classic::encode(&Board::startpos(), &line, 0, false));
     let mut b = Builder::new();
@@ -1277,13 +1281,13 @@ fn classic_record_scope_and_missing_metadata() {
     let mut q = position(|p| p.look_for = board_of("Pe4"));
     assert_eq!(ids(&db, &q), [1, 2]);
     // Classic CBH has no Analysis record kind: returns empty without error.
-    q.record_scope = RecordScope::Analysis;
+    q.record_scope = Eligibility::Analysis;
     assert!(ids(&db, &q).is_empty());
     // GamesAndAnalysis returns live games only (deleted 3 and guiding text 4 excluded).
-    q.record_scope = RecordScope::GamesAndAnalysis;
+    q.record_scope = Eligibility::GamesAndAnalysis;
     assert_eq!(ids(&db, &q), [1, 2]);
     // Missing Elo on game 2 must NOT satisfy Elo >= 2000.
-    q.elo = Some(EloQuery { range: Range::at_least(2000), mode: EloMode::One });
+    q.elo = Some(FixtureElo { range: Range::at_least(2000), mode: FixtureEloMode::One });
     assert_eq!(ids(&db, &q), [1]);
 }
 
