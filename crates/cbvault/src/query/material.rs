@@ -259,26 +259,24 @@ fn files(pawns: u64) -> u8 {
     f as u8
 }
 
-/// The squares strictly ahead of `sq` for `side`, on its file and the next.
+/// All adjacent-file squares on the same rank; never wrap at a/h.
 #[inline]
-fn front_span(sq: u32, white: bool) -> u64 {
-    let file = sq % 8;
-    let mut cols = FILE_A << file;
-    if file > 0 {
-        cols |= FILE_A << (file - 1);
-    }
-    if file < 7 {
-        cols |= FILE_A << (file + 1);
-    }
-    let rank = sq / 8;
-    let ahead = if white {
-        if rank == 7 { 0 } else { !0u64 << ((rank + 1) * 8) }
-    } else if rank == 0 {
-        0
+fn neighbours(bits: u64) -> u64 {
+    ((bits & !FILE_A) >> 1) | ((bits & !(FILE_A << 7)) << 1)
+}
+
+/// Fill along files, including the source squares.
+#[inline]
+fn fill_files(mut bits: u64, north: bool) -> u64 {
+    if north {
+        bits |= bits << 8;
+        bits |= bits << 16;
+        bits | (bits << 32)
     } else {
-        !0u64 >> ((8 - rank) * 8)
-    };
-    cols & ahead
+        bits |= bits >> 8;
+        bits |= bits >> 16;
+        bits | (bits >> 32)
+    }
 }
 
 /// The squares `side`'s pawns attack.
@@ -293,78 +291,45 @@ fn pawn_attacks(pawns: u64, white: bool) -> u64 {
     }
 }
 
-/// What one side's pawns are, as bits of [`Shape`].
-#[derive(Clone, Copy, Debug, Default)]
-struct Shape {
-    doubled: bool,
-    passed: bool,
-    connected: bool,
-    isolated: bool,
-    backward: bool,
-}
-
-impl Shape {
-    fn of(own: u64, enemy: u64, white: bool) -> Shape {
-        let mut s = Shape::default();
-        let own_files = files(own);
-        let enemy_attacks = pawn_attacks(enemy, !white);
-        let mut rest = own;
-        while rest != 0 {
-            let sq = rest.trailing_zeros();
-            rest &= rest - 1;
-            let file = sq % 8;
-            let column = FILE_A << file;
-            if (own & column).count_ones() > 1 {
-                s.doubled = true;
-            }
-            if enemy & front_span(sq, white) == 0 {
-                s.passed = true;
-            }
-            let mut adjacent = 0u8;
-            if file > 0 {
-                adjacent |= 1 << (file - 1);
-            }
-            if file < 7 {
-                adjacent |= 1 << (file + 1);
-            }
-            if own_files & adjacent == 0 {
-                s.isolated = true;
-            } else {
-                s.connected = true;
-            }
-            if is_backward(sq, own, white, enemy_attacks) {
-                s.backward = true;
-            }
-        }
-        s
-    }
-
-    fn satisfies(&self, flags: &PawnFlags) -> bool {
-        let ok = |want: Option<bool>, have: bool| want.is_none_or(|w| w == have);
-        ok(flags.doubled, self.doubled)
-            && ok(flags.passed, self.passed)
-            && ok(flags.connected, self.connected)
-            && ok(flags.isolated, self.isolated)
-            && ok(flags.backward, self.backward)
-    }
-}
-
-/// A pawn no pawn of its side can defend, none standing beside or behind it
-/// on a neighbouring file (an isolated pawn included), whose square in front
-/// an enemy pawn attacks. Measured against ChessBase on the Mega Database
-/// 2026: 298,254 games against 297,740 (pawn endings, White backward).
+/// Evaluate only requested pawn facts, with board-wide bit operations.
+/// Geometry is independently checked against a square-coordinate oracle.
 #[inline]
-fn is_backward(sq: u32, own: u64, white: bool, enemy_attacks: u64) -> bool {
-    // A neighbour beside or behind it could still defend it.
-    let file = sq % 8;
-    let adjacent =
-        (if file > 0 { FILE_A << (file - 1) } else { 0 }) | (if file < 7 { FILE_A << (file + 1) } else { 0 });
-    let beside_or_behind = (front_span(sq, !white) | 0xffu64 << (sq / 8 * 8)) & adjacent;
-    if own & beside_or_behind != 0 {
+fn pawn_flags_hold(own: u64, enemy: u64, white: bool, flags: &PawnFlags) -> bool {
+    let own_files = files(own);
+    if let Some(want) = flags.doubled
+        && (own.count_ones() > own_files.count_ones()) != want
+    {
         return false;
     }
-    let stop = if white { sq + 8 } else { sq.wrapping_sub(8) };
-    stop < 64 && enemy_attacks & (1u64 << stop) != 0
+    if flags.connected.is_some() || flags.isolated.is_some() {
+        let adjacent = (own_files << 1) | (own_files >> 1);
+        if flags.connected.is_some_and(|want| want != (own_files & adjacent != 0))
+            || flags.isolated.is_some_and(|want| want != (own_files & !adjacent != 0))
+        {
+            return false;
+        }
+    }
+    if let Some(want) = flags.passed {
+        // For White, enemy pawns strictly north of us exclude our square;
+        // project enemy pawns south, then include adjacent files. Reverse
+        // the directions for Black. The first shift excludes equal ranks.
+        let ahead = if white { enemy >> 8 } else { enemy << 8 };
+        let blocked = fill_files(ahead, !white);
+        if (own & !(blocked | neighbours(blocked)) != 0) != want {
+            return false;
+        }
+    }
+    if let Some(want) = flags.backward {
+        // A neighbouring friendly pawn on the same rank or behind may
+        // defend us. Project that support forward, excluding our own file.
+        let support = neighbours(fill_files(own, white));
+        let attacks = pawn_attacks(enemy, !white);
+        let attacked_stop = if white { attacks >> 8 } else { attacks << 8 };
+        if (own & !support & attacked_stop != 0) != want {
+            return false;
+        }
+    }
+    true
 }
 
 /// Every count of one side: Q, R, B, N, P, minors, total.
@@ -504,21 +469,21 @@ impl Predicate for Material {
     #[inline]
     fn holds(&self, board: &Board) -> bool {
         let counts = [counts(board, Color::White), counts(board, Color::Black)];
-        let direct = self.count_boxes(W, &counts);
-        let swapped = self.query.ignore_colours && self.count_boxes(B, &counts);
-        if !direct && !swapped {
-            return false;
-        }
-        if self.shapes {
-            let (w, b) = (board.piece_bb(Color::White, Role::Pawn), board.piece_bb(Color::Black, Role::Pawn));
-            let shapes = [Shape::of(w, b, true), Shape::of(b, w, false)];
-            let matches = |us: usize| {
-                shapes[us].satisfies(&self.query.white.pawn_flags)
-                    && shapes[1 - us].satisfies(&self.query.black.pawn_flags)
-            };
-            if !(direct && matches(W) || swapped && matches(B)) {
+        let matches = |us: usize| {
+            if !self.count_boxes(us, &counts) {
                 return false;
             }
+            if !self.shapes {
+                return true;
+            }
+            let color = if us == W { Color::White } else { Color::Black };
+            let own = board.piece_bb(color, Role::Pawn);
+            let enemy = board.piece_bb(color.other(), Role::Pawn);
+            pawn_flags_hold(own, enemy, us == W, &self.query.white.pawn_flags)
+                && pawn_flags_hold(enemy, own, us != W, &self.query.black.pawn_flags)
+        };
+        if !(matches(W) || self.query.ignore_colours && matches(B)) {
+            return false;
         }
         self.structure(board)
     }
@@ -692,12 +657,29 @@ mod tests {
             let own = random() & random() & 0x00ff_ffff_ffff_ff00;
             let enemy = random() & random() & !own & 0x00ff_ffff_ffff_ff00;
             for (own, enemy, white) in [(own, enemy, true), (enemy, own, false)] {
-                let s = Shape::of(own, enemy, white);
-                assert_eq!(
-                    [s.doubled, s.passed, s.connected, s.isolated, s.backward],
-                    reference(own, enemy, white),
-                    "own={own:016x} enemy={enemy:016x} white={white}"
-                );
+                let facts = reference(own, enemy, white);
+                let flags = |mask: u8, invert: bool| {
+                    let want = |i: usize| (mask & (1 << i) != 0).then_some(facts[i] ^ invert);
+                    PawnFlags {
+                        doubled: want(0),
+                        passed: want(1),
+                        connected: want(2),
+                        isolated: want(3),
+                        backward: want(4),
+                    }
+                };
+                for mask in 0..32 {
+                    assert!(
+                        pawn_flags_hold(own, enemy, white, &flags(mask, false)),
+                        "own={own:016x} enemy={enemy:016x} white={white} mask={mask}"
+                    );
+                    if mask != 0 {
+                        assert!(
+                            !pawn_flags_hold(own, enemy, white, &flags(mask, true)),
+                            "negated facts: own={own:016x} enemy={enemy:016x} white={white} mask={mask}"
+                        );
+                    }
+                }
             }
         }
     }

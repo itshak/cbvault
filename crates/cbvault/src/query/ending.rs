@@ -53,77 +53,154 @@ impl MoveSink for FinalBoard<'_> {
     }
 }
 
-/// The sink of a query with a per-position page ("Position", "Material"):
-/// every main-line position through each page's [`Tracker`], and the final
-/// board when endings are wanted too.
-struct MainLine<'a> {
+/// Static page sets let the compiler specialize the common replay traversal
+/// for a single tracker, without testing optional material/position pages on
+/// every ply. Combined queries still replay each game only once.
+trait Pages {
+    fn numbering(&self) -> MoveNumbering;
+    fn start(&mut self, board: &Board, number: u16);
+    fn advance(&mut self, board: &Board, number: u16, next: u16, main: bool);
+    fn run(&self) -> u16;
+    fn restore(&mut self, run: u16);
+    fn mainline_ended(&mut self);
+    fn matched(&self) -> bool;
+    fn stop(&self, variations: bool, main: bool, endings: bool) -> bool;
+}
+
+impl<P: Predicate> Pages for Tracker<'_, P> {
+    #[inline]
+    fn numbering(&self) -> MoveNumbering {
+        Tracker::numbering(self)
+    }
+    #[inline]
+    fn start(&mut self, board: &Board, number: u16) {
+        Tracker::start(self, board, number);
+    }
+    #[inline]
+    fn advance(&mut self, board: &Board, number: u16, next: u16, _: bool) {
+        self.position(board, number);
+        self.passed(next);
+    }
+    #[inline]
+    fn run(&self) -> u16 {
+        Tracker::run(self)
+    }
+    #[inline]
+    fn restore(&mut self, run: u16) {
+        self.restore_branch(run);
+    }
+    #[inline]
+    fn mainline_ended(&mut self) {}
+    #[inline]
+    fn matched(&self) -> bool {
+        Tracker::matched(self)
+    }
+    #[inline]
+    fn stop(&self, variations: bool, main: bool, endings: bool) -> bool {
+        if variations {
+            self.matched() && (!endings || !main)
+        } else {
+            !main || self.decided() && (!self.matched() || !endings)
+        }
+    }
+}
+
+struct Combined<'a> {
+    position: Tracker<'a, Pattern>,
+    material: Tracker<'a, Material>,
+    failed: bool,
+    matched: bool,
+}
+impl Combined<'_> {
+    #[inline]
+    fn settle(&mut self) {
+        self.failed = self.failed
+            || self.position.decided() && !self.position.matched()
+            || self.material.decided() && !self.material.matched();
+        self.matched = self.position.matched() && self.material.matched();
+    }
+}
+impl Pages for Combined<'_> {
+    #[inline]
+    fn numbering(&self) -> MoveNumbering {
+        self.position.numbering()
+    }
+    #[inline]
+    fn start(&mut self, board: &Board, number: u16) {
+        self.position.start(board, number);
+        self.material.start(board, number);
+        self.settle();
+    }
+    #[inline]
+    fn advance(&mut self, board: &Board, number: u16, next: u16, main: bool) {
+        self.position.position(board, number);
+        self.position.passed(next);
+        if main {
+            self.material.position(board, number);
+            self.material.passed(next);
+        }
+        self.settle();
+    }
+    #[inline]
+    fn run(&self) -> u16 {
+        self.position.run()
+    }
+    #[inline]
+    fn restore(&mut self, run: u16) {
+        self.position.restore_branch(run);
+    }
+    #[inline]
+    fn mainline_ended(&mut self) {
+        // No variation can rescue an unsatisfied mainline-only predicate.
+        self.failed |= !self.material.matched();
+    }
+    #[inline]
+    fn matched(&self) -> bool {
+        self.matched
+    }
+    #[inline]
+    fn stop(&self, variations: bool, main: bool, endings: bool) -> bool {
+        if variations {
+            self.failed || self.matched && (!endings || !main)
+        } else {
+            !main || self.failed || self.matched && !endings
+        }
+    }
+}
+
+/// Common replay and variation traversal, statically specialized by page set.
+struct MainLine<'a, P> {
     cancelled: Option<&'a (dyn Fn() -> bool + Sync)>,
     stopped: std::cell::Cell<bool>,
-    /// Whether the last move reported belongs to the main line.
     main: bool,
-    /// Whether variations are also searched for the position fragment.
     include_variations: bool,
-    /// The number of the last move reported.
     move_number: u16,
-    /// The fullmove number of the next move to be played on the current line.
-    ///
-    /// Tracked directly rather than read from `board.fullmove_number()` because
-    /// `gigachess` increments `fullmove` on White null moves, whereas standard
-    /// chess and PGN only advance the move number after Black moves.
+    /// Standard fullmove labels advance only after Black, including null moves.
     next_move: u16,
-    /// Branch-local `(next_move, persistence_run)` captured right before the
-    /// last move played, pushed onto `branch_stack` if `branch()` fires.
     pre_move_next_move: u16,
     pre_move_run: u16,
     branch_stack: Vec<(u16, u16)>,
-    /// Whether the final main-line position is needed.
     endings: bool,
     last: Option<Board>,
-    position: Option<Tracker<'a, Pattern>>,
-    /// The "Material" page, on the main line only.
-    material: Option<Tracker<'a, Material>>,
-    /// Whether a page has failed the game, kept by [`MainLine::settle`] so
-    /// that [`MoveSink::stopped`], polled on every token, reads two flags.
-    failed: bool,
-    /// Whether every page has matched, kept by [`MainLine::settle`].
-    matched: bool,
+    pages: P,
 }
 
-impl MainLine<'_> {
+impl<P: Pages> MainLine<'_, P> {
     fn start(&mut self, board: &Board) -> bool {
-        let numbering = match (&self.position, &self.material) {
-            (Some(t), _) => t.numbering(),
-            (None, Some(t)) => t.numbering(),
-            (None, None) => MoveNumbering::Fen,
-        };
-        self.next_move = match numbering {
+        self.next_move = match self.pages.numbering() {
             MoveNumbering::Fen => board.fullmove_number(),
             MoveNumbering::Relative => 1,
         };
-        if let Some(t) = &mut self.position {
-            t.start(board, self.next_move);
-        }
-        if let Some(t) = &mut self.material {
-            t.start(board, self.next_move);
-        }
-        self.settle();
+        self.pages.start(board, self.next_move);
         self.stopped()
-    }
-
-    /// Records whether a page has failed the game and whether all matched.
-    fn settle(&mut self) {
-        self.failed = self.position.as_ref().is_some_and(|t| t.decided() && !t.matched())
-            || self.material.as_ref().is_some_and(|t| t.decided() && !t.matched());
-        self.matched =
-            self.position.as_ref().is_none_or(Tracker::matched) && self.material.as_ref().is_none_or(Tracker::matched);
     }
 }
 
-impl MoveSink for MainLine<'_> {
+impl<P: Pages> MoveSink for MainLine<'_, P> {
     fn play(&mut self, _: &Board, _: u16, main: bool) {
         self.main = main;
         self.pre_move_next_move = self.next_move;
-        self.pre_move_run = self.position.as_ref().map_or(0, Tracker::run);
+        self.pre_move_run = self.pages.run();
         self.move_number = self.next_move;
     }
     fn played(&mut self, board: &Board) {
@@ -131,23 +208,10 @@ impl MoveSink for MainLine<'_> {
             if self.main && self.endings {
                 self.last = Some(*board);
             }
-            let after_white = board.turn() == gigachess::Color::Black;
-            if !after_white {
+            if board.turn() != gigachess::Color::Black {
                 self.next_move = self.next_move.saturating_add(1);
             }
-            if let Some(t) = &mut self.position {
-                t.position(board, self.move_number);
-                // The next move is past "Last": on mainline-only searches, no
-                // further counted position can follow.
-                t.passed(self.next_move);
-            }
-            if self.main
-                && let Some(t) = &mut self.material
-            {
-                t.position(board, self.move_number);
-                t.passed(self.next_move);
-            }
-            self.settle();
+            self.pages.advance(board, self.move_number, self.next_move, self.main);
         }
     }
     fn branch(&mut self) {
@@ -156,35 +220,21 @@ impl MoveSink for MainLine<'_> {
         }
     }
     fn resume(&mut self) {
-        // The main line (or current variation) has ended; a pending variation
-        // takes over from its branch point.
-        if self.main && self.material.as_ref().is_some_and(|t| !t.matched()) {
-            // No variation can rescue an unsatisfied mainline-only predicate.
-            self.failed = true;
+        if self.main {
+            self.pages.mainline_ended();
         }
         self.main = false;
         if self.include_variations
             && let Some((saved_next_move, saved_run)) = self.branch_stack.pop()
         {
             self.next_move = saved_next_move;
-            if let Some(t) = &mut self.position {
-                t.restore_branch(saved_run);
-            }
+            self.pages.restore(saved_run);
         }
     }
     fn stopped(&self) -> bool {
         let stop = self.stopped.get() || self.cancelled.is_some_and(|f| f());
         self.stopped.set(stop);
-        if self.include_variations {
-            // Stop once every page matched and either no ending is required
-            // or the main line has already finished (so `self.last` is final).
-            stop || self.failed || (self.matched && (!self.endings || !self.main))
-        } else {
-            // The main line is reported first: once a variation starts, it is over.
-            // A page that failed fails the game; pages that matched are enough
-            // unless the final position is still needed.
-            stop || !self.main || self.failed || (self.matched && !self.endings)
-        }
+        stop || self.pages.stop(self.include_variations, self.main, self.endings)
     }
     fn wants_checkers(&self) -> bool {
         self.endings
@@ -205,9 +255,31 @@ pub(crate) fn matches_replay(
     pattern: Option<&Pattern>,
     material: Option<&Material>,
 ) -> Result<Option<bool>, super::QueryError> {
-    if pattern.is_none() && material.is_none() {
-        return final_board_matches(replay, header, cancelled, wanted);
+    match (pattern, material) {
+        (None, None) => final_board_matches(replay, header, cancelled, wanted),
+        (Some(p), None) => {
+            replay_pages(replay, header, cancelled, wanted, p.window().include_variations, Tracker::new(p))
+        }
+        (None, Some(m)) => replay_pages(replay, header, cancelled, wanted, false, Tracker::new(m)),
+        (Some(p), Some(m)) => replay_pages(
+            replay,
+            header,
+            cancelled,
+            wanted,
+            p.window().include_variations,
+            Combined { position: Tracker::new(p), material: Tracker::new(m), failed: false, matched: false },
+        ),
     }
+}
+
+fn replay_pages<P: Pages>(
+    replay: &mut SelectedReplay<'_>,
+    header: GameHeaderRef<'_>,
+    cancelled: Option<&(dyn Fn() -> bool + Sync)>,
+    wanted: Endings,
+    include_variations: bool,
+    pages: P,
+) -> Result<Option<bool>, super::QueryError> {
     let is_cancelled = || cancelled.is_some_and(|f| f());
     if is_cancelled() {
         return Err(super::QueryError::Cancelled);
@@ -216,7 +288,7 @@ pub(crate) fn matches_replay(
         cancelled,
         stopped: std::cell::Cell::new(false),
         main: true,
-        include_variations: pattern.is_some_and(|p| p.window().include_variations),
+        include_variations,
         move_number: 0,
         next_move: 0,
         pre_move_next_move: 0,
@@ -224,10 +296,7 @@ pub(crate) fn matches_replay(
         branch_stack: Vec::new(),
         endings: wanted.is_set(),
         last: None,
-        position: pattern.map(Tracker::new),
-        material: material.map(Tracker::new),
-        failed: false,
-        matched: false,
+        pages,
     };
     let initial = replay.walk_with_start(header, &mut sink, MainLine::start);
     if sink.stopped.get() || is_cancelled() {
@@ -236,7 +305,7 @@ pub(crate) fn matches_replay(
     let Ok(initial) = initial else {
         return Ok(None);
     };
-    if !sink.matched {
+    if !sink.pages.matched() {
         return Ok(Some(false));
     }
     if !wanted.is_set() {

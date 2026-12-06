@@ -31,6 +31,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     for flag in ("candidate", "baseline", "contributor", "fixtures", "report"):
         p.add_argument("--" + flag, type=Path, required=True)
+    p.add_argument("--corrected", type=Path, help="Previously qualified corrected implementation")
     p.add_argument("--tier", choices=["smoke", "rich", "standard"], required=True)
     p.add_argument("--repetitions", type=int, default=5)
     a = p.parse_args()
@@ -50,6 +51,8 @@ def main():
                 for mode in ("mapped", "positioned"):
                     for threads in (1, 4):
                         arms = {"candidate": a.candidate, "contributor": a.contributor}
+                        if a.corrected is not None:
+                            arms["corrected"] = a.corrected
                         if not name.startswith("material_"):
                             arms["baseline"] = a.baseline
                         timings = {k: [] for k in arms}
@@ -67,10 +70,12 @@ def main():
                                     timings[arm].append(row["seconds"])
                         candidate = expected["candidate"]
                         for arm, sig in expected.items():
-                            if name == "material_backward":
+                            if name == "material_backward" and arm == "contributor":
                                 # Fixed bug intentionally changes membership; exact delta
                                 # requires independent adjudication, not a relaxed parity gate.
                                 continue
+                            if arm == "corrected" and sig != candidate:
+                                raise ValueError(f"corrected revision diagnostics mismatch {ext} {name}: {sig}")
                             if sig[:2] != candidate[:2]:
                                 raise ValueError(f"membership mismatch {ext} {name} {arm}: {sig}")
                         row = dict(format=ext, case=name, mode=mode, threads=threads,

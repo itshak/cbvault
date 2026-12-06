@@ -10,6 +10,8 @@ import json
 from pathlib import Path
 import runpy
 import subprocess
+import hashlib
+import tempfile
 
 import chess
 import chess.pgn
@@ -176,13 +178,64 @@ def evaluate(game, args):
             return None
     return witness
 
+def backward_delta(candidate, contributor, db, report):
+    """Prove every changed public ID has an independent canonical witness.
+
+    This is deliberately separate from timing: export one explicitly mapped
+    native record at a time, never infer identity from an arbitrary PGN slice.
+    """
+    args = CASES["backward"]
+    def query(cli):
+        cmd = [str(cli), "search", str(db), *args, "--threads", "1",
+               "--ids-only", "--limit", "0", "--json"]
+        row = json.loads(subprocess.check_output(cmd, text=True))
+        ids = row["ids"]
+        if not row["complete"] or row["failed"] or row["matches"] != len(ids) or ids != sorted(set(ids)):
+            raise ValueError(f"invalid backward search: {cli}")
+        return set(ids)
+    old, new = query(contributor), query(candidate)
+    removed, added = sorted(old-new), sorted(new-old)
+    if removed:
+        raise ValueError(f"backward geometry correction cannot remove positive matches: {removed[:20]}")
+    witnesses = []
+    with tempfile.TemporaryDirectory(prefix="material-delta-") as scratch:
+        for native_id in added:
+            pgn = Path(scratch) / "record.pgn"
+            pgn.unlink(missing_ok=True)
+            cmd = [str(candidate), "pgn", str(db), str(pgn), "--from", str(native_id),
+                   "--to", str(native_id), "--threads", "1"]
+            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            with pgn.open(encoding="utf-8-sig") as f:
+                game = chess.pgn.read_game(f)
+                if game is None or chess.pgn.read_game(f) is not None:
+                    raise ValueError(f"expected one PGN for native ID {native_id}")
+            witness = evaluate(game, args)
+            if witness is None:
+                raise ValueError(f"new backward match lacks independent witness: {native_id}")
+            witnesses.append(dict(id=native_id, **witness))
+    fingerprint = lambda ids: hashlib.sha256(b"".join(i.to_bytes(4,"little") for i in sorted(ids))).hexdigest()
+    result = dict(original=len(old), corrected=len(new), added=len(added), removed=len(removed),
+                  original_sha256=fingerprint(old), corrected_sha256=fingerprint(new),
+                  added_sha256=fingerprint(added), removed_sha256=fingerprint(removed),
+                  witnesses=witnesses)
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(json.dumps(result, indent=2)+"\n")
+    print(f"Backward delta: {len(added)} additions, {len(removed)} removals, all additions independently witnessed")
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    for x in ("pgn","cli","db","report"):
+    for x in ("cli","db","report"):
         p.add_argument("--"+x,type=Path,required=True)
-    p.add_argument("--first-id",type=int,required=True)
-    p.add_argument("--expected-games",type=int,required=True)
+    p.add_argument("--pgn",type=Path)
+    p.add_argument("--first-id",type=int)
+    p.add_argument("--expected-games",type=int)
+    p.add_argument("--contributor",type=Path,help="Audit all backward-pawn membership differences")
     a=p.parse_args()
+    if a.contributor is not None:
+        backward_delta(a.cli, a.contributor, a.db, a.report)
+        return
+    if a.pgn is None or a.first_id is None or a.expected_games is None:
+        p.error("PGN, first-id and expected-games are required for contiguous oracle mode")
     matches={name:[] for name in CASES}
     count=0
     with a.pgn.open(encoding="utf-8-sig") as f:
