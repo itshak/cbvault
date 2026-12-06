@@ -77,6 +77,16 @@ fn check(db: &Database) {
     };
     assert!(ids(db, &both).is_empty(), "the queen reaches h4 only in game 2, where no pawn falls");
 
+    // Pages can match at different positions: starting material P8/P8,
+    // followed by the position after 2.exd5 in game 1.
+    let mut independent = query(pawns(8, 8));
+    independent.position = Some(PositionQuery { look_for: parse_fragment("Pd5").unwrap(), ..Default::default() });
+    assert_eq!(ids(db, &independent), [1]);
+    let cancelled = || true;
+    let options = cbvault::query::SearchOptions { threads: 2, cancelled: Some(&cancelled), ..Default::default() };
+    let found = cbvault::query::search_with(db, &independent, options).unwrap();
+    assert!(!found.complete);
+    assert!(found.ids.is_empty());
     let refused = query(MaterialQuery { tablebases: true, ..MaterialQuery::default() });
     assert!(matches!(search(db, &refused, 1), Err(QueryError::Unsupported(_))));
 }

@@ -7,3 +7,12 @@
 - [x] 1.3 Text parsers and `cbvault search` options.
 - [x] 1.4 Unit tests per box, classic and 2CBH integration tests, CLI test, benchmark entries.
 - [x] 1.5 ChessBase measurements on Mega Database 2026 recorded in `docs/search.md`; provenance and changelog.
+
+## 2. Maintainer acceptance (ADR-009)
+
+- [x] 2.1 Correct adjacent-file backward pawn geometry, mode validation, colour swapping and parser duplicates.
+- [x] 2.2 Add independent coordinate oracle for generated pawn masks, targeted regressions and early-stop correction.
+- [ ] 2.3 Cross-generation temporal/special-move, scope, cancellation and corruption regressions.
+- [ ] 2.4 Public CI and paired native performance against 0.4.0 and contributor head.
+- [ ] 2.5 Private independent membership oracle and exact ChessBase discrepancy accounting.
+- [ ] 2.6 Owner approval of API and release integration (separate from qualification).

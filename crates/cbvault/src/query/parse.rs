@@ -196,7 +196,9 @@ pub fn parse_material_side(text: &str) -> Result<SideMaterial, ParseError> {
             'T' => &mut side.total,
             _ => return Err(bad()),
         };
-        *slot = Some(count);
+        if slot.replace(count).is_some() {
+            return Err(bad());
+        }
         any = true;
     }
     if !any {
@@ -224,7 +226,9 @@ pub fn parse_pawn_flags(text: &str) -> Result<PawnFlags, ParseError> {
             "backward" => &mut flags.backward,
             _ => return Err(bad()),
         };
-        *slot = Some(want);
+        if slot.replace(want).is_some() {
+            return Err(bad());
+        }
         any = true;
     }
     if !any {
@@ -260,7 +264,7 @@ mod tests {
         assert_eq!(side.minors, Some(Count { min: 3, max: i8::MAX }));
         assert_eq!(side.total, Some(Count::exactly(-1)));
         assert_eq!(side.bishops, None);
-        for bad in ["", "Q", "K1", "Qx", "Q1..x"] {
+        for bad in ["", "Q", "K1", "Qx", "Q1..x", "Q1 Q2"] {
             assert!(parse_material_side(bad).is_err(), "{bad}");
         }
         let flags = parse_pawn_flags("doubled,!passed Isolated").unwrap();
@@ -269,6 +273,7 @@ mod tests {
             (Some(true), Some(false), Some(true), None)
         );
         assert!(parse_pawn_flags("hanging").is_err());
+        assert!(parse_pawn_flags("passed,!passed").is_err());
     }
 
     #[test]

@@ -158,6 +158,10 @@ impl MoveSink for MainLine<'_> {
     fn resume(&mut self) {
         // The main line (or current variation) has ended; a pending variation
         // takes over from its branch point.
+        if self.main && self.material.as_ref().is_some_and(|t| !t.matched()) {
+            // No variation can rescue an unsatisfied mainline-only predicate.
+            self.failed = true;
+        }
         self.main = false;
         if self.include_variations
             && let Some((saved_next_move, saved_run)) = self.branch_stack.pop()

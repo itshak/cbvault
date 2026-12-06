@@ -4,7 +4,8 @@
 
 use cbvault::bridge::Database;
 use cbvault::query::{
-    Endings, GameDataQuery, MoveNumbering, PlayerName, PositionQuery, QueryError, RecordScope, parse_fragment, search,
+    Count, Endings, GameDataQuery, MaterialQuery, MoveNumbering, PlayerName, PositionQuery, QueryError, RecordScope,
+    parse_fragment, parse_material_side, search,
 };
 use cbvault_fixtures::classic::{self, Builder, Tok};
 use cbvault_fixtures::twocbh;
@@ -630,6 +631,28 @@ fn special_moves_update_the_fragment_in_both_generations() {
             assert_eq!(found.ids, expected, "{look}");
             assert_eq!(ids(&db, &q), expected, "{look}");
         }
+        // Promotions may increase role counts; pruning must not discard a
+        // currently insufficient count when a pawn can still promote.
+        for (side, last, expected) in
+            [("P8", 3, vec![1, 2, 3, 4, 5, 6, 7]), ("Q2", 999, vec![4]), ("B3", 999, vec![6]), ("N3", 999, vec![7])]
+        {
+            let side = parse_material_side(side).unwrap();
+            let q = GameDataQuery {
+                material: Some(MaterialQuery { white: side, black: side, last, ..Default::default() }),
+                ..Default::default()
+            };
+            assert_eq!(ids(&db, &q), expected);
+        }
+        let ep = GameDataQuery {
+            material: Some(MaterialQuery {
+                white: parse_material_side("P8").unwrap(),
+                black: parse_material_side("P7").unwrap(),
+                last: 3,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(ids(&db, &ep), [1]);
     }
 }
 
@@ -646,6 +669,16 @@ fn corrupt_alternative_is_not_needed_for_position_and_ending() {
     q.endings = Endings { mate: true, ..Endings::default() };
     let found = search(&db, &q, 1).expect("search");
     assert_eq!(found.ids, [1]);
+    assert_eq!(found.failed, 0);
+    q.material = Some(MaterialQuery::default());
+    assert_eq!(ids(&db, &q), [1]);
+    // The material page needs six positions; the five-position main line
+    // cannot satisfy it. Even a variation-enabled position search must not
+    // decode the corrupt alternative for this rejected record.
+    q.position.as_mut().unwrap().include_variations = true;
+    q.material.as_mut().unwrap().length = 6;
+    let found = search(&db, &q, 1).expect("search");
+    assert!(found.ids.is_empty());
     assert_eq!(found.failed, 0);
 }
 
@@ -670,6 +703,9 @@ fn chess960_start_is_not_the_standard_board() {
     assert_eq!(ids(&db, &position(|p| p.look_for = board_of("Kg1 Ba1 Qc1"))), [1]);
     assert_eq!(ids(&db, &position(|p| p.look_for = board_of("Kg1 Pd4"))), [1]);
     assert!(ids(&db, &position(|p| p.look_for = board_of("Ke1"))).is_empty());
+    let mut q = position(|p| p.look_for = board_of("Kg1 Pd4"));
+    q.material = Some(MaterialQuery::from_board(&Board::startpos()));
+    assert_eq!(ids(&db, &q), [1]);
 }
 
 #[test]
@@ -886,6 +922,12 @@ fn record_scope_controls_game_and_analysis_eligibility() {
     // GamesAndAnalysis: records 1 and 2 (deleted 3 and guiding text 4 excluded).
     q.record_scope = RecordScope::GamesAndAnalysis;
     assert_eq!(ids(&db, &q), [1, 2]);
+    for (record_scope, expected) in
+        [(RecordScope::Games, vec![1]), (RecordScope::Analysis, vec![2]), (RecordScope::GamesAndAnalysis, vec![1, 2])]
+    {
+        let material = GameDataQuery { material: Some(MaterialQuery::default()), record_scope, ..Default::default() };
+        assert_eq!(ids(&db, &material), expected);
+    }
     // Missing metadata on Analysis record must NOT satisfy an Elo filter.
     q.elo = Some(EloQuery { range: Range::at_least(2000), mode: EloMode::One });
     assert_eq!(ids(&db, &q), [1]);
@@ -988,6 +1030,19 @@ fn custom_fen_null_moves_boundaries_and_mirror_switch_agree_across_generations()
 
     let db_cbh = Database::open(classic_temp.base()).expect("open cbh");
     let db_2cbh = Database::open(native_temp.base()).expect("open 2cbh");
+
+    for db in [&db_cbh, &db_2cbh] {
+        let mut material = MaterialQuery { last: 10, length: 3, ..Default::default() };
+        material.white.pawns = Some(Count::exactly(1));
+        let make_query = |m| GameDataQuery { material: Some(m), ..Default::default() };
+        assert_eq!(ids(db, &make_query(material.clone())), [2]);
+        material.last = 1;
+        assert!(ids(db, &make_query(material.clone())).is_empty());
+        material.numbering = MoveNumbering::Relative;
+        assert_eq!(ids(db, &make_query(material.clone())), [2]);
+        material.length = 2;
+        assert_eq!(ids(db, &make_query(material)), [1, 2]);
+    }
 
     let queries: Vec<(&str, GameDataQuery, Vec<u32>)> = vec![
         // Black-to-move FEN numbering: 10...Kd8 is move 10, 11.e4 is move 11.

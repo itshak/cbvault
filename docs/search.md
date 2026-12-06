@@ -151,7 +151,7 @@ cbvault search "Mega Database 2026.2cbh" --material-flags difference --black-mat
 | ! Doubled … ! Backward | `Some(false)` | `--white-pawns "!doubled"` | No pawn of the side is so |
 | Ignore colours | `ignore_colours` | `--material-flags ignore-colours` | The sides may be swapped, pawn boxes included |
 | Difference | `difference` | `difference` | Black's boxes hold Black's count minus White's (measured); White's stay absolute |
-| Total (box) | `total` | `total` | White's boxes hold both sides together; Black's are unused |
+| Total (box) | `total` | `total` | White count boxes hold both sides together; Black count boxes are unused; pawn flags retain side-specific meaning |
 | Opposite / Even bishops | `opposite_bishops`, `even_bishops` | `opposite-bishops`, `even-bishops` | Each side has a single bishop, on squares of different / the same colour |
 | Good / Bad bishop | `good_bishop`, `bad_bishop` | `good-bishop`, `bad-bishop` | A side has a bishop with a strict majority of its own pawns on the other colour and of the enemy's on its own (good), or the reverse (bad). Both boxes: one side good, the other bad |
 | Symmetric / Not symmetric | `symmetric`, `not_symmetric` | `symmetric`, `not-symmetric` | As many pawns of each side on every file, or not |
@@ -172,6 +172,12 @@ fill the boxes; with the library or the command line the boxes are written
 directly. After "Reset" ChessBase shows Q, R, B, N 0-0, P 0-8, Minor pieces
 0-4, Total 1-8 and Ignore colours ticked: pawn endings.
 
+The canonical query rejects simultaneous Total and Difference, negative absolute
+counts (open lower bounds remain allowed), and repeated fields in a single
+material/pawn specification. Ignore colours also swaps the side-specific pawn
+flags in Total mode. Material and Position are independently existential on a
+game, not required to match the same position. Material remains mainline-only.
+
 ### Measured against ChessBase (Mega Database 2026, Length 1, Last 999)
 
 | Search | ChessBase | cbvault |
@@ -189,7 +195,7 @@ endings with a white backward pawn, 173.1 s and 23.2 s. The "Position" page
 keeps its speed: white bishop on h7, moves 1-40, 8.46 s against 8.34 s for
 v0.4.0 on 10 threads (mean of five alternating runs, same matches).
 
-For *backward*, seven readings were measured; the one kept is the closest
+These counts are the original contributor measurements, before the maintainer correction to restrict same-rank backward-pawn support to adjacent files; remeasurement is pending. For *backward*, seven readings were measured; the one kept is the closest
 (+0.17%). For *Blocked*, no reading came close: every pawn of one side
 facing an enemy pawn gave 100,366, of both sides 30,807, with no capture
 possible 99,027, by any man 170,849.

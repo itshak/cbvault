@@ -211,6 +211,17 @@ impl MaterialQuery {
         if self.not_blocked {
             return Err(Unsupported("\"Not blocked\": ChessBase's descriptions of it disagree"));
         }
+        if self.total && self.difference {
+            return Err(Invalid("Total and Difference exclude each other"));
+        }
+        // i8::MIN represents an open lower bound in the text parser.
+        // Absolute ranges cannot explicitly require negative counts.
+        let invalid_absolute = |c: Count| c.max < 0 || (c.min < 0 && c.min != i8::MIN);
+        if self.white.counts().into_iter().flatten().any(invalid_absolute)
+            || (!self.total && !self.difference && self.black.counts().into_iter().flatten().any(invalid_absolute))
+        {
+            return Err(Invalid("negative absolute material count"));
+        }
         let all = self.white.counts().into_iter().chain(self.black.counts());
         if all.flatten().any(|c| c.min > c.max) {
             return Err(Invalid("a material box has its minimum above its maximum"));
@@ -345,7 +356,10 @@ impl Shape {
 #[inline]
 fn is_backward(sq: u32, own: u64, white: bool, enemy_attacks: u64) -> bool {
     // A neighbour beside or behind it could still defend it.
-    let beside_or_behind = (front_span(sq, !white) | 0xffu64 << (sq / 8 * 8)) & !(FILE_A << (sq % 8));
+    let file = sq % 8;
+    let adjacent =
+        (if file > 0 { FILE_A << (file - 1) } else { 0 }) | (if file < 7 { FILE_A << (file + 1) } else { 0 });
+    let beside_or_behind = (front_span(sq, !white) | 0xffu64 << (sq / 8 * 8)) & adjacent;
     if own & beside_or_behind != 0 {
         return false;
     }
@@ -389,8 +403,8 @@ impl Material {
         }
     }
 
-    /// The boxes with `us` as White and `them` as Black.
-    fn boxes(&self, us: usize, counts: &[Counts; 2], shapes: &[Shape; 2]) -> bool {
+    /// The count boxes with `us` as White and `them` as Black.
+    fn count_boxes(&self, us: usize, counts: &[Counts; 2]) -> bool {
         let them = 1 - us;
         let q = &self.query;
         if q.total {
@@ -408,7 +422,7 @@ impl Material {
                 return false;
             }
         }
-        !self.shapes || (shapes[us].satisfies(&q.white.pawn_flags) && shapes[them].satisfies(&q.black.pawn_flags))
+        true
     }
 
     /// The boxes of the right column, which name no side.
@@ -490,15 +504,23 @@ impl Predicate for Material {
     #[inline]
     fn holds(&self, board: &Board) -> bool {
         let counts = [counts(board, Color::White), counts(board, Color::Black)];
-        let shapes = if self.shapes {
+        let direct = self.count_boxes(W, &counts);
+        let swapped = self.query.ignore_colours && self.count_boxes(B, &counts);
+        if !direct && !swapped {
+            return false;
+        }
+        if self.shapes {
             let (w, b) = (board.piece_bb(Color::White, Role::Pawn), board.piece_bb(Color::Black, Role::Pawn));
-            [Shape::of(w, b, true), Shape::of(b, w, false)]
-        } else {
-            [Shape::default(); 2]
-        };
-        let boxes = self.boxes(W, &counts, &shapes)
-            || (self.query.ignore_colours && !self.query.total && self.boxes(B, &counts, &shapes));
-        boxes && self.structure(board)
+            let shapes = [Shape::of(w, b, true), Shape::of(b, w, false)];
+            let matches = |us: usize| {
+                shapes[us].satisfies(&self.query.white.pawn_flags)
+                    && shapes[1 - us].satisfies(&self.query.black.pawn_flags)
+            };
+            if !(direct && matches(W) || swapped && matches(B)) {
+                return false;
+            }
+        }
+        self.structure(board)
     }
 
     #[inline]
@@ -590,6 +612,94 @@ mod tests {
         assert!(holds(&side(PawnFlags { backward: yes, ..PawnFlags::default() }), backward));
         let supported = "4k3/8/8/2p5/2P1P3/3P4/8/4K3 w - - 0 1".replace("2P1P3/3P4", "2PPP3/8");
         assert!(holds(&side(PawnFlags { backward: no, ..PawnFlags::default() }), &supported));
+    }
+
+    #[test]
+    fn backward_pawns_only_consider_adjacent_files() {
+        let q = MaterialQuery {
+            white: SideMaterial {
+                pawn_flags: PawnFlags { backward: Some(true), ..PawnFlags::default() },
+                ..SideMaterial::default()
+            },
+            ..MaterialQuery::default()
+        };
+        assert!(holds(&q, "4k3/8/8/2p5/2P1P3/3P3P/8/4K3 w - - 0 1"));
+        assert!(!holds(&q, "4k3/8/8/2p5/4P3/2PP3P/8/4K3 w - - 0 1"));
+        // The same geometry with colours and ranks reversed.
+        let q = MaterialQuery { white: SideMaterial::default(), black: q.white, ..q };
+        assert!(holds(&q, "4k3/8/3p3p/2p1p3/2P5/8/8/4K3 b - - 0 1"));
+    }
+
+    #[test]
+    fn combined_total_keeps_colour_independent_pawn_boxes() {
+        let mut q = MaterialQuery { total: true, ignore_colours: true, ..MaterialQuery::default() };
+        q.white.pawns = Some(Count::exactly(2));
+        q.white.pawn_flags.doubled = Some(true);
+        let fen = "4k3/p7/p7/8/8/8/8/4K3 w - - 0 1";
+        assert!(q.validate().is_ok());
+        assert!(holds(&q, fen));
+        q.ignore_colours = false;
+        assert!(!holds(&q, fen));
+        q.difference = true;
+        assert!(q.validate().is_err());
+    }
+
+    #[test]
+    fn signed_counts_and_open_absolute_ranges() {
+        let mut q = MaterialQuery::default();
+        q.white.pawns = Some(Count { min: i8::MIN, max: 8 });
+        assert!(q.validate().is_ok());
+        q.white.pawns = Some(Count::exactly(-1));
+        assert!(q.validate().is_err());
+        q.white.pawns = None;
+        q.black.rooks = Some(Count::exactly(-1));
+        assert!(q.validate().is_err());
+        q.difference = true;
+        assert!(q.validate().is_ok());
+    }
+
+    #[test]
+    fn pawn_shapes_match_independent_coordinate_reference() {
+        // The reference uses file/rank distances, not production masks/spans.
+        fn reference(own: u64, enemy: u64, white: bool) -> [bool; 5] {
+            let squares = |bb: u64| -> Vec<(i32, i32)> {
+                (0..64).filter(|i| bb & (1u64 << i) != 0).map(|i| (i % 8, i / 8)).collect()
+            };
+            let own = squares(own);
+            let enemy = squares(enemy);
+            let d = if white { 1 } else { -1 };
+            let mut out = [false; 5];
+            for &(f, r) in &own {
+                let adjacent = |x: i32| (x - f).abs() == 1;
+                let connected = own.iter().any(|&(x, _)| adjacent(x));
+                out[0] |= own.iter().filter(|&&(x, _)| x == f).count() > 1;
+                out[1] |= !enemy.iter().any(|&(x, y)| (x - f).abs() <= 1 && d * (y - r) > 0);
+                out[2] |= connected;
+                out[3] |= !connected;
+                out[4] |= !own.iter().any(|&(x, y)| adjacent(x) && d * (y - r) <= 0)
+                    && enemy.iter().any(|&(x, y)| adjacent(x) && y == r + 2 * d);
+            }
+            out
+        }
+        let mut seed = 0x91f0_6812_468a_c51du64;
+        let mut random = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..4096 {
+            let own = random() & random() & 0x00ff_ffff_ffff_ff00;
+            let enemy = random() & random() & !own & 0x00ff_ffff_ffff_ff00;
+            for (own, enemy, white) in [(own, enemy, true), (enemy, own, false)] {
+                let s = Shape::of(own, enemy, white);
+                assert_eq!(
+                    [s.doubled, s.passed, s.connected, s.isolated, s.backward],
+                    reference(own, enemy, white),
+                    "own={own:016x} enemy={enemy:016x} white={white}"
+                );
+            }
+        }
     }
 
     #[test]
