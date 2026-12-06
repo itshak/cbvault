@@ -202,3 +202,29 @@ pub(crate) fn tournaments_with(
     })?;
     Ok(Some(EntityIdSet::from_ids(ids)))
 }
+
+/// Read native event flags only for a query that references time control.
+/// Missing slots remain distinct from decoded flags of zero.
+pub(crate) fn tournament_flags(
+    db: &Database,
+    cancelled: &impl Fn() -> bool,
+) -> super::QueryResult<std::collections::BTreeMap<i64, u8>> {
+    let Some(entities) = db.entity_source().as_twocbh() else {
+        return Err(super::QueryError::Unsupported("classic time control"));
+    };
+    let count = entities.stored_count(twocbh::entities::TOURNAMENT);
+    let mut flags = std::collections::BTreeMap::new();
+    batched(count, cancelled, |range, buf, at| {
+        entities.read_tournaments_within(range, buf, usize::MAX, &mut |t: Option<Tournament>| {
+            if let Some(t) = t {
+                flags.insert(*at, t.event_type);
+            }
+            *at += 1;
+            Ok::<(), Error>(())
+        })
+    })?;
+    if cancelled() {
+        return Err(super::QueryError::Cancelled);
+    }
+    Ok(flags)
+}

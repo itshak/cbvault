@@ -55,22 +55,29 @@ impl std::error::Error for NativeQueryError {}
 type Result<T> = std::result::Result<T, NativeQueryError>;
 
 /// Supported metadata fields, scope and sorts for this execution slice.
-pub struct MetadataCapabilities;
+pub struct MetadataCapabilities {
+    twocbh: bool,
+}
 impl q::Capabilities for MetadataCapabilities {
     fn field(&self, f: q::Field) -> bool {
         // A classic header stores a capped move count, not exact plies.
         // Do not label that value as shared MainlinePlies.
-        matches!(
-            f,
-            q::Field::Text(
-                q::TextField::White
-                    | q::TextField::Black
-                    | q::TextField::Event
-                    | q::TextField::Site
-                    | q::TextField::Eco
-                    | q::TextField::Round
-            ) | q::Field::Number(q::NumberField::Year | q::NumberField::WhiteElo | q::NumberField::BlackElo)
-        )
+        (self.twocbh && f == q::Field::TimeControl)
+            || matches!(
+                f,
+                q::Field::Text(
+                    q::TextField::White
+                        | q::TextField::Black
+                        | q::TextField::Event
+                        | q::TextField::Site
+                        | q::TextField::Eco
+                        | q::TextField::Round
+                        | q::TextField::Annotator
+                        | q::TextField::Source
+                ) | q::Field::Number(q::NumberField::Year | q::NumberField::WhiteElo | q::NumberField::BlackElo)
+                    | q::Field::Date
+                    | q::Field::Score
+            )
     }
     fn eligibility(&self, s: q::Eligibility) -> bool {
         matches!(s, q::Eligibility::Games | q::Eligibility::Analysis | q::Eligibility::GamesAndAnalysis)
@@ -116,7 +123,7 @@ impl<'db> MetadataSession<'db> {
     }
     /// Semantic support, not a guarantee of indexed acceleration.
     pub fn capabilities(&self) -> MetadataCapabilities {
-        MetadataCapabilities
+        MetadataCapabilities { twocbh: self.db.entity_source().as_twocbh().is_some() }
     }
     /// Execute a validated query with bounded result storage. The initial
     /// temporal slice supports mainline and variation-local clauses; metadata-only
@@ -135,7 +142,7 @@ impl<'db> MetadataSession<'db> {
         if query.projection() != q::Projection::Ids {
             return Err(q::QueryError::Unsupported("use record_witnesses for evidence").into());
         }
-        let plan = q::ReplayPlan::new(query, &MetadataCapabilities, true)?;
+        let plan = q::ReplayPlan::new(query, &self.capabilities(), true)?;
         let mut collector = q::PageCollector::new(self.snapshot, query, request)?;
         let resume = collector.ordered_resume_after();
         let mut diagnostics = q::ExecutionDiagnostics {
@@ -222,7 +229,7 @@ impl<'db> MetadataSession<'db> {
         cancel: q::Cancellation<'_>,
     ) -> Result<Option<Vec<q::Witness>>> {
         cancel.check()?;
-        let plan = q::ReplayPlan::new(query, &MetadataCapabilities, true)?;
+        let plan = q::ReplayPlan::new(query, &self.capabilities(), true)?;
         let native = u32::try_from(id).map_err(|_| q::QueryError::Invalid("record id outside native range"))?;
         let h = self.db.header_ref(native)?;
         if !Eligible(query.eligibility()).accepts(native, &h) {
@@ -243,9 +250,13 @@ impl<'db> MetadataSession<'db> {
 struct HeaderValues<'db> {
     players: Option<&'db FoldedTable>,
     tournaments: Option<&'db FoldedTable>,
+    annotators: Option<&'db FoldedTable>,
+    sources: Option<&'db FoldedTable>,
+    flags: Option<std::collections::BTreeMap<i64, u8>>,
     twocbh: bool,
     white: String,
     black: String,
+    annotator: String,
     scratch: String,
 }
 impl<'db> HeaderValues<'db> {
@@ -256,9 +267,25 @@ impl<'db> HeaderValues<'db> {
         Ok(Self {
             players: if flags.players { Some(names::cached(db, Table::Player, &cancelled)?) } else { None },
             tournaments: if flags.tournaments { Some(names::cached(db, Table::Tournament, &cancelled)?) } else { None },
+            annotators: if query.references(q::Field::Text(q::TextField::Annotator)) {
+                Some(names::cached(db, Table::Annotator, &cancelled)?)
+            } else {
+                None
+            },
+            sources: if query.references(q::Field::Text(q::TextField::Source)) {
+                Some(names::cached(db, Table::Source, &cancelled)?)
+            } else {
+                None
+            },
+            flags: if query.references(q::Field::TimeControl) {
+                Some(names::tournament_flags(db, &cancelled)?)
+            } else {
+                None
+            },
             twocbh: db.entity_source().as_twocbh().is_some(),
             white: String::new(),
             black: String::new(),
+            annotator: String::new(),
             scratch: String::new(),
         })
     }
@@ -266,6 +293,16 @@ impl<'db> HeaderValues<'db> {
         let w = player(self.players, h.white(), self.twocbh, &mut self.white);
         let b = player(self.players, h.black(), self.twocbh, &mut self.black);
         let (event, site) = tournament(self.tournaments, h.tournament(), self.twocbh);
+        let annotator = player(self.annotators, h.annotator(), self.twocbh, &mut self.annotator);
+        let source = self.sources.map_or(q::Fact::Unsupported, |t| {
+            t.fields(h.source()).map_or_else(|| absent(h.source(), self.twocbh), |(title, _)| value(title))
+        });
+        let flags = self.flags.as_ref().map_or(q::Fact::Unsupported, |f| {
+            f.get(&h.tournament()).copied().map_or_else(
+                || if h.tournament() < 0 { q::Fact::Missing } else { q::Fact::Undecodable },
+                q::Fact::Value,
+            )
+        });
         let eco = h.eco().code_text();
         let mut round = [0; ROUND_TEXT_BYTES];
         let (r, s) = h.round();
@@ -276,6 +313,9 @@ impl<'db> HeaderValues<'db> {
             black: b,
             event,
             site,
+            annotator,
+            source,
+            flags,
             eco: eco.as_ref().and_then(|v| std::str::from_utf8(v).ok()),
             round,
         };
@@ -522,6 +562,9 @@ struct View<'a> {
     black: q::Fact<&'a str>,
     event: q::Fact<&'a str>,
     site: q::Fact<&'a str>,
+    annotator: q::Fact<&'a str>,
+    source: q::Fact<&'a str>,
+    flags: q::Fact<u8>,
     eco: Option<&'a str>,
     round: &'a str,
 }
@@ -540,8 +583,32 @@ impl q::MetadataView for View<'_> {
                 }
             }
             q::TextField::Round => value(self.round),
+            q::TextField::Annotator => self.annotator,
+            q::TextField::Source => self.source,
             _ => q::Fact::Unsupported,
         }
+    }
+    fn date(&self) -> q::Fact<q::PartialDate> {
+        let d = self.header.played_date();
+        q::date_fact(
+            (d.year() != 0).then_some(d.year()),
+            (1..=12).contains(&d.month()).then_some(d.month()),
+            (1..=31).contains(&d.day()).then_some(d.day()),
+        )
+    }
+    fn score(&self) -> q::Fact<q::Score> {
+        use cbvault_format::game::GameResult as R;
+        q::Fact::Value(match self.header.result() {
+            R::WhiteWins | R::WhiteWinsForfeit => q::Score::WhiteWin,
+            R::BlackWins | R::BlackWinsForfeit => q::Score::BlackWin,
+            R::Draw | R::DrawForfeit => q::Score::Draw,
+            R::BothLost => q::Score::BothLost,
+            R::Line => q::Score::Unfinished,
+            R::Unknown(_) => return q::Fact::Undecodable,
+        })
+    }
+    fn time_control_flags(&self) -> q::Fact<u8> {
+        self.flags
     }
     fn number(&self, f: q::NumberField) -> q::Fact<u32> {
         let (w, b) = self.header.elo();

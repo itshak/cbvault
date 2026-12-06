@@ -21,7 +21,7 @@ keywords = ["chess", "chessbase", "pgn", "2cbh", "ctg"]
 categories = ["games", "parser-implementations"]
 
 [dependencies]
-chessdb-core-poc = { git = "https://github.com/itshak/plybyte.git", rev = "0001eb36a8f53476a82e2188b23de770ca400033" }
+chessdb-core-poc = { git = "https://github.com/itshak/plybyte.git", rev = "509d4a0db500dc9d8504b2b27f010478e4c0db6e" }
 cbvault-format.workspace = true
 cbvault-chess.workspace = true
 gigachess.workspace = true
