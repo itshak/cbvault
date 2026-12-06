@@ -4,7 +4,7 @@
 
 use cbvault::bridge::Database;
 use cbvault::query::{
-    Count, GameDataQuery, MaterialQuery, PositionQuery, QueryError, SideMaterial, parse_fragment, search,
+    Count, GameDataQuery, MaterialQuery, MoveNumbering, PositionQuery, QueryError, SideMaterial, parse_fragment, search,
 };
 use cbvault_fixtures::classic::{self, Builder, Tok};
 use cbvault_fixtures::twocbh;
@@ -87,6 +87,8 @@ fn check(db: &Database) {
     let found = cbvault::query::search_with(db, &independent, options).unwrap();
     assert!(!found.complete);
     assert!(found.ids.is_empty());
+    independent.material.as_mut().unwrap().numbering = MoveNumbering::Relative;
+    assert!(matches!(search(db, &independent, 1), Err(QueryError::Invalid(_))));
     let refused = query(MaterialQuery { tablebases: true, ..MaterialQuery::default() });
     assert!(matches!(search(db, &refused, 1), Err(QueryError::Unsupported(_))));
 }

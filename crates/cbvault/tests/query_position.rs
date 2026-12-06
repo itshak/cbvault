@@ -327,6 +327,13 @@ fn the_search_stops_at_last_before_a_corrupt_move() {
     assert_eq!(found.failed, 0, "Last 2 stops after 2...Nc6, before 3.Bc4 and the corrupt move");
     let q = position(|p| p.look_for = board_of("Nc3"));
     assert_eq!(search(&db, &q, 1).expect("a search").failed, 1, "without the bound it is");
+    let mut m = MaterialQuery { black: parse_material_side("P7").unwrap(), last: 2, ..Default::default() };
+    let material = |m| GameDataQuery { material: Some(m), ..Default::default() };
+    let found = search(&db, &material(m.clone()), 1).expect("bounded material");
+    assert!(found.ids.is_empty());
+    assert_eq!(found.failed, 0);
+    m.last = 999;
+    assert_eq!(search(&db, &material(m), 1).expect("unbounded material").failed, 1);
 }
 
 #[test]
@@ -532,6 +539,12 @@ fn start_position_match_does_not_decode_corrupt_first_move() {
     let mut q = position(|p| p.look_for = board_of("Pe2"));
     q.endings = Endings { mate: true, ..Endings::default() };
     assert_eq!(search(&db, &q, 1).expect("search").failed, 1, "ending still needs replay");
+    let mut q = GameDataQuery { material: Some(MaterialQuery::from_board(&Board::startpos())), ..Default::default() };
+    let found = search(&db, &q, 1).expect("initial material");
+    assert_eq!(found.ids, [1]);
+    assert_eq!(found.failed, 0);
+    q.material.as_mut().unwrap().length = 2;
+    assert_eq!(search(&db, &q, 1).unwrap().failed, 1);
 }
 
 #[test]
@@ -1266,4 +1279,37 @@ fn classic_record_scope_and_missing_metadata() {
     // Missing Elo on game 2 must NOT satisfy Elo >= 2000.
     q.elo = Some(EloQuery { range: Range::at_least(2000), mode: EloMode::One });
     assert_eq!(ids(&db, &q), [1]);
+}
+
+#[test]
+fn material_remains_mainline_only_when_fragment_searches_variations() {
+    // Main line: 1.e4 d5 2.Nf3. Alternative: 2.exd5 (the only capture).
+    let mut cb = Builder::new();
+    let tokens = [Tok::Mv("e2e4"), Tok::Mv("d7d5"), Tok::Var, Tok::Mv("g1f3"), Tok::End, Tok::Mv("e4d5"), Tok::End];
+    cb.game(&classic::move_record(0, None, None, &classic::encode(&Board::startpos(), &tokens, 0, false)));
+    let classic = cb.write("material_mainline_combined_classic");
+    let mut board = Board::startpos();
+    let mut words = twocbh::words(&mut board, "e2e4 d7d5");
+    let mut alt = board;
+    words.extend(twocbh::words(&mut board, "g1f3"));
+    words.extend([0xfffd, 0xffff]);
+    words.extend(twocbh::words(&mut alt, "e4d5"));
+    words.push(0xffff);
+    let native = twocbh_words_db("material_mainline_combined_native", &[words]);
+    for temp in [&classic, &native] {
+        let db = Database::open(temp.base()).unwrap();
+        let mut q = position(|p| {
+            p.look_for = board_of("Pd5");
+            p.include_variations = true;
+        });
+        assert_eq!(ids(&db, &q), [1]);
+        q.material = Some(MaterialQuery { black: parse_material_side("P8").unwrap(), length: 4, ..Default::default() });
+        assert_eq!(ids(&db, &q), [1], "mainline material and variation fragment independently match");
+        q.material.as_mut().unwrap().length = 5;
+        assert!(ids(&db, &q).is_empty(), "variation cannot extend mainline persistence");
+        q.material = Some(MaterialQuery { black: parse_material_side("P7").unwrap(), ..Default::default() });
+        assert!(ids(&db, &q).is_empty(), "variation-only capture cannot satisfy material");
+        q.position = None;
+        assert!(ids(&db, &q).is_empty(), "same material-only answer");
+    }
 }
