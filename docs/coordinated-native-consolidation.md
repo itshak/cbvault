@@ -51,7 +51,7 @@ a stored index to a variation path and local move index. An unresolved attachmen
 is not silently assigned to the mainline. These facts are not a semantic search
 page and do not establish any medal mapping.
 
-The shared pin does not define an annotation search contract. P0 must agree the
+The original qualified shared pin does not define an annotation search contract. The isolated successor is documented in [native annotation foundation](native-annotation-foundation.md). P0 must agree the
 canonical logical kinds, predicate semantics and capability representation;
 the contributor implements the actual page against that contract. No-pointer
 records must remain eligible for non-annotation and appropriate negative
