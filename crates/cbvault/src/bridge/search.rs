@@ -753,6 +753,21 @@ impl SearchContext {
         collect_chunks(db, ranges, self.threads, self.pool.as_ref(), f)
     }
 
+    pub(crate) fn collect_query_ranges<T: Send, E: Send>(
+        &self,
+        ranges: &[(u32, u32)],
+        f: impl Fn(&(u32, u32)) -> std::result::Result<T, E> + Sync + Send,
+    ) -> std::result::Result<Vec<T>, E> {
+        if let Some(pool) = &self.pool {
+            // Indexed collection retains physical ordering, including which
+            // error is reported first, rather than worker completion order.
+            let parts: Vec<_> = pool.install(|| ranges.par_iter().map(f).collect());
+            parts.into_iter().collect()
+        } else {
+            ranges.iter().map(f).collect()
+        }
+    }
+
     /// Scan game IDs over the inclusive range, without creating a new pool.
     pub fn scan_ids_range(&self, db: &Database, first: u32, last: u32, filter: &Filter) -> Result<IdScan> {
         scan_ids_range_impl(db, first, last, filter, self.threads, self.pool.as_ref())

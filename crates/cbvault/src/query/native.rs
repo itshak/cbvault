@@ -269,7 +269,7 @@ impl<'db> NativeQuerySession<'db> {
         } else {
             1
         };
-        let mut diagnostics = self.scan_ids(query, first_id, cancel, |id, view| {
+        let mut diagnostics = self.scan_ids(query, first_id, 0, cancel, |id, view| {
             collector.push(id, view)?;
             Ok(!collector.ordered_id_complete())
         })?;
@@ -288,16 +288,81 @@ impl<'db> NativeQuerySession<'db> {
             return Err(q::QueryError::Unsupported("complete ID search requires ID sort and ID projection").into());
         }
         let mut ids = Vec::new();
-        let diagnostics = self.scan_ids(query, 1, cancel, |id, _| {
+        let diagnostics = self.scan_ids(query, 1, 0, cancel, |id, _| {
             ids.push(id);
             Ok(true)
         })?;
         Ok((ids, diagnostics))
     }
+    /// Complete membership over an inclusive native record range, with bounded
+    /// parallel workers and optionally bounded retained IDs. Diagnostics count
+    /// the full range even when only the first N matching IDs are retained.
+    /// No partial result is returned on cancellation or a required decode error.
+    pub fn search_range(
+        &self,
+        query: &q::Query,
+        context: &crate::bridge::SearchContext,
+        first: u32,
+        last: u32,
+        retain: Option<usize>,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<(Vec<GameId>, q::ExecutionDiagnostics)> {
+        cancel.check()?;
+        if query.sort() != q::Sort::Id || query.projection() != q::Projection::Ids {
+            return Err(q::QueryError::Unsupported("bulk search requires ID sort and ID projection").into());
+        }
+        let plan = q::ReplayPlan::new(query, &self.capabilities())?;
+        let mut total = q::ExecutionDiagnostics {
+            header_only: !plan.needs_replay() && !query.references_annotations(),
+            ..Default::default()
+        };
+        let first = first.max(1);
+        let last = if last == 0 { self.db.records() } else { last.min(self.db.records()) };
+        if first > last {
+            return Ok((Vec::new(), total));
+        }
+        if context.threads() <= 1 {
+            let mut ids = Vec::new();
+            let d = self.scan_ids(query, first, last, cancel, |id, _| {
+                if retain.is_none_or(|limit| ids.len() < limit) {
+                    ids.push(id);
+                }
+                Ok(true)
+            })?;
+            return Ok((ids, d));
+        }
+        // Populate shared immutable name caches before worker startup.
+        drop(HeaderValues::new(self.db, query, cancel)?);
+        let span = (last - first + 1).div_ceil(context.threads().min(u32::MAX as usize) as u32).max(1);
+        let ranges = ranges_sized(self.db, first, last, span);
+        let parts = context.collect_query_ranges(&ranges, |&(lo, hi)| {
+            let mut ids = Vec::new();
+            let d = self.scan_ids(query, lo, hi, cancel, |id, _| {
+                if retain.is_none_or(|limit| ids.len() < limit) {
+                    ids.push(id);
+                }
+                Ok(true)
+            })?;
+            Ok::<_, NativeQueryError>((ids, d))
+        })?;
+        let mut ids = Vec::new();
+        for (part, d) in parts {
+            let remaining = retain.map_or(usize::MAX, |limit| limit.saturating_sub(ids.len()));
+            ids.extend(part.into_iter().take(remaining));
+            total.eligible_headers += d.eligible_headers;
+            total.header_accepted += d.header_accepted;
+            total.header_rejected += d.header_rejected;
+            total.replayed_records += d.replayed_records;
+            total.matches += d.matches;
+        }
+        cancel.check()?;
+        Ok((ids, total))
+    }
     fn scan_ids(
         &self,
         query: &q::Query,
         first_id: u32,
+        last_id: u32,
         cancel: q::Cancellation<'_>,
         mut accept: impl FnMut(GameId, &View<'_, '_>) -> Result<bool>,
     ) -> Result<q::ExecutionDiagnostics> {
@@ -309,11 +374,12 @@ impl<'db> NativeQuerySession<'db> {
         };
         let material = plan.material_existence();
         let mut values = HeaderValues::new(self.db, query, cancel)?;
+        values.set_annotation_predicates(plan.annotation_predicates());
         let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
         let mut state = plan.state();
         let cancelled = || cancel.check().is_err();
         let mut stopped = false;
-        for (first, last) in ranges_sized(self.db, first_id, 0, 4096) {
+        for (first, last) in ranges_sized(self.db, first_id, last_id, 4096) {
             let mut error = None;
             let (_, complete) =
                 visit_query_records(self.db, first, last, &Eligible(query.eligibility()), cancelled, |h| {
@@ -326,8 +392,20 @@ impl<'db> NativeQuerySession<'db> {
                                 replayed = true;
                                 (replay_material(&mut replay, h, material, cancel)?, false)
                             } else if plan.needs_replay() {
-                                if let Some(answer) = plan.header_decision(view, scratch) {
-                                    (answer, true)
+                                let answer = plan.header_decision(view, scratch).or_else(|| {
+                                    if !query.references_annotations() {
+                                        return None;
+                                    }
+                                    let answer = plan.annotation_decision(view, scratch, 0);
+                                    if answer.is_none() {
+                                        // A speculative evaluation error must be retried only if the
+                                        // final expression needs that fact, not leak out of the view.
+                                        view.annotation_scratch.borrow_mut().error.take();
+                                    }
+                                    answer
+                                });
+                                if let Some(answer) = answer {
+                                    (answer, !query.references_annotations())
                                 } else {
                                     state.reset();
                                     replayed = true;
@@ -562,6 +640,7 @@ impl<'db> NativeQuerySession<'db> {
             return Ok(None);
         }
         let mut values = HeaderValues::new(self.db, query, cancel)?;
+        values.set_annotation_predicates(plan.annotation_predicates());
         let mut state = plan.state();
         let rejected = values.with_view(h, |view, scratch| Ok(plan.header_decision(view, scratch) == Some(false)))?;
         if rejected {
@@ -581,6 +660,7 @@ struct HeaderValues<'db, 'c> {
     db: &'db Database,
     cancel: q::Cancellation<'c>,
     annotation_scratch: std::cell::RefCell<AnnotationScratch<'db>>,
+    annotation_predicates: Vec<q::annotation::Compiled>,
     players: Option<&'db FoldedTable>,
     tournaments: Option<&'db FoldedTable>,
     annotators: Option<&'db FoldedTable>,
@@ -603,6 +683,7 @@ impl<'db, 'c> HeaderValues<'db, 'c> {
             db,
             cancel,
             annotation_scratch: std::cell::RefCell::new(AnnotationScratch::new(db)),
+            annotation_predicates: Vec::new(),
             players: if flags.players { Some(names::cached(db, Table::Player, &cancelled)?) } else { None },
             tournaments: if flags.tournaments { Some(names::cached(db, Table::Tournament, &cancelled)?) } else { None },
             annotators: if query.references(q::Field::Text(q::TextField::Annotator)) {
@@ -628,6 +709,10 @@ impl<'db, 'c> HeaderValues<'db, 'c> {
             annotator: String::new(),
             scratch: String::new(),
         })
+    }
+    fn set_annotation_predicates(&mut self, predicates: Vec<&q::annotation::Compiled>) {
+        self.annotation_predicates = predicates.into_iter().cloned().collect();
+        self.annotation_scratch.get_mut().truths.resize(self.annotation_predicates.len(), None);
     }
     fn with_view<R>(
         &mut self,
@@ -660,6 +745,7 @@ impl<'db, 'c> HeaderValues<'db, 'c> {
             db: self.db,
             cancel: self.cancel,
             annotation_scratch: &self.annotation_scratch,
+            annotation_predicates: &self.annotation_predicates,
             header: h,
             white: w,
             black: b,
@@ -1135,14 +1221,16 @@ struct AnnotationScratch<'db> {
     bytes: Vec<u8>,
     topology: AnnotationTopology<'db>,
     error: Option<Error>,
+    truths: Vec<Option<q::Truth>>,
 }
 impl<'db> AnnotationScratch<'db> {
     fn new(db: &'db Database) -> Self {
-        Self { bytes: Vec::new(), topology: AnnotationTopology::new(db), error: None }
+        Self { bytes: Vec::new(), topology: AnnotationTopology::new(db), error: None, truths: Vec::new() }
     }
     fn reset_record(&mut self) {
         self.topology.reset_record();
         self.error = None;
+        self.truths.fill(None);
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -1198,6 +1286,7 @@ struct View<'a, 'db> {
     db: &'a Database,
     cancel: q::Cancellation<'a>,
     annotation_scratch: &'a std::cell::RefCell<AnnotationScratch<'db>>,
+    annotation_predicates: &'a [q::annotation::Compiled],
     header: GameHeaderRef<'a>,
     white: q::Fact<&'a str>,
     black: q::Fact<&'a str>,
@@ -1228,7 +1317,7 @@ impl View<'_, '_> {
         cancel: q::Cancellation<'_>,
     ) -> q::Result<bool> {
         let mut state = self.annotation_scratch.borrow_mut();
-        let AnnotationScratch { bytes, topology, error } = &mut *state;
+        let AnnotationScratch { bytes, topology, error, .. } = &mut *state;
         visit_native_annotations(self.db, &self.header, bytes, topology, demand, resolve, visit, cancel).map_err(|e| {
             match e {
                 NativeQueryError::Contract(e) => e,
@@ -1244,11 +1333,69 @@ impl View<'_, '_> {
 impl q::MetadataView for View<'_, '_> {
     fn annotation(&self, p: &q::annotation::Compiled, scratch: &mut String) -> q::Result<q::Truth> {
         use q::annotation::Scope;
-        let resolve = matches!(p.predicate().scope, Scope::MainlineMove | Scope::VariationMove);
+        let scoped =
+            |p: &q::annotation::Compiled| matches!(p.predicate().scope, Scope::MainlineMove | Scope::VariationMove);
+        let resolve = scoped(p);
+        // A single leaf stays on the allocation-free fast path.
+        if self.annotation_predicates.len() > 1
+            && let Some(index) = self.annotation_predicates.iter().position(|x| x.predicate() == p.predicate())
+        {
+            if let Some(truth) = self.annotation_scratch.borrow().truths[index] {
+                return Ok(truth);
+            }
+            let mut scans = self
+                .annotation_predicates
+                .iter()
+                .enumerate()
+                .filter(|(_, x)| scoped(x) == resolve)
+                .map(|(i, x)| (i, x.scan()))
+                .collect::<Vec<_>>();
+            let mut text = false;
+            let mut symbols = false;
+            for &(i, _) in &scans {
+                let demand = self.annotation_predicates[i].demand();
+                text |= demand.text;
+                symbols |= demand.symbols;
+            }
+            let complete = self.read_annotations(
+                q::annotation::Demand::new(text, symbols),
+                resolve,
+                |item| {
+                    for (_, scan) in &mut scans {
+                        if !scan.matched() {
+                            scan.observe(item, scratch, self.cancel)?;
+                        }
+                    }
+                    Ok(())
+                },
+                self.cancel,
+            )?;
+            let mut state = self.annotation_scratch.borrow_mut();
+            for (i, scan) in scans {
+                state.truths[i] = Some(scan.finish(complete));
+            }
+            return state.truths[index].ok_or(q::QueryError::Backend("missing cached annotation truth"));
+        }
+        let index = self.annotation_predicates.iter().position(|x| x.predicate() == p.predicate());
+        if let Some(i) = index
+            && let Some(truth) = self.annotation_scratch.borrow().truths[i]
+        {
+            return Ok(truth);
+        }
         let mut scan = p.scan();
-        let complete =
-            self.read_annotations(p.demand(), resolve, |item| scan.observe(item, scratch, self.cancel), self.cancel)?;
-        Ok(scan.finish(complete))
+        let complete = self.read_annotations(
+            p.demand(),
+            resolve,
+            |item| {
+                if scan.matched() { Ok(()) } else { scan.observe(item, scratch, self.cancel) }
+            },
+            self.cancel,
+        )?;
+        let truth = scan.finish(complete);
+        if let Some(i) = index {
+            self.annotation_scratch.borrow_mut().truths[i] = Some(truth);
+        }
+        Ok(truth)
     }
 
     fn text(&self, f: q::TextField) -> q::Fact<&str> {

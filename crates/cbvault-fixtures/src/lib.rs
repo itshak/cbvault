@@ -30,10 +30,16 @@ impl TempDb {
     /// Creates a fresh directory for a database named `name` under the system's
     /// temporary directory.
     pub fn create(name: &str) -> TempDb {
-        let dir = std::env::temp_dir().join(format!("cbvault-fixtures-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("temporary directory");
-        TempDb { dir, name: name.to_owned(), keep: false }
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        loop {
+            let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!("cbvault-fixtures-{}-{n}-{name}", std::process::id()));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return TempDb { dir, name: name.to_owned(), keep: false },
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("temporary directory {}: {e}", dir.display()),
+            }
+        }
     }
 
     /// The directory holding the set.

@@ -41,6 +41,9 @@ fn search(temp: &TempDb, args: &[&str]) -> (bool, String) {
         .args(args)
         .output()
         .expect("run cbvault search");
+    if !out.status.success() {
+        eprintln!("cbvault search {args:?}: {}\n{}", out.status, String::from_utf8_lossy(&out.stderr));
+    }
     (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned())
 }
 

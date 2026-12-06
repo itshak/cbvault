@@ -1047,3 +1047,28 @@ fn canonical_eligibility_and_borrowed_analysis_metadata() {
         assert!(db.visit_variations(id, &mut scratch, |_, _| Ok(())).is_err());
     }
 }
+
+#[test]
+fn canonical_parallel_range_retains_exact_totals_and_order() {
+    use cbvault::bridge::SearchContext;
+    use cbvault::query::{NativeQueryError, NativeQuerySession, contracts as q};
+    for fixture in [classic_db("parallel-range"), twocbh_db("parallel-range-native")] {
+        for mode in [cbvault::bridge::ReadMode::MappedPreferred, cbvault::bridge::ReadMode::Positioned] {
+            let db = Database::open_with_mode(fixture.base(), mode).unwrap();
+            let session = NativeQuerySession::new(&db).unwrap();
+            let query = q::Query::new(q::Expr::True);
+            for threads in [1, 2, 4] {
+                let ctx = SearchContext::new(threads).unwrap();
+                let (ids, d) = session.search_range(&query, &ctx, 2, 5, Some(2), q::Cancellation::default()).unwrap();
+                assert_eq!(ids, [cbvault::query::GameId(2), cbvault::query::GameId(3)]);
+                assert_eq!(d.matches, 4);
+                assert_eq!(d.eligible_headers, 4);
+                assert_eq!(d.replayed_records, 0);
+                assert!(matches!(
+                    session.search_range(&query, &ctx, 2, 5, None, q::Cancellation(Some(&|| true))),
+                    Err(NativeQueryError::Contract(q::QueryError::Cancelled))
+                ));
+            }
+        }
+    }
+}

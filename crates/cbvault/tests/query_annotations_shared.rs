@@ -721,3 +721,37 @@ fn wide_classic_annotation_zero_low_word_is_not_absent() {
         assert!(offsets.iter().all(|&p| p > wide));
     }
 }
+
+#[test]
+fn grouped_annotation_predicates_preserve_truth_and_required_errors() {
+    for fixture in [classic_fixture(false, "batch"), native_fixture(false, "batch")] {
+        for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+            let db = Database::open_with_mode(fixture.base(), mode).unwrap();
+            let s = NativeQuerySession::new(&db).unwrap();
+            let c = q::Cancellation::default();
+            let text_cafe = atom(Scope::Any, text("cafe"));
+            let symbol = atom(Scope::Any, Criterion::Symbol(3));
+            let mainline = atom(Scope::MainlineMove, Criterion::Kind(Kind::Text));
+            let variation = atom(Scope::VariationMove, Criterion::Any);
+            let ids = |e| s.search_ids(&q::Query::new(e), c).unwrap().0;
+            assert_eq!(ids(text_cafe.clone().and(symbol.clone())), [cbvault::query::GameId(1)]);
+            assert_eq!(ids(text_cafe.clone().and(symbol.negate())), [cbvault::query::GameId(2)]);
+            assert_eq!(
+                ids(mainline.clone().and(variation.negate())),
+                [cbvault::query::GameId(1), cbvault::query::GameId(2)]
+            );
+            assert_eq!(ids(text_cafe.and(mainline)), [cbvault::query::GameId(1), cbvault::query::GameId(2)]);
+        }
+    }
+    for fixture in [classic_fixture(true, "batch-corrupt"), native_fixture(true, "batch-corrupt")] {
+        let db = Database::open(fixture.base()).unwrap();
+        let s = NativeQuerySession::new(&db).unwrap();
+        let a = atom(Scope::Any, Criterion::Any);
+        let b = atom(Scope::Any, Criterion::Symbol(3));
+        assert!(matches!(
+            s.search_ids(&q::Query::new(a.clone().or(b)), q::Cancellation::default()),
+            Err(NativeQueryError::Database(_))
+        ));
+        assert!(s.search_ids(&q::Query::new(q::Expr::True.or(a)), q::Cancellation::default()).is_ok());
+    }
+}
