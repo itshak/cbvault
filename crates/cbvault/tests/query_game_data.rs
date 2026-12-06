@@ -603,3 +603,63 @@ fn empty_required_sets_preserve_scan_counts_pages_and_cancellation() {
         }
     }
 }
+
+#[test]
+fn shared_expression_native_header_pages() {
+    use cbvault::query::native_expression::{MetadataSession, NativeQueryError, contracts as q};
+    let classic = classic_db("shared-expression-classic");
+    let native = twocbh_db("shared-expression-2cbh");
+    for path in [classic.base(), native.base()] {
+        let db = Database::open(path).unwrap();
+        let session = MetadataSession::new(&db).unwrap();
+        let text = |field, value: &str| {
+            q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Text {
+                field,
+                mode: TextMatch::Exact,
+                value: value.into(),
+            }))
+        };
+        let event = text(q::TextField::Event, "Wijk aan Zee");
+        let site = text(q::TextField::Site, "NED");
+        let query = q::Query::new(event.clone().and(site.clone())).with_sort(q::Sort::WhiteEloDescending);
+        let p =
+            session.page(&query, &q::PageRequest::new(1).unwrap().with_total(), q::Cancellation::default()).unwrap();
+        assert_eq!(p.ids, vec![cbvault::query::GameId(3)]);
+        assert_eq!(p.exact_total, Some(2));
+        let req = q::PageRequest::new(1).unwrap().after(p.next.unwrap()).with_total();
+        assert_eq!(
+            session.page(&query, &req, q::Cancellation::default()).unwrap().ids,
+            vec![cbvault::query::GameId(4)]
+        );
+        let other = MetadataSession::new(&db).unwrap();
+        assert!(matches!(
+            other.page(&query, &req, q::Cancellation::default()),
+            Err(NativeQueryError::Contract(q::QueryError::StaleCursor))
+        ));
+        let wrong = q::Query::new(text(q::TextField::Event, "NED").or(text(q::TextField::Site, "Wijk aan Zee")));
+        assert!(
+            session.page(&wrong, &q::PageRequest::new(10).unwrap(), q::Cancellation::default()).unwrap().ids.is_empty()
+        );
+        let missing = q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Missing(q::Field::Number(
+            q::NumberField::WhiteElo,
+        ))));
+        assert_eq!(
+            session
+                .page(&q::Query::new(missing), &q::PageRequest::new(10).unwrap(), q::Cancellation::default())
+                .unwrap()
+                .ids,
+            vec![cbvault::query::GameId(4), cbvault::query::GameId(5)]
+        );
+        let unsupported = q::Query::new(q::Expr::True.or(q::Expr::atom(q::RecordAtom::Metadata(
+            q::MetadataAtom::Present(q::Field::Number(q::NumberField::MainlinePlies)),
+        ))));
+        assert!(matches!(
+            session.page(&unsupported, &q::PageRequest::new(1).unwrap(), q::Cancellation::default()),
+            Err(NativeQueryError::Contract(q::QueryError::Unsupported(_)))
+        ));
+        assert!(matches!(
+            session.page(&query, &q::PageRequest::new(1).unwrap(), q::Cancellation(Some(&|| true))),
+            Err(NativeQueryError::Contract(q::QueryError::Cancelled))
+        ));
+    }
+}

@@ -39,13 +39,20 @@ pub(crate) struct NameCache {
 }
 
 #[derive(Debug, Default)]
-struct FoldedTable {
+pub(crate) struct FoldedTable {
     text: String,
     // ID, first-field start, second-field start, end. No per-name heap allocation.
     rows: Vec<(i64, usize, usize, usize)>,
 }
 
 impl FoldedTable {
+    /// Physical name enumeration is ordered in both formats. A missing
+    /// cache row is not proof of a successfully decoded empty 2CBH name.
+    pub(crate) fn fields(&self, id: i64) -> Option<(&str, &str)> {
+        let (_, start, mid, end) = self.rows[self.rows.binary_search_by_key(&id, |r| r.0).ok()?];
+        Some((&self.text[start..mid], &self.text[mid..end]))
+    }
+
     fn push(&mut self, id: i64, a: &str, b: &str) {
         let start = self.text.len();
         fold_into(a, &mut self.text);
@@ -55,7 +62,11 @@ impl FoldedTable {
     }
 }
 
-fn cached<'a>(db: &'a Database, table: Table, cancelled: &impl Fn() -> bool) -> super::QueryResult<&'a FoldedTable> {
+pub(crate) fn cached<'a>(
+    db: &'a Database,
+    table: Table,
+    cancelled: &impl Fn() -> bool,
+) -> super::QueryResult<&'a FoldedTable> {
     let table =
         if table == Table::Annotator && db.entity_source().as_twocbh().is_some() { Table::Player } else { table };
     let slot = &db.query_names.tables[table as usize];

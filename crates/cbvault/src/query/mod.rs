@@ -112,3 +112,6 @@ pub type QueryResult<T> = std::result::Result<T, QueryError>;
 pub fn check(db: &Database, query: &GameDataQuery) -> QueryResult<()> {
     header::Compiled::new(db, query).map(|_| ())
 }
+
+/// Experimental shared expression execution; not a stable public API.
+pub mod native_expression;

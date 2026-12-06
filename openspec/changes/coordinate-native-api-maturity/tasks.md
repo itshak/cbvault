@@ -1,0 +1,4 @@
+- [ ] Qualify classic and 2CBH native metadata pages and explicit capabilities.
+- [ ] Compare actual native plans and complete ordered results against PlyByte with verified equivalent-record mapping.
+- [ ] Qualify native performance and review missing/undecodable entity semantics before adoption.
+- [ ] Reconcile qualified PR16 material semantics after independent acceptance; no production merge.

@@ -192,3 +192,5 @@ It is licensed (MIT OR Apache-2.0) AND Unicode-3.0; no dependency implementation
 or Unicode data tables are copied into the cbvault tree. CBVault's own code
 remains MIT. The original contributor's explicit Latin letter expansions
 are retained; non-Latin marks remain significant.
+
+- Experimental query/native_expression.rs: original coordinated P0 native header adapter; shared query contracts from MIT PlyByte chessdb-core-poc 4b6b462. Existing CBVault native header/namebase paths reused. No contributor material code extracted.
