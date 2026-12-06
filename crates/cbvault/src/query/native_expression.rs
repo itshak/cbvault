@@ -122,36 +122,69 @@ impl<'db> MetadataSession<'db> {
     /// temporal slice supports mainline and variation-local clauses; metadata-only
     /// queries never open the move file.
     pub fn page(&self, query: &q::Query, request: &q::PageRequest, cancel: q::Cancellation<'_>) -> Result<q::Page> {
+        Ok(self.page_measured(query, request, cancel)?.page)
+    }
+    /// Execute the same native plan with observed header/replay record counts.
+    pub fn page_measured(
+        &self,
+        query: &q::Query,
+        request: &q::PageRequest,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<q::MeasuredPage> {
         cancel.check()?;
         if query.projection() != q::Projection::Ids {
             return Err(q::QueryError::Unsupported("use record_witnesses for evidence").into());
         }
         let plan = q::ReplayPlan::new(query, &MetadataCapabilities, true)?;
         let mut collector = q::PageCollector::new(self.snapshot, query, request)?;
+        let resume = collector.ordered_resume_after();
+        let mut diagnostics = q::ExecutionDiagnostics {
+            header_only: !plan.needs_replay(),
+            resumed_id_scan: resume.is_some(),
+            ..Default::default()
+        };
+        let first_id = if let Some(after) = resume {
+            if after.0 >= u64::from(self.db.records()) {
+                return Ok(q::MeasuredPage { page: collector.finish(), diagnostics });
+            }
+            u32::try_from(after.0 + 1).map_err(|_| q::QueryError::ResourceLimit)?
+        } else {
+            1
+        };
         let mut values = HeaderValues::new(self.db, query, cancel)?;
         let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
         let mut state = plan.state();
         let cancelled = || cancel.check().is_err();
-        for (first, last) in ranges_sized(self.db, 1, 0, 4096) {
+        for (first, last) in ranges_sized(self.db, first_id, 0, 4096) {
             let mut error = None;
             let (_, complete) =
                 visit_query_records(self.db, first, last, &Eligible(query.eligibility()), cancelled, |h| {
                     let result = (|| -> Result<bool> {
                         cancel.check()?;
                         values.with_view(h, |view, scratch| {
-                            let matches = if plan.needs_replay() {
+                            diagnostics.eligible_headers += 1;
+                            let (matches, header_only) = if plan.needs_replay() {
                                 if let Some(answer) = plan.header_decision(view, scratch) {
-                                    answer
+                                    (answer, true)
                                 } else {
                                     state.reset();
+                                    diagnostics.replayed_records += 1;
                                     replay_mainline(&mut replay, h, &mut state, cancel)?;
-                                    state.finish(view, scratch)?.0 == q::Truth::Yes
+                                    (state.finish(view, scratch)?.0 == q::Truth::Yes, false)
                                 }
                             } else {
                                 state.reset();
-                                state.finish(view, scratch)?.0 == q::Truth::Yes
+                                (state.finish(view, scratch)?.0 == q::Truth::Yes, true)
                             };
+                            if header_only {
+                                if matches {
+                                    diagnostics.header_accepted += 1;
+                                } else {
+                                    diagnostics.header_rejected += 1;
+                                }
+                            }
                             if matches {
+                                diagnostics.matches += 1;
                                 collector.push(chessdb_core_poc::GameId(u64::from(view.header.id())), view)?;
                             }
                             Ok(!collector.ordered_id_complete())
@@ -177,7 +210,7 @@ impl<'db> MetadataSession<'db> {
             }
         }
         cancel.check()?;
-        Ok(collector.finish())
+        Ok(q::MeasuredPage { page: collector.finish(), diagnostics })
     }
     /// Evaluate one eligible native record and return witnesses attributed
     /// to individual positive existential clauses. None means nonmembership,

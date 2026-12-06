@@ -734,3 +734,35 @@ fn shared_exact_start_and_terminal_predicates() {
         assert_eq!(ids(exact.and(mate.negate())), vec![1, 2, 3, 4]);
     }
 }
+
+#[test]
+fn shared_measured_id_resume_and_header_rejection() {
+    use cbvault::query::native_expression::{MetadataSession, contracts as q};
+    let source = twocbh_db("shared-diagnostics");
+    let db = Database::open(source.base()).unwrap();
+    let session = MetadataSession::new(&db).unwrap();
+    let c = q::Cancellation::default();
+    let all = q::Query::new(q::Expr::True);
+    let first = session.page_measured(&all, &q::PageRequest::new(1).unwrap(), c).unwrap();
+    assert_eq!(first.diagnostics.eligible_headers, 2);
+    let req = q::PageRequest::new(1).unwrap().after(first.page.next.unwrap());
+    let second = session.page_measured(&all, &req, c).unwrap();
+    assert_eq!(second.page.ids, vec![cbvault::query::GameId(2)]);
+    assert!(second.diagnostics.resumed_id_scan);
+    assert_eq!(second.diagnostics.eligible_headers, 2);
+    let counted = session.page_measured(&all, &req.with_total(), c).unwrap();
+    assert!(!counted.diagnostics.resumed_id_scan);
+    assert_eq!(counted.page.exact_total, Some(5));
+    let event = q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Text {
+        field: q::TextField::Event,
+        mode: TextMatch::Exact,
+        value: "missing-event-never-matches".into(),
+    }));
+    let terminal = q::Expr::atom(q::RecordAtom::Terminal(cbvault::query::Ending::Mate));
+    let empty = session
+        .page_measured(&q::Query::new(event.and(terminal)), &q::PageRequest::new(10).unwrap().with_total(), c)
+        .unwrap();
+    assert_eq!(empty.page.exact_total, Some(0));
+    assert_eq!(empty.diagnostics.header_rejected, 5);
+    assert_eq!(empty.diagnostics.replayed_records, 0);
+}
