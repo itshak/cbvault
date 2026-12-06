@@ -70,7 +70,7 @@ impl q::Capabilities for MetadataCapabilities {
         use q::annotation::{Criterion, Kind, Scope};
         matches!(p.scope, Scope::Any | Scope::Record)
             && match &p.criterion {
-                Criterion::Any | Criterion::Text { .. } | Criterion::Symbol(_) => true,
+                Criterion::Any | Criterion::Text { .. } | Criterion::WholeWord(_) | Criterion::Symbol(_) => true,
                 Criterion::Kind(k) => matches!(
                     k,
                     Kind::Text
@@ -431,6 +431,24 @@ impl<'db> MetadataSession<'db> {
         }
         cancel.check()?;
         Ok(collector.finish())
+    }
+    /// Visit borrowed logical annotations from one native record without
+    /// replaying moves. Native attachment indices are retained until a
+    /// canonical branch mapper is qualified. The callback is transient.
+    /// This raw reader does not apply query eligibility; callers selecting
+    /// records must enforce their explicit record scope.
+    pub fn visit_annotations(
+        &self,
+        id: GameId,
+        demand: q::annotation::Demand,
+        scratch: &mut Vec<u8>,
+        visit: impl FnMut(q::annotation::AnnotationRef<'_>) -> q::Result<()>,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<bool> {
+        cancel.check()?;
+        let native = u32::try_from(id).map_err(|_| q::QueryError::Invalid("record id outside native range"))?;
+        let h = self.db.header_ref(native)?;
+        visit_native_annotations(self.db, &h, scratch, demand, visit, cancel)
     }
     /// Evaluate one eligible native record and return witnesses attributed
     /// to individual positive existential clauses. None means nonmembership,
@@ -900,49 +918,56 @@ fn annotation_error(e: Error) -> q::QueryError {
         _ => q::QueryError::Undecodable("native annotation record"),
     }
 }
-fn observe_annotation(
-    scan: &mut q::annotation::Scan<'_>,
+/// Emit one borrowed logical annotation. Unresolved native move indices
+/// remain explicit until a separately qualified path mapper is supplied.
+fn emit_annotation(
     position: i32,
     annotation: cbvault_format::game::annotations::Annotation<'_>,
     format: &str,
     offset: u64,
-    scratch: &mut String,
+    demand: q::annotation::Demand,
+    visit: &mut impl FnMut(q::annotation::AnnotationRef<'_>) -> q::Result<()>,
     cancel: q::Cancellation<'_>,
-) -> std::result::Result<(), q::QueryError> {
+) -> q::Result<()> {
     use cbvault_format::game::annotations::{Annotation as A, Kind as K, decode};
-    use q::annotation::{AnnotationRef, Attachment, Kind, NativeProvenance, Value};
-    let attachment = match position {
-        -1 => Attachment::Record,
-        0.. => Attachment::UnresolvedMove,
-        _ => return Err(q::QueryError::Undecodable("annotation attachment")),
-    };
-    let mut observe = |value, code| {
-        scan.observe(
-            AnnotationRef { attachment, value, provenance: Some(NativeProvenance { format, code, offset }) },
-            scratch,
-            cancel,
-        )
+    use q::annotation::{AnnotationRef, Attachment, Kind, NativeProvenance, Placement, Value};
+    cancel.check()?;
+    let mut emit = |value, code, placement| {
+        let attachment = match position {
+            -1 => Attachment::Record,
+            0.. => Attachment::UnresolvedMove { stored_index: position as u32, placement },
+            _ => return Err(q::QueryError::Undecodable("annotation attachment")),
+        };
+        visit(AnnotationRef { attachment, value, provenance: Some(NativeProvenance { format, code, offset }) })
     };
     match annotation {
         A::Text { before, text, .. } => {
-            let decoded;
-            let t = if let Ok(t) = std::str::from_utf8(text) {
-                t
+            let code = if before { 0x82 } else { 2 };
+            let placement = if before { Placement::Before } else { Placement::After };
+            if demand.text {
+                let decoded;
+                let t = if let Ok(t) = std::str::from_utf8(text) {
+                    t
+                } else {
+                    decoded = decode(text);
+                    &decoded
+                };
+                emit(Value::Text(t), code, placement)?;
             } else {
-                decoded = decode(text);
-                &decoded
-            };
-            observe(Value::Text(t), if before { 0x82 } else { 2 })?;
+                emit(Value::Kind(Kind::Text), code, placement)?;
+            }
         }
         A::Symbols { on_move, on_position, prefix } => {
-            // A stored symbols item exists even when every slot is zero.
-            // Only nonzero NAGs can satisfy a concrete symbol predicate.
-            let nags = [u16::from(on_move), u16::from(on_position), u16::from(prefix)];
-            observe(Value::Symbols(&nags), 3)?;
+            if demand.symbols {
+                let nags = [u16::from(on_move), u16::from(on_position), u16::from(prefix)];
+                emit(Value::Symbols(&nags), 3, Placement::Unspecified)?;
+            } else {
+                emit(Value::Kind(Kind::Symbol), 3, Placement::Unspecified)?;
+            }
         }
-        A::Squares(_) => observe(Value::Kind(Kind::ColoredSquare), 4)?,
-        A::Arrows(_) => observe(Value::Kind(Kind::ColoredArrow), 5)?,
-        A::Other { code, .. } => observe(
+        A::Squares(_) => emit(Value::Kind(Kind::ColoredSquare), 4, Placement::Unspecified)?,
+        A::Arrows(_) => emit(Value::Kind(Kind::ColoredArrow), 5, Placement::Unspecified)?,
+        A::Other { code, .. } => emit(
             match K::of(code) {
                 K::Training => Value::Kind(Kind::Training),
                 K::Sound | K::Picture | K::Video | K::VideoStreamTime => Value::Kind(Kind::Multimedia),
@@ -956,9 +981,51 @@ fn observe_annotation(
                 _ => Value::OtherKnown,
             },
             code,
+            Placement::Unspecified,
         )?,
     }
     Ok(())
+}
+fn visit_native_annotations(
+    db: &Database,
+    header: &GameHeaderRef<'_>,
+    bytes: &mut Vec<u8>,
+    demand: q::annotation::Demand,
+    mut visit: impl FnMut(q::annotation::AnnotationRef<'_>) -> q::Result<()>,
+    cancel: q::Cancellation<'_>,
+) -> Result<bool> {
+    cancel.check()?;
+    let offset = db.annotation_offset(header)?;
+    // A resolved zero pointer means complete absence, not ineligibility.
+    if offset == 0 {
+        return Ok(true);
+    }
+    if let Some(h) = header.as_classic() {
+        let anns = db.annotations()?.of_ref(&h, db.wide(), bytes)?;
+        for item in anns.iter() {
+            let item = item?;
+            emit_annotation(item.position, item.annotation, "CBH", u64::from(item.offset), demand, &mut visit, cancel)?;
+        }
+    } else {
+        let segment =
+            db.annotations_segment()?.ok_or(q::QueryError::Undecodable("referenced annotation member missing"))?;
+        let frame = segment.record_into(offset, bytes)?;
+        let anns = cbvault_format::twocbh::Annotations::from_record(frame.record());
+        for item in anns.iter_items() {
+            let item = item?;
+            emit_annotation(
+                item.position,
+                item.annotation,
+                "2CBH",
+                u64::from(item.offset),
+                demand,
+                &mut visit,
+                cancel,
+            )?;
+        }
+    }
+    cancel.check()?;
+    Ok(true)
 }
 struct View<'a> {
     db: &'a Database,
@@ -975,61 +1042,30 @@ struct View<'a> {
     eco: Option<&'a str>,
     round: &'a str,
 }
-impl q::MetadataView for View<'_> {
-    fn annotation(
+impl q::annotation::BorrowedAnnotations for View<'_> {
+    fn visit_annotations(
         &self,
-        p: &q::annotation::Compiled,
-        scratch: &mut String,
-    ) -> std::result::Result<q::Truth, q::QueryError> {
-        self.cancel.check()?;
-        let mut scan = p.scan();
-        let offset = self.db.annotation_offset(&self.header).map_err(annotation_error)?;
-        if offset == 0 {
-            return Ok(scan.finish(true));
-        }
-        let mut bytes = self.annotation_scratch.borrow_mut();
-        if let Some(h) = self.header.as_classic() {
-            let anns = self
-                .db
-                .annotations()
-                .map_err(annotation_error)?
-                .of_ref(&h, self.db.wide(), &mut bytes)
-                .map_err(annotation_error)?;
-            for item in anns.iter() {
-                let item = item.map_err(annotation_error)?;
-                observe_annotation(
-                    &mut scan,
-                    item.position,
-                    item.annotation,
-                    "CBH",
-                    u64::from(item.offset),
-                    scratch,
-                    self.cancel,
-                )?;
-            }
-        } else {
-            let segment = self
-                .db
-                .annotations_segment()
-                .map_err(annotation_error)?
-                .ok_or(q::QueryError::Undecodable("referenced annotation member missing"))?;
-            let frame = segment.record_into(offset, &mut bytes).map_err(annotation_error)?;
-            let anns = cbvault_format::twocbh::Annotations::from_record(frame.record());
-            for item in anns.iter_items() {
-                let item = item.map_err(annotation_error)?;
-                observe_annotation(
-                    &mut scan,
-                    item.position,
-                    item.annotation,
-                    "2CBH",
-                    u64::from(item.offset),
-                    scratch,
-                    self.cancel,
-                )?;
-            }
-        }
-        self.cancel.check()?;
-        Ok(scan.finish(true))
+        demand: q::annotation::Demand,
+        visit: impl FnMut(q::annotation::AnnotationRef<'_>) -> q::Result<()>,
+        cancel: q::Cancellation<'_>,
+    ) -> q::Result<bool> {
+        visit_native_annotations(
+            self.db,
+            &self.header,
+            &mut self.annotation_scratch.borrow_mut(),
+            demand,
+            visit,
+            cancel,
+        )
+        .map_err(|e| match e {
+            NativeQueryError::Contract(e) => e,
+            NativeQueryError::Database(e) => annotation_error(e),
+        })
+    }
+}
+impl q::MetadataView for View<'_> {
+    fn annotation(&self, p: &q::annotation::Compiled, scratch: &mut String) -> q::Result<q::Truth> {
+        q::annotation::BorrowedAnnotations::evaluate(self, p, scratch, self.cancel)
     }
 
     fn text(&self, f: q::TextField) -> q::Fact<&str> {
