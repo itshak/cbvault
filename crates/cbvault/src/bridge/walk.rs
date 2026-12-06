@@ -336,13 +336,13 @@ impl GameBuf {
         &self.source
     }
 
-    /// The start position of the last game as FEN, or `None` for the standard
-    /// position — which is all but about 1,500 of the reference database's
-    /// games, and is therefore never rendered.
     /// Explicit variant of the last decoded start.
     pub fn start_chess960(&self) -> bool {
         self.start_chess960
     }
+
+    /// The start position of the last game as FEN, or `None` for the
+    /// standard start. Use `start_chess960()` to preserve variant identity.
     pub fn start_fen(&self) -> Option<&str> {
         (!self.fen.is_empty()).then_some(self.fen.as_str())
     }
