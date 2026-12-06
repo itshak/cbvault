@@ -1,6 +1,6 @@
 //! Shared material board semantics on both native decoder generations.
 use cbvault::bridge::Database;
-use cbvault::query::native_expression::{MetadataSession, contracts as q};
+use cbvault::query::{NativeQuerySession, contracts as q};
 use cbvault_fixtures::{
     classic::{self, Builder, Tok},
     twocbh,
@@ -53,7 +53,7 @@ fn material_composition_and_witnesses() {
     let b = twocbh_db("shared-material-2cbh");
     for path in [a.base(), b.base()] {
         let db = Database::open(path).unwrap();
-        let session = MetadataSession::new(&db).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
         let cancel = q::Cancellation::default();
         let req = q::PageRequest::new(10).unwrap().with_total();
         let ids = |expr| {
@@ -97,7 +97,7 @@ fn legacy_material_and_typed_membership_agree() {
     for path in [a.base(), b.base()] {
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
             let db = Database::open_with_mode(&path, mode).unwrap();
-            let session = MetadataSession::new(&db).unwrap();
+            let session = NativeQuerySession::new(&db).unwrap();
             for (white, black, last, length, expected) in [
                 (8, 8, 1, 1, vec![1, 2, 3]),
                 (7, 7, 40, 1, vec![1]),

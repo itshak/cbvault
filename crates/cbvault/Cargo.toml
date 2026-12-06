@@ -21,7 +21,7 @@ keywords = ["chess", "chessbase", "pgn", "2cbh", "ctg"]
 categories = ["games", "parser-implementations"]
 
 [dependencies]
-chessdb-core-poc = { package = "chessdb", version = "=0.1.0" }
+chessdb = { git = "https://github.com/itshak/chessdb.git", rev = "93af12d679a58d30bb6d12ff4c005ce1d55371a7" }
 cbvault-format.workspace = true
 cbvault-chess.workspace = true
 gigachess.workspace = true
@@ -64,5 +64,4 @@ harness = false
 workspace = true
 
 [features]
-shared-poc = []
-shared-active = ["chessdb-core-poc/active-lanes"]
+shared-active = ["chessdb/active-lanes"]

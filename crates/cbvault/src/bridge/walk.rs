@@ -201,6 +201,8 @@ pub struct GameBuf {
     site: String,
     annotator: String,
     source: String,
+    analysis_title: String,
+    analysis_author: String,
     /// The FEN of a set-up or Chess960 start. Only the games that do not start
     /// from the standard position ever touch it.
     fen: String,
@@ -483,6 +485,13 @@ impl GameBuf {
                     )
                 })?;
                 let frame = segment.record_view_into(header.annotations_offset(), &mut self.annotation)?;
+                if frame.tag() != cbvault_format::twocbh::annotations::ANNOTATION_TAG {
+                    return Err(Error::corrupt(
+                        &db.members().annotations,
+                        header.annotations_offset(),
+                        "unexpected annotation frame tag",
+                    ));
+                }
                 let native = cbvault_format::twocbh::Annotations::from_record(frame);
                 for item in native.iter_items() {
                     item?;
@@ -492,12 +501,25 @@ impl GameBuf {
         } else {
             (None, None)
         };
-        let GameBuf { white, black, event, site, annotator, source, fen, line, start_chess960, .. } = self;
+        let GameBuf {
+            white,
+            black,
+            event,
+            site,
+            annotator,
+            source,
+            analysis_title,
+            analysis_author,
+            fen,
+            line,
+            start_chess960,
+            ..
+        } = self;
         let start_fen = (!fen.is_empty()).then_some(fen.as_str());
         let mut game = game_ref(
             id,
             header,
-            Names { white, black, event, site, annotator, source },
+            Names { white, black, event, site, annotator, source, analysis_title, analysis_author },
             start_fen,
             *start_chess960,
             &line.moves,
@@ -546,6 +568,8 @@ pub fn game_ref<'a>(
         site: names.site,
         annotator: names.annotator,
         source: names.source,
+        analysis_title: names.analysis_title,
+        analysis_author: names.analysis_author,
         start_fen,
         start_chess960,
         moves,
@@ -573,6 +597,10 @@ pub struct Names<'a> {
     pub annotator: &'a str,
     /// The source, empty when there is none.
     pub source: &'a str,
+    /// Native analysis title; empty on ordinary games.
+    pub analysis_title: &'a str,
+    /// Native analysis author; empty on ordinary games.
+    pub analysis_author: &'a str,
 }
 
 impl GameBuf {
@@ -585,6 +613,8 @@ impl GameBuf {
             site: &self.site,
             annotator: &self.annotator,
             source: &self.source,
+            analysis_title: &self.analysis_title,
+            analysis_author: &self.analysis_author,
         }
     }
 }
@@ -599,6 +629,8 @@ impl GameBuf {
 /// decodes to the empty string and never to an error: a missing name is a tag
 /// the consumer stores as empty, not a game that fails.
 pub fn resolve_names(header: &GameHeaderRef<'_>, entities: &Entities, buf: &mut GameBuf) -> Result<()> {
+    buf.analysis_title.clear();
+    buf.analysis_author.clear();
     let w_id = if header.white() >= 0 { header.white() as u32 } else { 0 };
     let b_id = if header.black() >= 0 { header.black() as u32 } else { 0 };
     let t_id = if header.tournament() >= 0 { header.tournament() as u32 } else { 0 };
@@ -636,6 +668,8 @@ pub fn resolve_names_v2(
     buf.site.clear();
     buf.annotator.clear();
     buf.source.clear();
+    buf.analysis_title.clear();
+    buf.analysis_author.clear();
 
     if header.white() >= 0
         && let Some((last, first)) = entities.player_name_into(header.white(), &mut buf.native_entity_scratch)?
@@ -667,17 +701,18 @@ pub fn resolve_names_v2(
             if h.analysis_title() >= 0
                 && let Some(title) = entities.title(h.analysis_title())?
             {
-                buf.event.push_str(&title);
+                buf.analysis_title.push_str(&title);
             }
             if h.analysis_author() >= 0
                 && let Some((last, first)) =
                     entities.player_name_into(h.analysis_author(), &mut buf.native_entity_scratch)?
-                && buf.white.is_empty()
             {
-                buf.white.push_str(&last);
+                buf.analysis_author.push_str(&last);
                 if !first.is_empty() {
-                    buf.white.push_str(", ");
-                    buf.white.push_str(&first);
+                    if !buf.analysis_author.is_empty() {
+                        buf.analysis_author.push_str(", ");
+                    }
+                    buf.analysis_author.push_str(&first);
                 }
             }
         }
@@ -702,12 +737,11 @@ pub fn resolve_names_v2(
                 buf.annotator.push_str(&first);
             }
         }
-
-        if header.source() >= 0
-            && let Some(source) = entities.source_name_into(header.source(), &mut buf.native_entity_scratch)?
-        {
-            buf.source.push_str(&source);
-        }
+    }
+    if header.source() >= 0
+        && let Some(source) = entities.source_name_into(header.source(), &mut buf.native_entity_scratch)?
+    {
+        buf.source.push_str(&source);
     }
 
     Ok(())

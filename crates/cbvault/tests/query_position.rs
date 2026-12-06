@@ -1180,13 +1180,30 @@ fn nested_and_sibling_variation_persistence_in_both_generations() {
             length: 1,
             ..Default::default()
         };
-        let mut got = vec![];
-        let n =
-            cbvault::query::visit_position_occurrences(db, cbvault::query::GameId(1), &q, Default::default(), |h| {
-                assert!(h.well_formed());
-                got.push((h.variation.to_vec(), h.ply, h.next));
-            })
-            .unwrap();
+        use cbvault::query::{NativeQuerySession, contracts as typed};
+        let session = NativeQuerySession::new(db).unwrap();
+        let witnesses = |p: &PositionQuery| {
+            let fragment = typed::FragmentCondition::new(p.look_for.clone());
+            let window =
+                typed::Window::new(p.first, p.last, p.length, p.numbering, typed::VariationScope::AllVariations)
+                    .unwrap();
+            let query = typed::Query::new(typed::Expr::atom(typed::RecordAtom::Exists(
+                typed::PositionSearch::new(typed::Expr::atom(typed::BoardAtom::Fragment(fragment)), window).unwrap(),
+            )))
+            .with_projection(typed::Projection::AllWitnesses);
+            session
+                .record_witnesses(cbvault::query::GameId(1), &query, typed::Cancellation::default())
+                .unwrap()
+                .unwrap()
+                .into_iter()
+                .map(|w| {
+                    assert!(w.borrowed().well_formed());
+                    (w.variation, w.ply, w.next)
+                })
+                .collect::<Vec<_>>()
+        };
+        let got = witnesses(&q);
+        let n = got.len();
         assert_eq!(n, 5);
         assert_eq!(
             got.iter().map(|(p, ply, next)| (p.clone(), *ply, next.is_some())).collect::<Vec<_>>(),
@@ -1199,11 +1216,7 @@ fn nested_and_sibling_variation_persistence_in_both_generations() {
             ]
         );
         let q = PositionQuery { length: 3, ..q };
-        let mut got = vec![];
-        cbvault::query::visit_position_occurrences(db, cbvault::query::GameId(1), &q, Default::default(), |h| {
-            got.push((h.variation.to_vec(), h.ply, h.next))
-        })
-        .unwrap();
+        let got = witnesses(&q);
         assert_eq!(got, vec![(vec![2, 0, 1, 0], 5, None)]);
     }
     for (label, q, expected) in checks {

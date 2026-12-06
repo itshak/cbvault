@@ -1,6 +1,6 @@
 //! Generated cross-format annotation membership and borrowed evidence.
 use cbvault::bridge::{Database, ReadMode};
-use cbvault::query::native_expression::{MetadataSession, NativeQueryError, contracts as q};
+use cbvault::query::{NativeQueryError, NativeQuerySession, contracts as q};
 use cbvault_fixtures::{TempDb, classic, twocbh};
 use gigachess::Board;
 use q::annotation::{Attachment, Criterion, Demand, Kind, Placement, Predicate, Scope, Value};
@@ -62,7 +62,7 @@ fn native_fixture(corrupt: bool, label: &str) -> TempDb {
     temp
 }
 fn atom(scope: Scope, criterion: Criterion) -> q::Expr<q::RecordAtom> {
-    q::Expr::atom(q::RecordAtom::Annotation(Predicate { scope, criterion }))
+    q::Expr::atom(q::RecordAtom::Annotation(Predicate::new(scope, criterion)))
 }
 fn text(s: &str) -> Criterion {
     Criterion::Text { value: s.into(), mode: cbvault::query::TextMatch::Contains }
@@ -74,7 +74,7 @@ fn annotation_membership_and_borrowed_evidence_both_native_formats() {
     for path in [classic.base(), native.base()] {
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
             let db = Database::open_with_mode(&path, mode).unwrap();
-            let s = MetadataSession::new(&db).unwrap();
+            let s = NativeQuerySession::new(&db).unwrap();
             let c = q::Cancellation::default();
             let ids = |e| {
                 s.page(&q::Query::new(e), &q::PageRequest::new(20).unwrap().with_total(), c)
@@ -192,16 +192,13 @@ fn corrupt_referenced_annotations_are_not_absence_and_unrequested_reads_are_skip
     let native = native_fixture(true, "error");
     for path in [classic.base(), native.base()] {
         let db = Database::open(path).unwrap();
-        let s = MetadataSession::new(&db).unwrap();
+        let s = NativeQuerySession::new(&db).unwrap();
         let c = q::Cancellation::default();
         let req = q::PageRequest::new(20).unwrap().with_total();
         assert_eq!(s.page(&q::Query::new(q::Expr::True), &req, c).unwrap().exact_total, Some(3));
         let a = atom(Scope::Any, Criterion::Any);
         for e in [a.clone(), a.clone().negate()] {
-            assert!(matches!(
-                s.page(&q::Query::new(e), &req, c),
-                Err(NativeQueryError::Contract(q::QueryError::Undecodable(_)))
-            ));
+            assert!(matches!(s.page(&q::Query::new(e), &req, c), Err(NativeQueryError::Database(_))));
         }
         assert_eq!(s.page(&q::Query::new(q::Expr::False.and(a)), &req, c).unwrap().exact_total, Some(0));
     }
@@ -219,7 +216,7 @@ fn shared_reader_validates_whole_frame_and_keeps_absolute_provenance() {
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
             let db = Database::open_with_mode(fixture.base(), mode).unwrap();
             std::fs::rename(fixture.path(moves_ext), &hidden).unwrap();
-            let s = MetadataSession::new(&db).unwrap();
+            let s = NativeQuerySession::new(&db).unwrap();
             let c = q::Cancellation::default();
             let mut scratch = Vec::new();
             let mut expected = Vec::new();
@@ -294,7 +291,7 @@ fn modern_wrong_tag_unknown_type_and_missing_file_do_not_become_absence() {
         }
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
             let db = Database::open_with_mode(fixture.base(), mode).unwrap();
-            let s = MetadataSession::new(&db).unwrap();
+            let s = NativeQuerySession::new(&db).unwrap();
             let c = q::Cancellation::default();
             let query = atom(Scope::Any, Criterion::Any);
             assert_eq!(s.count(&q::Query::new(q::Expr::True), c).unwrap(), 3);
@@ -325,7 +322,7 @@ fn modern_zero_pointer_is_known_absence_without_annotation_member() {
     assert!(!temp.path(".2cba").exists());
     for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
         let db = Database::open_with_mode(temp.base(), mode).unwrap();
-        let s = MetadataSession::new(&db).unwrap();
+        let s = NativeQuerySession::new(&db).unwrap();
         let c = q::Cancellation::default();
         assert_eq!(
             db.visit_annotation_facts(1, &mut Vec::new(), |_| panic!("zero pointer")).unwrap(),
@@ -408,7 +405,7 @@ fn canonical_nested_sibling_and_terminal_attachments() {
     for fixture in [&classic, &modern] {
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
             let db = Database::open_with_mode(fixture.base(), mode).unwrap();
-            let s = MetadataSession::new(&db).unwrap();
+            let s = NativeQuerySession::new(&db).unwrap();
             let c = q::Cancellation::default();
             let mut got = Vec::new();
             s.visit_resolved_annotations(
@@ -527,7 +524,7 @@ fn native_kind_inventory_and_opaque_coverage() {
     for (fixture, classic) in [(&a, false), (&b, true)] {
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
             let db = Database::open_with_mode(fixture.base(), mode).unwrap();
-            let s = MetadataSession::new(&db).unwrap();
+            let s = NativeQuerySession::new(&db).unwrap();
             let c = q::Cancellation::default();
             for kind in kinds {
                 let e = atom(Scope::Any, Criterion::Kind(kind));
@@ -598,7 +595,7 @@ fn custom_start_nulls_and_boolean_position_material() {
     for fixture in [&a, &b] {
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
             let db = Database::open_with_mode(fixture.base(), mode).unwrap();
-            let s = MetadataSession::new(&db).unwrap();
+            let s = NativeQuerySession::new(&db).unwrap();
             let c = q::Cancellation::default();
             let mut got = Vec::new();
             s.visit_resolved_annotations(
@@ -707,7 +704,7 @@ fn wide_classic_annotation_zero_low_word_is_not_absent() {
     for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
         let db = Database::open_with_mode(fixture.base(), mode).unwrap();
         assert_eq!(db.annotation_offset(&db.header_ref(1).unwrap()).unwrap(), wide);
-        let s = MetadataSession::new(&db).unwrap();
+        let s = NativeQuerySession::new(&db).unwrap();
         let mut offsets = Vec::new();
         s.visit_annotations(
             cbvault::query::GameId(1),

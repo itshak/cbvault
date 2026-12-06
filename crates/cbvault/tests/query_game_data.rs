@@ -606,12 +606,12 @@ fn empty_required_sets_preserve_scan_counts_pages_and_cancellation() {
 
 #[test]
 fn shared_expression_native_header_pages() {
-    use cbvault::query::native_expression::{MetadataSession, NativeQueryError, contracts as q};
+    use cbvault::query::{NativeQueryError, NativeQuerySession, contracts as q};
     let classic = classic_db("shared-expression-classic");
     let native = twocbh_db("shared-expression-2cbh");
     for path in [classic.base(), native.base()] {
         let db = Database::open(path).unwrap();
-        let session = MetadataSession::new(&db).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
         let text = |field, value: &str| {
             q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Text {
                 field,
@@ -634,7 +634,7 @@ fn shared_expression_native_header_pages() {
             session.page(&query, &req, q::Cancellation::default()).unwrap().ids,
             vec![cbvault::query::GameId(4)]
         );
-        let other = MetadataSession::new(&db).unwrap();
+        let other = NativeQuerySession::new(&db).unwrap();
         assert_eq!(q::Cursor::decode(&wire, other.snapshot(), &query, None), Err(q::QueryError::StaleCursor));
         assert!(matches!(
             other.page(&query, &req, q::Cancellation::default()),
@@ -670,12 +670,12 @@ fn shared_expression_native_header_pages() {
 
 #[test]
 fn shared_native_temporal_mainline_witnesses() {
-    use cbvault::query::native_expression::{MetadataSession, contracts as q};
+    use cbvault::query::{NativeQuerySession, contracts as q};
     let classic = classic_db("shared-temporal-classic");
     let native = twocbh_db("shared-temporal-2cbh");
     for path in [classic.base(), native.base()] {
         let db = Database::open(path).unwrap();
-        let session = MetadataSession::new(&db).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
         let window =
             q::Window::new(1, 40, 1, cbvault::query::MoveNumbering::Relative, q::VariationScope::Mainline).unwrap();
         let board = |name| {
@@ -713,12 +713,12 @@ fn shared_native_temporal_mainline_witnesses() {
 
 #[test]
 fn shared_exact_start_and_terminal_predicates() {
-    use cbvault::query::native_expression::{MetadataSession, contracts as q};
+    use cbvault::query::{NativeQuerySession, contracts as q};
     let classic = classic_db("shared-exact-classic");
     let native = twocbh_db("shared-exact-2cbh");
     for path in [classic.base(), native.base()] {
         let db = Database::open(path).unwrap();
-        let session = MetadataSession::new(&db).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
         let w = q::Window::new(1, 1, 1, cbvault::query::MoveNumbering::Relative, q::VariationScope::Mainline).unwrap();
         let exact = q::Expr::atom(q::RecordAtom::Exists(
             q::PositionSearch::new(
@@ -741,10 +741,10 @@ fn shared_exact_start_and_terminal_predicates() {
 
 #[test]
 fn shared_measured_id_resume_and_header_rejection() {
-    use cbvault::query::native_expression::{MetadataSession, contracts as q};
+    use cbvault::query::{NativeQuerySession, contracts as q};
     let source = twocbh_db("shared-diagnostics");
     let db = Database::open(source.base()).unwrap();
-    let session = MetadataSession::new(&db).unwrap();
+    let session = NativeQuerySession::new(&db).unwrap();
     let c = q::Cancellation::default();
     let all = q::Query::new(q::Expr::True);
     let first = session.page_measured(&all, &q::PageRequest::new(1).unwrap(), c).unwrap();
@@ -773,14 +773,14 @@ fn shared_measured_id_resume_and_header_rejection() {
 
 #[test]
 fn shared_typed_metadata_nonempty_native_fixtures() {
-    use cbvault::query::native_expression::{MetadataSession, NativeQueryError, contracts as q};
+    use cbvault::query::{NativeQueryError, NativeQuerySession, contracts as q};
     use q::{MetadataAtom as M, RecordAtom};
     let classic = classic_db("typed-native-classic");
     let native = twocbh_db("typed-native-2cbh");
     for (db, is_2cbh) in
         [(Database::open(classic.base()).unwrap(), false), (Database::open(native.base()).unwrap(), true)]
     {
-        let session = MetadataSession::new(&db).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
         let page = |atom| {
             session.page(
                 &q::Query::new(q::Expr::atom(RecordAtom::Metadata(atom))),
@@ -826,7 +826,7 @@ fn shared_typed_metadata_nonempty_native_fixtures() {
     r[0x38..0x40].copy_from_slice(&source.to_le_bytes());
     b.write_to(&temp);
     let db = Database::open(temp.base()).unwrap();
-    let session = MetadataSession::new(&db).unwrap();
+    let session = NativeQuerySession::new(&db).unwrap();
     let query = q::Query::new(
         q::Expr::atom(RecordAtom::Metadata(M::Text {
             field: q::TextField::Source,
@@ -846,7 +846,7 @@ fn shared_typed_metadata_nonempty_native_fixtures() {
 
 #[test]
 fn shared_explorer_native_scores_ratings_terminal_and_cursor() {
-    use cbvault::query::native_expression::{MetadataSession, NativeQueryError, contracts as q};
+    use cbvault::query::{NativeQueryError, NativeQuerySession, contracts as q};
     let classic = classic_db("explorer-classic");
     let native = twocbh_db("explorer-2cbh");
     let start = Board::startpos();
@@ -863,7 +863,7 @@ fn shared_explorer_native_scores_ratings_terminal_and_cursor() {
     let terminal = q::ExactPosition::from_board(&end);
     for path in [classic.base(), native.base()] {
         let db = Database::open(path).unwrap();
-        let session = MetadataSession::new(&db).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
         let query = q::Query::new(q::Expr::True).with_sort(q::Sort::WhiteEloDescending);
         let req = q::PageRequest::new(1).unwrap().with_total();
         let cancel = q::Cancellation::default();
@@ -914,7 +914,7 @@ fn shared_explorer_native_scores_ratings_terminal_and_cursor() {
 /// A corrupt needed date is an error even under negation or presence tests.
 #[test]
 fn shared_date_distinguishes_corruption_and_absence() {
-    use cbvault::query::native_expression::{MetadataSession, NativeQueryError, contracts as q};
+    use cbvault::query::{NativeQueryError, NativeQuerySession, contracts as q};
     use q::{MetadataAtom as M, RecordAtom};
     for (year, month, day, corrupt) in [
         (0, 0, 0, false),
@@ -939,7 +939,7 @@ fn shared_date_distinguishes_corruption_and_absence() {
         b.write_to(&modern);
         for path in [classic.base(), modern.base()] {
             let db = Database::open(path).unwrap();
-            let s = MetadataSession::new(&db).unwrap();
+            let s = NativeQuerySession::new(&db).unwrap();
             let req = q::PageRequest::new(10).unwrap().with_total();
             let c = q::Cancellation::default();
             let range = M::Date(q::DateRange {

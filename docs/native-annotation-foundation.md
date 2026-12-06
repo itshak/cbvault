@@ -44,12 +44,12 @@ projection as complete original-source native coverage.
   ID, generation, resolved 64-bit annotation-record offset, frame-relative
   item offset (classic) or content-relative item offset (2CBH), native index.
   A zero **resolved** pointer is Absent; a readable empty frame is Present(0).
-* Typed reader: `MetadataSession::visit_annotations`. It uses the same
+* Typed reader: `NativeQuerySession::visit_annotations`. It uses the same
   validated raw reader; Demand selects text and/or symbols. No move replay.
   Native move indices are explicit UnresolvedMove values. Shared provenance
   offset is now absolute file item-start offset; classic type code is three
   bytes after the item start, modern type code is at the item start.
-* Navigation: `MetadataSession::visit_resolved_annotations` gathers only
+* Navigation: `NativeQuerySession::visit_resolved_annotations` gathers only
   referenced move indices, then resolves them in one selected native walk
   (no full game/PGN or variation tree materialization). It supplies borrowed
   canonical paths and record-relative plies; all payloads are still borrowed.
@@ -84,7 +84,7 @@ projection as complete original-source native coverage.
 Use the common contract re-export, not another enum or database abstraction:
 
 ```rust
-use cbvault::query::native_expression::{MetadataSession, contracts as q};
+use cbvault::query::{NativeQuerySession, contracts as q};
 use q::annotation::{Criterion, Kind, Predicate, Scope};
 let annotated = q::Expr::atom(q::RecordAtom::Annotation(Predicate {
     scope: Scope::Any,
@@ -96,7 +96,7 @@ let medal = q::Expr::atom(q::RecordAtom::Annotation(Predicate {
 }));
 let query = q::Query::new(annotated.and(medal));
 let cancel = q::Cancellation::default();
-let session = MetadataSession::new(&db)?;
+let session = NativeQuerySession::new(&db)?;
 let page = session.page(&query, &q::PageRequest::new(50)?.with_total(), cancel)?;
 for id in page.ids {
     session.visit_resolved_annotations(id, q::annotation::Demand::ALL,

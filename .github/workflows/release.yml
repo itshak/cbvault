@@ -1,17 +1,29 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Exact owner-approved release commit SHA
+        required: true
+        type: string
+      approval:
+        description: Enter PUBLISH to authorize publication of the selected release tag
+        required: true
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   publish:
     name: Build, Test & Publish to crates.io
+    if: inputs.approval == 'PUBLISH' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,7 +35,20 @@ jobs:
 
       - name: Verify Tag matches Cargo.toml version
         id: version
+        env:
+          APPROVED_REVISION: ${{ inputs.revision }}
         run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$APPROVED_REVISION"
+          # Registry releases may never ship experimental git dependencies.
+          python3 - <<'PYVERIFY'
+          import pathlib, tomllib
+          for p in [pathlib.Path("Cargo.toml"), *pathlib.Path("crates").glob("*/Cargo.toml")]:
+              obj = tomllib.loads(p.read_text())
+              assert not obj.get("patch"), f"unqualified development patch in {p}"
+              for key in ("dependencies", "dev-dependencies", "build-dependencies"):
+                  assert all(not isinstance(v, dict) or "git" not in v for v in obj.get(key, {}).values()), f"git dependency in {p}"
+          PYVERIFY
           # The version lives in [workspace.package], and the root manifest is a
           # *virtual* manifest, so `cargo read-manifest` cannot be used here: it
           # errors with "manifest path is a virtual manifest" (and is deprecated
@@ -172,11 +197,15 @@ jobs:
           echo "::group::Package ${{ steps.order.outputs.ORDER_ROOT }}"
           cargo package -p "${{ steps.order.outputs.ORDER_ROOT }}" --allow-dirty
           echo "::endgroup::"
+      - name: Obtain temporary crates.io token
+        if: steps.version.outputs.PUBLISH == 'true'
+        id: crates-token
+        uses: rust-lang/crates-io-auth-action@v1
       - name: Publish to crates.io
         if: steps.version.outputs.PUBLISH == 'true'
         run: |
           if [ -z "${CARGO_REGISTRY_TOKEN:-}" ]; then
-            echo "::error::CARGO_REGISTRY_TOKEN secret is not set in GitHub repository settings."
+            echo "::error::Trusted Publishing token unavailable."
             exit 1
           fi
           VERSION="${{ steps.version.outputs.VERSION }}"
@@ -226,7 +255,7 @@ jobs:
             wait_for_index "$crate" "$VERSION"
           done
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-token.outputs.token }}
 
       # GitHub's standard GITHUB_TOKEN may not have repository-administration
       # permission. When available, REPO_ADMIN_TOKEN can update the About field;

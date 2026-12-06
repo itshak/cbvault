@@ -9,8 +9,8 @@ use crate::bridge::{GameHeaderRef, search::SelectedReplay};
 use cbvault_chess::decode::MoveSink;
 use gigachess::Board;
 
-pub use chessdb_core_poc::metadata::Ending;
-use chessdb_core_poc::metadata::matches_ending;
+pub use chessdb::metadata::Ending;
+use chessdb::metadata::matches_ending;
 
 /// The sink of an ending-only query: the final main-line board.
 struct FinalBoard<'a> {

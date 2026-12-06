@@ -319,7 +319,7 @@ struct V2Chunk {
 
 struct V2Row {
     header: cbvault_format::twocbh::GameHeader,
-    names: [(usize, usize); 7],
+    names: [(usize, usize); 9],
     moves: (usize, usize),
     keys: (usize, usize),
     annotated: bool,
@@ -428,6 +428,8 @@ impl V2Chunk {
                 game.annotator,
                 game.source,
                 game.start_fen.unwrap_or(""),
+                game.analysis_title,
+                game.analysis_author,
             ]
             .map(|value| v2_push_text(&mut self.text, value));
             let moves = (self.moves.len(), game.moves.len());
@@ -457,6 +459,9 @@ fn v2_read_annotations<'a>(
         .annotations_segment()?
         .ok_or_else(|| Error::corrupt(&db.members().annotations, offset, "referenced 2CBA missing"))?;
     let frame = seg.record_into(offset, scratch)?;
+    if frame.record().tag() != cbvault_format::twocbh::annotations::ANNOTATION_TAG {
+        return Err(Error::corrupt(&db.members().annotations, offset, "unexpected annotation frame tag"));
+    }
     let anns = cbvault_format::twocbh::Annotations::from_record(frame.record());
     for item in anns.iter_items() {
         item?;
@@ -509,6 +514,8 @@ fn v2_deliver(
                     site: v2_span_text(t, row.names[3]),
                     annotator: v2_span_text(t, row.names[4]),
                     source: v2_span_text(t, row.names[5]),
+                    analysis_title: v2_span_text(t, row.names[7]),
+                    analysis_author: v2_span_text(t, row.names[8]),
                 };
                 let fen = v2_span_text(t, row.names[6]);
                 let mut game = game_ref(

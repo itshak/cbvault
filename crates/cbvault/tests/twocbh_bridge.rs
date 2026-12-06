@@ -298,7 +298,9 @@ fn test_twocbh_analysis_record_recipe_6_1() {
     let mut buf = GameBuf::new();
     let game = db.game(1, &mut buf).expect("read analysis record");
     assert_eq!(game.id, 1);
-    assert_eq!(game.event, "Scotch Game Analysis");
+    assert_eq!(game.analysis_title, "Scotch Game Analysis");
+    assert_eq!(game.analysis_author, "Kasparov, Garry");
+    assert!(game.event.is_empty() && game.white.is_empty());
     assert_eq!(game.moves.len(), 4);
     assert_eq!(game.header.played_date().year(), 2024);
     assert_eq!(game.header.played_date().month(), 11);

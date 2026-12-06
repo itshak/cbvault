@@ -87,7 +87,7 @@ try:
         for mode in ("mapped","positioned"):
             for case in cases:
                 arms={"candidate":a.candidate}
-                if case not in scoped: arms["p0"]=a.p0
+                arms["p0"]=a.p0
                 sweep(fmt,db,mode,case,arms,typed,"typed")
             for case in legacy:
                 sweep(fmt,db,mode,case,{"candidate":a.candidate_cli,"qualified":a.qualified_cli},cli,"legacy")

@@ -309,7 +309,7 @@ impl Compiled {
             return straight || swapped;
         }
         let result = header.result();
-        chessdb_core_poc::metadata::players_match(straight, swapped, true, white_won(result), black_won(result))
+        chessdb::metadata::players_match(straight, swapped, true, white_won(result), black_won(result))
     }
 
     fn date_ok<H: Head>(&self, header: &H) -> bool {
@@ -333,7 +333,7 @@ impl Compiled {
             return true;
         }
         let (w, b) = header.elo();
-        chessdb_core_poc::metadata::elo_matches(self.elo, self.elo_difference, w, b)
+        chessdb::metadata::elo_matches(self.elo, self.elo_difference, w, b)
     }
 
     fn result_ok(&self, result: GameResult) -> bool {

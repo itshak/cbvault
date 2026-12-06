@@ -29,7 +29,7 @@ Its condition is the shared MaterialCondition. The dialog combines Position
 and Material independently; simultaneous matching is available through one
 typed Exists with a conjunction of board atoms.
 
-The experimental native_expression::MetadataSession exposes page, count,
+The experimental native::NativeQuerySession exposes page, count,
 opening_statistics, opening_count, opening_rows, opening_page and record_witnesses.
 Use the independent count and statistics operations rather than requiring them
 on every ranked page. Optional exact totals are explicitly requested. Cursors

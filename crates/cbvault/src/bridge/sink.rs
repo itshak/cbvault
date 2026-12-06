@@ -363,6 +363,10 @@ pub struct GameRef<'a> {
     pub annotator: &'a str,
     /// The game's source, empty when it has none.
     pub source: &'a str,
+    /// Native analysis title; empty on ordinary games.
+    pub analysis_title: &'a str,
+    /// Native analysis author, not a player or annotator.
+    pub analysis_author: &'a str,
     /// The position the game starts from, as FEN; `None` for the standard
     /// start, which is all but about 1,500 games of the reference database and
     /// is therefore never rendered.

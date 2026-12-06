@@ -5,7 +5,7 @@ use cbvault_format::game::{
     RecordKind,
     annotations::{Annotation, Kind},
 };
-use chessdb_core_poc::query as q;
+use chessdb::query as q;
 use gigachess::Board;
 
 /// Native attachment identity, before resolving the move tree.
@@ -93,6 +93,20 @@ impl Database {
         h: &GameHeaderRef<'_>,
         scratch: &mut Vec<u8>,
         mut visit: impl FnMut(AnnotationFact<'_>) -> std::result::Result<(), E>,
+        check: impl FnMut() -> std::result::Result<(), E>,
+    ) -> std::result::Result<AnnotationRead, E> {
+        self.visit_prepared_annotation_facts(h, scratch, false, |_| Ok(()), |f, _| visit(f), check)
+    }
+
+    // Validate one borrowed frame, gather distinct move indices if needed,
+    // then deliver from the same frame (no second read/checksum/validation).
+    pub(crate) fn visit_prepared_annotation_facts<E: From<Error>, T>(
+        &self,
+        h: &GameHeaderRef<'_>,
+        scratch: &mut Vec<u8>,
+        resolve: bool,
+        prepare: impl FnOnce(&[u32]) -> std::result::Result<T, E>,
+        mut visit: impl FnMut(AnnotationFact<'_>, &T) -> std::result::Result<(), E>,
         mut check: impl FnMut() -> std::result::Result<(), E>,
     ) -> std::result::Result<AnnotationRead, E> {
         check()?;
@@ -105,23 +119,45 @@ impl Database {
             return Ok(AnnotationRead::Absent);
         }
         let invalid = || Error::corrupt(self.base(), offset, "invalid annotation attachment");
-        let mut emit = |position, item_offset, annotation| {
-            visit(AnnotationFact {
-                game: id,
-                generation: self.generation(),
-                record_offset: offset,
-                item_offset,
-                attachment: attachment(position).ok_or_else(invalid)?,
-                annotation,
-            })
+        let mut emit = |position, item_offset, annotation, prepared: &T| {
+            visit(
+                AnnotationFact {
+                    game: id,
+                    generation: self.generation(),
+                    record_offset: offset,
+                    item_offset,
+                    attachment: attachment(position).ok_or_else(invalid)?,
+                    annotation,
+                },
+                prepared,
+            )
+        };
+        let mut indices = Vec::new();
+        let mut collect = |position| -> std::result::Result<(), E> {
+            if resolve && let Some(AnnotationAttachment::StoredMove(index)) = attachment(position) {
+                if indices.len() >= 65_536 {
+                    return Err(Error::corrupt(self.base(), offset, "annotation index limit").into());
+                }
+                indices.push(index);
+            }
+            Ok(())
         };
         if let Some(classic) = h.as_classic() {
             let record = self.annotations()?.of_ref(&classic, self.wide(), scratch)?;
             // Classic of_ref has already validated all item framing.
+            if resolve {
+                for item in record.iter() {
+                    check()?;
+                    collect(item?.position)?;
+                }
+            }
+            indices.sort_unstable();
+            indices.dedup();
+            let prepared = prepare(&indices)?;
             for item in record.iter() {
                 check()?;
                 let i = item?;
-                emit(i.position, i.offset, i.annotation)?;
+                emit(i.position, i.offset, i.annotation, &prepared)?;
             }
             Ok(AnnotationRead::Present(record.count()))
         } else {
@@ -136,15 +172,20 @@ impl Database {
             let mut count = 0u32;
             for item in record.iter_items() {
                 check()?;
-                if attachment(item?.position).is_none() {
+                let position = item?.position;
+                if attachment(position).is_none() {
                     return Err(invalid().into());
                 }
+                collect(position)?;
                 count = count.checked_add(1).ok_or_else(invalid)?;
             }
+            indices.sort_unstable();
+            indices.dedup();
+            let prepared = prepare(&indices)?;
             for item in record.iter_items() {
                 check()?;
                 let i = item?;
-                emit(i.position, i.offset, i.annotation)?;
+                emit(i.position, i.offset, i.annotation, &prepared)?;
             }
             Ok(AnnotationRead::Present(count))
         }
@@ -158,8 +199,9 @@ impl Database {
         if !matches!(h.kind(), RecordKind::Game | RecordKind::Analysis) {
             return Err(Error::corrupt(self.base(), 0, "record not eligible for attachment resolution"));
         }
-        let mut found =
-            self.resolve_annotation_indices(&h, &[stored_index], q::Cancellation::default()).map_err(|e| match e {
+        let mut found = self
+            .resolve_annotation_indices(&mut SelectedReplay::new(self), &h, &[stored_index], q::Cancellation::default())
+            .map_err(|e| match e {
                 ResolveError::Native(e) => e,
                 ResolveError::Contract(_) => Error::corrupt(self.base(), 0, "annotation attachment resource limit"),
             })?;
@@ -170,6 +212,7 @@ impl Database {
     // and duplicate input is handled by the caller; no move tree is allocated.
     pub(crate) fn resolve_annotation_indices(
         &self,
+        replay: &mut SelectedReplay<'_>,
         h: &GameHeaderRef<'_>,
         indices: &[u32],
         cancel: q::Cancellation<'_>,
@@ -194,7 +237,7 @@ impl Database {
             cancel,
             path_bytes: 0,
         };
-        SelectedReplay::new(self).walk(*h, &mut sink)?;
+        replay.walk(*h, &mut sink)?;
         cancel.check()?;
         if sink.invalid {
             return Err(Error::corrupt(self.base(), 0, "annotation attachment path or resource limit").into());

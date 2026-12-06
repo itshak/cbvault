@@ -1,6 +1,5 @@
-//! Experimental shared metadata expressions, native header-only execution.
-//! Uses existing folded entity caches and bounded classic/2CBH header windows.
-//! No move replay, full game materialization or serialized bridge.
+//! Native ChessDB query execution over classic CBH and 2CBH databases.
+//! Header-first execution, selective native replay and borrowed annotation facts.
 use super::names::{self, FoldedTable, Table};
 use crate::bridge::{
     Database, GameHeaderRef,
@@ -10,8 +9,7 @@ use cbvault_format::{
     error::Error,
     game::{Eco, Head, ROUND_TEXT_BYTES, RecordKind, round_text},
 };
-pub use chessdb_core_poc::query as contracts;
-use contracts as q;
+use chessdb::query as q;
 use std::{
     collections::hash_map::RandomState,
     hash::BuildHasher,
@@ -69,10 +67,35 @@ impl std::error::Error for NativeQueryError {
 type Result<T> = std::result::Result<T, NativeQueryError>;
 
 /// Supported metadata fields, scope and sorts for this execution slice.
-pub struct MetadataCapabilities {
+pub struct NativeCapabilities {
     twocbh: bool,
 }
-impl q::Capabilities for MetadataCapabilities {
+impl q::Capabilities for NativeCapabilities {
+    fn record_atom(&self, atom: &q::RecordAtom) -> bool {
+        matches!(
+            atom,
+            q::RecordAtom::Metadata(_)
+                | q::RecordAtom::Annotation(_)
+                | q::RecordAtom::Exists(_)
+                | q::RecordAtom::Terminal(_)
+        )
+    }
+    fn board_atom(&self, atom: &q::BoardAtom) -> bool {
+        matches!(
+            atom,
+            q::BoardAtom::Exact(_)
+                | q::BoardAtom::Material(_)
+                | q::BoardAtom::Fragment(_)
+                | q::BoardAtom::RoleCount { .. }
+                | q::BoardAtom::PawnMask { .. }
+        )
+    }
+    fn variation_scope(&self, scope: q::VariationScope) -> bool {
+        matches!(scope, q::VariationScope::Mainline | q::VariationScope::AllVariations)
+    }
+    fn projection(&self, projection: q::Projection) -> bool {
+        matches!(projection, q::Projection::Ids | q::Projection::FirstWitnessPerClause | q::Projection::AllWitnesses)
+    }
     fn annotation_inventory(&self) -> q::annotation::Inventory {
         q::annotation::Inventory::NativeSource
     }
@@ -153,13 +176,25 @@ impl HeaderPredicate for Eligible {
 /// Session-local cursor identity. CBVault has no MVCC: callers must keep
 /// source files immutable throughout the session. No persistent cursor,
 /// external-write detection or cross-open snapshot equivalence is promised.
-pub struct MetadataSession<'db> {
+pub struct NativeQuerySession<'db> {
     db: &'db Database,
     snapshot: q::Snapshot,
 }
+impl q::QuerySession for NativeQuerySession<'_> {
+    type Error = NativeQueryError;
+    fn snapshot(&self) -> q::Snapshot {
+        self.snapshot()
+    }
+    fn capabilities(&self) -> impl q::Capabilities + '_ {
+        self.capabilities()
+    }
+    fn page(&self, query: &q::Query, request: &q::PageRequest, cancel: q::Cancellation<'_>) -> Result<q::Page> {
+        self.page(query, request, cancel)
+    }
+}
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 static SESSION_NAMESPACE: OnceLock<u64> = OnceLock::new();
-impl<'db> MetadataSession<'db> {
+impl<'db> NativeQuerySession<'db> {
     /// Bind a new in-process query session to an immutable open database.
     pub fn new(db: &'db Database) -> Result<Self> {
         let serial = loop {
@@ -185,8 +220,8 @@ impl<'db> MetadataSession<'db> {
         self.snapshot
     }
     /// Semantic support, not a guarantee of indexed acceleration.
-    pub fn capabilities(&self) -> MetadataCapabilities {
-        MetadataCapabilities { twocbh: self.db.entity_source().as_twocbh().is_some() }
+    pub fn capabilities(&self) -> NativeCapabilities {
+        NativeCapabilities { twocbh: self.db.entity_source().as_twocbh().is_some() }
     }
     /// Execute a validated query with bounded result storage. The initial
     /// temporal slice supports mainline and variation-local clauses; metadata-only
@@ -210,7 +245,7 @@ impl<'db> MetadataSession<'db> {
         let first_id = if let Some(after) = resume {
             if after.0 >= u64::from(self.db.records()) {
                 // Validate the query even if the cursor exhausts the range.
-                let plan = q::ReplayPlan::new(query, &self.capabilities(), true)?;
+                let plan = q::ReplayPlan::new(query, &self.capabilities())?;
                 return Ok(q::MeasuredPage {
                     page: collector.finish(),
                     diagnostics: q::ExecutionDiagnostics {
@@ -254,10 +289,10 @@ impl<'db> MetadataSession<'db> {
         query: &q::Query,
         first_id: u32,
         cancel: q::Cancellation<'_>,
-        mut accept: impl FnMut(GameId, &View<'_>) -> Result<bool>,
+        mut accept: impl FnMut(GameId, &View<'_, '_>) -> Result<bool>,
     ) -> Result<q::ExecutionDiagnostics> {
         cancel.check()?;
-        let plan = q::ReplayPlan::new(query, &self.capabilities(), true)?;
+        let plan = q::ReplayPlan::new(query, &self.capabilities())?;
         let mut diagnostics = q::ExecutionDiagnostics {
             header_only: !plan.needs_replay() && !query.references_annotations(),
             ..Default::default()
@@ -325,7 +360,7 @@ impl<'db> MetadataSession<'db> {
                 break;
             }
             if !complete {
-                return Err(q::QueryError::Backend.into());
+                return Err(q::QueryError::Backend("native query execution").into());
             }
         }
         cancel.check()?;
@@ -370,7 +405,7 @@ impl<'db> MetadataSession<'db> {
         let selection = query.clone().with_sort(q::Sort::Id);
         self.page(&selection, &q::PageRequest::count_only(), cancel)?
             .exact_total
-            .ok_or_else(|| q::QueryError::Backend.into())
+            .ok_or_else(|| q::QueryError::Backend("native query execution").into())
     }
     /// Bounded ranked first-occurrence rows with an optional exact total.
     pub fn opening_rows(
@@ -437,7 +472,7 @@ impl<'db> MetadataSession<'db> {
                 break;
             }
             if !complete {
-                return Err(q::QueryError::Backend.into());
+                return Err(q::QueryError::Backend("native query execution").into());
             }
         }
         cancel.check()?;
@@ -459,7 +494,16 @@ impl<'db> MetadataSession<'db> {
         cancel.check()?;
         let native = u32::try_from(id).map_err(|_| q::QueryError::Invalid("record id outside native range"))?;
         let h = self.db.header_ref(native)?;
-        visit_native_annotations(self.db, &h, scratch, demand, false, visit, cancel)
+        visit_native_annotations(
+            self.db,
+            &h,
+            scratch,
+            &mut AnnotationTopology::new(self.db),
+            demand,
+            false,
+            visit,
+            cancel,
+        )
     }
     /// Visit borrowed annotations with canonical move paths and record-relative
     /// plies. Only the requested native attachment indices are replayed.
@@ -476,19 +520,28 @@ impl<'db> MetadataSession<'db> {
         cancel.check()?;
         let native = u32::try_from(id).map_err(|_| q::QueryError::Invalid("record id outside native range"))?;
         let h = self.db.header_ref(native)?;
-        visit_native_annotations(self.db, &h, scratch, demand, true, visit, cancel)
+        visit_native_annotations(
+            self.db,
+            &h,
+            scratch,
+            &mut AnnotationTopology::new(self.db),
+            demand,
+            true,
+            visit,
+            cancel,
+        )
     }
     /// Evaluate one eligible native record and return witnesses attributed
     /// to individual positive existential clauses. None means nonmembership,
     /// Some(empty) means membership without a positive witness.
     pub fn record_witnesses(
         &self,
-        id: chessdb_core_poc::GameId,
+        id: chessdb::GameId,
         query: &q::Query,
         cancel: q::Cancellation<'_>,
     ) -> Result<Option<Vec<q::Witness>>> {
         cancel.check()?;
-        let plan = q::ReplayPlan::new(query, &self.capabilities(), true)?;
+        let plan = q::ReplayPlan::new(query, &self.capabilities())?;
         let native = u32::try_from(id).map_err(|_| q::QueryError::Invalid("record id outside native range"))?;
         let h = self.db.header_ref(native)?;
         if !Eligible(query.eligibility()).accepts(native, &h) {
@@ -496,6 +549,10 @@ impl<'db> MetadataSession<'db> {
         }
         let mut values = HeaderValues::new(self.db, query, cancel)?;
         let mut state = plan.state();
+        let rejected = values.with_view(h, |view, scratch| Ok(plan.header_decision(view, scratch) == Some(false)))?;
+        if rejected {
+            return Ok(None);
+        }
         if plan.needs_replay() {
             replay_mainline(&mut crate::bridge::search::SelectedReplay::new(self.db), h, &mut state, cancel)?;
         }
@@ -509,13 +566,15 @@ impl<'db> MetadataSession<'db> {
 struct HeaderValues<'db, 'c> {
     db: &'db Database,
     cancel: q::Cancellation<'c>,
-    annotation_scratch: std::cell::RefCell<Vec<u8>>,
+    annotation_scratch: std::cell::RefCell<AnnotationScratch<'db>>,
     players: Option<&'db FoldedTable>,
     tournaments: Option<&'db FoldedTable>,
     annotators: Option<&'db FoldedTable>,
     sources: Option<&'db FoldedTable>,
-    flags: Option<std::collections::BTreeMap<i64, u8>>,
+    flags: Option<&'db std::collections::BTreeMap<i64, u8>>,
     twocbh: bool,
+    needs_eco: bool,
+    needs_round: bool,
     white: String,
     black: String,
     annotator: String,
@@ -529,7 +588,7 @@ impl<'db, 'c> HeaderValues<'db, 'c> {
         Ok(Self {
             db,
             cancel,
-            annotation_scratch: std::cell::RefCell::new(Vec::new()),
+            annotation_scratch: std::cell::RefCell::new(AnnotationScratch::new(db)),
             players: if flags.players { Some(names::cached(db, Table::Player, &cancelled)?) } else { None },
             tournaments: if flags.tournaments { Some(names::cached(db, Table::Tournament, &cancelled)?) } else { None },
             annotators: if query.references(q::Field::Text(q::TextField::Annotator)) {
@@ -548,13 +607,19 @@ impl<'db, 'c> HeaderValues<'db, 'c> {
                 None
             },
             twocbh: db.entity_source().as_twocbh().is_some(),
+            needs_eco: query.references(q::Field::Text(q::TextField::Eco)),
+            needs_round: query.references(q::Field::Text(q::TextField::Round)),
             white: String::new(),
             black: String::new(),
             annotator: String::new(),
             scratch: String::new(),
         })
     }
-    fn with_view<R>(&mut self, h: GameHeaderRef<'_>, f: impl FnOnce(&View<'_>, &mut String) -> Result<R>) -> Result<R> {
+    fn with_view<R>(
+        &mut self,
+        h: GameHeaderRef<'_>,
+        f: impl FnOnce(&View<'_, '_>, &mut String) -> Result<R>,
+    ) -> Result<R> {
         let w = player(self.players, h.white(), self.twocbh, &mut self.white);
         let b = player(self.players, h.black(), self.twocbh, &mut self.black);
         let (event, site) = tournament(self.tournaments, h.tournament(), self.twocbh);
@@ -568,10 +633,15 @@ impl<'db, 'c> HeaderValues<'db, 'c> {
                 q::Fact::Value,
             )
         });
-        let eco = h.eco().code_text();
+        let eco = if self.needs_eco { h.eco().code_text() } else { None };
         let mut round = [0; ROUND_TEXT_BYTES];
-        let (r, s) = h.round();
-        let round = round_text(r, s, &mut round);
+        let round = if self.needs_round {
+            let (r, s) = h.round();
+            round_text(r, s, &mut round)
+        } else {
+            ""
+        };
+        self.annotation_scratch.get_mut().reset_record();
         let view = View {
             db: self.db,
             cancel: self.cancel,
@@ -587,11 +657,15 @@ impl<'db, 'c> HeaderValues<'db, 'c> {
             eco: eco.as_ref().and_then(|v| std::str::from_utf8(v).ok()),
             round,
         };
-        f(&view, &mut self.scratch)
+        let result = f(&view, &mut self.scratch);
+        if let Some(e) = self.annotation_scratch.get_mut().error.take() {
+            return Err(e.into());
+        }
+        result
     }
 }
 use cbvault_chess::decode::MoveSink;
-use chessdb_core_poc::{GameId, OccurrenceRef};
+use chessdb::{GameId, OccurrenceRef};
 use gigachess::Board;
 /// Native decoder feeds the shared evaluator at each pre-move endpoint.
 /// The terminal endpoint is emitted on resume/end, including empty lines.
@@ -680,7 +754,7 @@ impl ReplaySink<'_, '_, '_> {
         } else {
             match (b, self.labels) {
                 (Some(b), Some(labels)) => self.state.observe_native(b, labels, endpoint),
-                _ => Err(q::QueryError::Backend),
+                _ => Err(q::QueryError::Backend("native query execution")),
             }
         };
         if let Err(e) = result {
@@ -721,11 +795,11 @@ impl MoveSink for ReplaySink<'_, '_, '_> {
             return;
         }
         let Some(base) = self.ply.checked_sub(1) else {
-            self.error = Some(q::QueryError::Backend);
+            self.error = Some(q::QueryError::Backend("native query execution"));
             return;
         };
         let Some(local) = base.checked_sub(self.base) else {
-            self.error = Some(q::QueryError::Backend);
+            self.error = Some(q::QueryError::Backend("native query execution"));
             return;
         };
         let mut path = self.path.clone();
@@ -751,7 +825,7 @@ impl MoveSink for ReplaySink<'_, '_, '_> {
             return;
         }
         let Some(branch) = self.pending.pop() else {
-            self.error = Some(q::QueryError::Backend);
+            self.error = Some(q::QueryError::Backend("native query execution"));
             return;
         };
         if let Err(e) = self.state.restore_prefix(&branch.prefix) {
@@ -842,7 +916,7 @@ fn replay_material(
         return Err(q::QueryError::ResourceLimit.into());
     }
     sink.terminal();
-    Ok(sink.state.ok_or(q::QueryError::Backend)?.found())
+    Ok(sink.state.ok_or(q::QueryError::Backend("native query execution"))?.found())
 }
 
 fn replay_mainline(
@@ -940,9 +1014,9 @@ fn tournament(table: Option<&FoldedTable>, id: i64, twocbh: bool) -> (q::Fact<&s
         None => (absent(id, twocbh), absent(id, twocbh)),
     }
 }
-fn annotation_error(e: Error) -> q::QueryError {
+fn annotation_error(e: &Error) -> q::QueryError {
     match e {
-        Error::Io { .. } => q::QueryError::Backend,
+        Error::Io { .. } => q::QueryError::Backend("native query execution"),
         _ => q::QueryError::Undecodable("native annotation record"),
     }
 }
@@ -984,7 +1058,7 @@ fn emit_annotation(
             },
             _ => return Err(q::QueryError::Undecodable("annotation attachment")),
         };
-        visit(AnnotationRef { attachment, value, provenance: Some(NativeProvenance { format, code, offset }) })
+        visit(AnnotationRef::new(attachment, value, Some(NativeProvenance::new(format, code, offset))))
     };
     match fact.annotation {
         A::Text { before, text, .. } => {
@@ -1032,10 +1106,47 @@ fn emit_annotation(
     }
     Ok(())
 }
+struct AnnotationTopology<'db> {
+    replay: crate::bridge::search::SelectedReplay<'db>,
+    indices: Vec<u32>,
+    resolved: Vec<Option<crate::bridge::ResolvedAnnotationMove>>,
+    ready: bool,
+}
+impl<'db> AnnotationTopology<'db> {
+    fn new(db: &'db Database) -> Self {
+        Self {
+            replay: crate::bridge::search::SelectedReplay::new(db),
+            indices: Vec::new(),
+            resolved: Vec::new(),
+            ready: false,
+        }
+    }
+    fn reset_record(&mut self) {
+        self.ready = false;
+        self.indices.clear();
+        self.resolved.clear();
+    }
+}
+struct AnnotationScratch<'db> {
+    bytes: Vec<u8>,
+    topology: AnnotationTopology<'db>,
+    error: Option<Error>,
+}
+impl<'db> AnnotationScratch<'db> {
+    fn new(db: &'db Database) -> Self {
+        Self { bytes: Vec::new(), topology: AnnotationTopology::new(db), error: None }
+    }
+    fn reset_record(&mut self) {
+        self.topology.reset_record();
+        self.error = None;
+    }
+}
+#[allow(clippy::too_many_arguments)]
 fn visit_native_annotations(
     db: &Database,
     header: &GameHeaderRef<'_>,
     bytes: &mut Vec<u8>,
+    topology: &mut AnnotationTopology<'_>,
     demand: q::annotation::Demand,
     resolve: bool,
     mut visit: impl FnMut(q::annotation::AnnotationRef<'_>) -> q::Result<()>,
@@ -1043,40 +1154,33 @@ fn visit_native_annotations(
 ) -> Result<bool> {
     use crate::bridge::{AnnotationAttachment, annotation_view::ResolveError};
     cancel.check()?;
-    let mut indices = Vec::new();
-    let resolved = if resolve {
-        db.visit_annotation_facts_for_header(
-            header,
-            bytes,
-            |fact| {
-                if let AnnotationAttachment::StoredMove(index) = fact.attachment {
-                    if indices.len() >= 65_536 {
-                        return Err(NativeQueryError::from(q::QueryError::ResourceLimit));
-                    }
-                    indices.push(index);
-                }
-                Ok::<(), NativeQueryError>(())
-            },
-            || Ok(cancel.check()?),
-        )?;
-        indices.sort_unstable();
-        indices.dedup();
-        db.resolve_annotation_indices(header, &indices, cancel).map_err(|e| match e {
-            ResolveError::Native(e) => NativeQueryError::Database(e),
-            ResolveError::Contract(e) => NativeQueryError::Contract(e),
-        })?
-    } else {
-        Vec::new()
-    };
-    db.visit_annotation_facts_for_header(
+    db.visit_prepared_annotation_facts(
         header,
         bytes,
-        |fact| {
-            let m = match fact.attachment {
-                AnnotationAttachment::StoredMove(index) => {
-                    indices.binary_search(&index).ok().and_then(|i| resolved[i].as_ref())
+        resolve,
+        |indices| {
+            if resolve && !topology.ready {
+                topology.resolved = db
+                    .resolve_annotation_indices(&mut topology.replay, header, indices, cancel)
+                    .map_err(|e| match e {
+                        ResolveError::Native(e) => NativeQueryError::Database(e),
+                        ResolveError::Contract(e) => NativeQueryError::Contract(e),
+                    })?;
+                topology.indices.extend_from_slice(indices);
+                topology.ready = true;
+            }
+            Ok::<_, NativeQueryError>(if resolve {
+                Some((&topology.indices[..], &topology.resolved[..]))
+            } else {
+                None
+            })
+        },
+        |fact, resolved| {
+            let m = match (fact.attachment, resolved) {
+                (AnnotationAttachment::StoredMove(index), Some((indices, results))) => {
+                    indices.binary_search(&index).ok().and_then(|i| results[i].as_ref())
                 }
-                AnnotationAttachment::Record => None,
+                _ => None,
             };
             emit_annotation(fact, m, demand, &mut visit, cancel)?;
             Ok::<(), NativeQueryError>(())
@@ -1086,10 +1190,10 @@ fn visit_native_annotations(
     cancel.check()?;
     Ok(true)
 }
-struct View<'a> {
+struct View<'a, 'db> {
     db: &'a Database,
     cancel: q::Cancellation<'a>,
-    annotation_scratch: &'a std::cell::RefCell<Vec<u8>>,
+    annotation_scratch: &'a std::cell::RefCell<AnnotationScratch<'db>>,
     header: GameHeaderRef<'a>,
     white: q::Fact<&'a str>,
     black: q::Fact<&'a str>,
@@ -1101,50 +1205,46 @@ struct View<'a> {
     eco: Option<&'a str>,
     round: &'a str,
 }
-impl q::annotation::BorrowedAnnotations for View<'_> {
+impl q::annotation::BorrowedAnnotations for View<'_, '_> {
     fn visit_annotations(
         &self,
         demand: q::annotation::Demand,
         visit: impl FnMut(q::annotation::AnnotationRef<'_>) -> q::Result<()>,
         cancel: q::Cancellation<'_>,
     ) -> q::Result<bool> {
-        visit_native_annotations(
-            self.db,
-            &self.header,
-            &mut self.annotation_scratch.borrow_mut(),
-            demand,
-            false,
-            visit,
-            cancel,
-        )
-        .map_err(|e| match e {
-            NativeQueryError::Contract(e) => e,
-            NativeQueryError::Database(e) => annotation_error(e),
+        self.read_annotations(demand, false, visit, cancel)
+    }
+}
+impl View<'_, '_> {
+    fn read_annotations(
+        &self,
+        demand: q::annotation::Demand,
+        resolve: bool,
+        visit: impl FnMut(q::annotation::AnnotationRef<'_>) -> q::Result<()>,
+        cancel: q::Cancellation<'_>,
+    ) -> q::Result<bool> {
+        let mut state = self.annotation_scratch.borrow_mut();
+        let AnnotationScratch { bytes, topology, error } = &mut *state;
+        visit_native_annotations(self.db, &self.header, bytes, topology, demand, resolve, visit, cancel).map_err(|e| {
+            match e {
+                NativeQueryError::Contract(e) => e,
+                NativeQueryError::Database(e) => {
+                    let portable = annotation_error(&e);
+                    *error = Some(e);
+                    portable
+                }
+            }
         })
     }
 }
-impl q::MetadataView for View<'_> {
+impl q::MetadataView for View<'_, '_> {
     fn annotation(&self, p: &q::annotation::Compiled, scratch: &mut String) -> q::Result<q::Truth> {
         use q::annotation::Scope;
-        if matches!(p.predicate().scope, Scope::MainlineMove | Scope::VariationMove) {
-            let mut scan = p.scan();
-            let complete = visit_native_annotations(
-                self.db,
-                &self.header,
-                &mut self.annotation_scratch.borrow_mut(),
-                p.demand(),
-                true,
-                |item| scan.observe(item, scratch, self.cancel),
-                self.cancel,
-            )
-            .map_err(|e| match e {
-                NativeQueryError::Contract(e) => e,
-                NativeQueryError::Database(e) => annotation_error(e),
-            })?;
-            Ok(scan.finish(complete))
-        } else {
-            q::annotation::BorrowedAnnotations::evaluate(self, p, scratch, self.cancel)
-        }
+        let resolve = matches!(p.predicate().scope, Scope::MainlineMove | Scope::VariationMove);
+        let mut scan = p.scan();
+        let complete =
+            self.read_annotations(p.demand(), resolve, |item| scan.observe(item, scratch, self.cancel), self.cancel)?;
+        Ok(scan.finish(complete))
     }
 
     fn text(&self, f: q::TextField) -> q::Fact<&str> {

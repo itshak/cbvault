@@ -24,9 +24,9 @@
 #[cfg(test)]
 use gigachess::{Color, Role};
 
-pub use chessdb_core_poc::{Fragment, Man, MoveNumbering, PositionQuery};
+pub use chessdb::{Fragment, Man, MoveNumbering, PositionQuery};
 
-pub(crate) use chessdb_core_poc::matcher::{Pattern, Tracker};
+pub(crate) use chessdb::matcher::{Pattern, Tracker};
 
 #[cfg(test)]
 mod tests {
@@ -127,7 +127,7 @@ mod tests {
         q.look_for = frag(&[("e1", Man::Piece(W, Role::King))]);
         assert!(q.validate().is_ok());
         q.sacrifice = true;
-        assert!(matches!(q.validate(), Err(chessdb_core_poc::ValidationError::Unsupported(_))));
+        assert!(matches!(q.validate(), Err(chessdb::ValidationError::Unsupported(_))));
     }
 
     #[test]

@@ -2,7 +2,7 @@
 use super::{Database, GameBuf, search::SelectedReplay};
 use cbvault_chess::decode::MoveSink;
 use cbvault_format::{error::Error, game::RecordKind};
-use chessdb_core_poc::{BorrowedVariations, GameId, VariationLine};
+use chessdb::{BorrowedVariations, GameId, VariationLine};
 use gigachess::Board;
 use std::path::Path;
 

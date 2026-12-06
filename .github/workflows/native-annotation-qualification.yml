@@ -1,7 +1,7 @@
 name: Native annotation qualification
 on:
   push:
-    branches: [experiment/coordinated-annotation-native, experiment/p0-annotation-convergence, release/0.5.0-chessdb]
+    branches: [experiment/coordinated-annotation-native, experiment/p0-annotation-convergence, release/0.5.0-chessdb, experiment/cbvault-v05-final-native]
 permissions:
   contents: read
 concurrency:
@@ -21,12 +21,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: f27a74a8b4b1520fd4cc507f959e202a7298d638
+          ref: e98d8c510040808ef33489167b572e164fb43d42
           path: qualified-src
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 84fa1103a61888af556b607dea2b2db86d89801a
+          ref: e98d8c510040808ef33489167b572e164fb43d42
           path: p0-src
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@master
@@ -46,7 +46,6 @@ jobs:
       - name: Build equivalent native query and legacy arms
         run: |
           set -euo pipefail
-          cp crates/cbvault/examples/annotation_query_workload.rs p0-src/crates/cbvault/examples/
           cargo build --locked --release -p cbvault --example annotation_query_workload --manifest-path p0-src/Cargo.toml --target-dir "$RUNNER_TEMP/p0-target"
           cargo build --locked --release -p cbvault-cli --manifest-path qualified-src/Cargo.toml --target-dir "$RUNNER_TEMP/qualified-target"
           cargo build --locked --release -p cbvault --example annotation_query_workload --target-dir "$RUNNER_TEMP/candidate-target"

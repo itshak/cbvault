@@ -1696,17 +1696,21 @@ impl Iterator for RecordBatch<'_> {
     }
 }
 
-impl chessdb_core_poc::BorrowedRecords for Database {
+impl chessdb::BorrowedRecords for Database {
     type Error = cbvault_format::error::Error;
     type Scratch = GameBuf;
     type Header<'a> = GameHeaderRef<'a>;
     type Record<'a> = GameRef<'a>;
-    fn header(&self, id: chessdb_core_poc::GameId) -> Result<Self::Header<'_>> {
+    fn header(&self, id: chessdb::GameId) -> Result<Self::Header<'_>> {
         let id = u32::try_from(id).map_err(|_| Error::corrupt(self.base(), 0, "record id outside native range"))?;
         self.header_ref(id)
     }
-    fn record<'a>(&'a self, id: chessdb_core_poc::GameId, scratch: &'a mut GameBuf) -> Result<Self::Record<'a>> {
+    fn record<'a>(&'a self, id: chessdb::GameId, scratch: &'a mut GameBuf) -> Result<Self::Record<'a>> {
         let id = u32::try_from(id).map_err(|_| Error::corrupt(self.base(), 0, "record id outside native range"))?;
-        self.game(id, scratch)
+        let h = self.header_ref(id)?;
+        if h.is_deleted() || !matches!(h.kind(), RecordKind::Game | RecordKind::Analysis) {
+            return Err(Error::corrupt(self.base(), u64::from(id), "record not eligible for borrowed playable access"));
+        }
+        self.game_with_header(h, scratch, scratch.wants_annotations())
     }
 }

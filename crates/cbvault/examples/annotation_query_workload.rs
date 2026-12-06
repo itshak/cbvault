@@ -1,12 +1,12 @@
 //! Native query membership and count benchmark, portable to P0's 84fa110.
 #![allow(missing_docs)]
 use cbvault::bridge::{Database, ReadMode};
-use cbvault::query::native_expression::{MetadataSession, contracts as q};
+use cbvault::query::{NativeQuerySession, contracts as q};
 use q::annotation::{Criterion, Kind, Predicate, Scope};
 use std::time::Instant;
 
 fn annotation(scope: Scope, criterion: Criterion) -> q::Expr<q::RecordAtom> {
-    q::Expr::atom(q::RecordAtom::Annotation(Predicate { scope, criterion }))
+    q::Expr::atom(q::RecordAtom::Annotation(Predicate::new(scope, criterion)))
 }
 
 fn main() {
@@ -17,7 +17,7 @@ fn main() {
         _ => panic!("mode"),
     };
     let db = Database::open_with_mode(&args[1], mode).unwrap();
-    let s = MetadataSession::new(&db).unwrap();
+    let s = NativeQuerySession::new(&db).unwrap();
     let c = q::Cancellation::default();
     let any = || annotation(Scope::Any, Criterion::Any);
     let kind = |k| annotation(Scope::Any, Criterion::Kind(k));

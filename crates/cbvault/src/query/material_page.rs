@@ -1,7 +1,7 @@
 //! Legacy dialog transport for the canonical shared Material predicate.
 use super::{MoveNumbering, QueryError, QueryResult};
-use chessdb_core_poc::material::Material;
-use chessdb_core_poc::query as q;
+use chessdb::material::Material;
+use chessdb::query as q;
 use gigachess::Board;
 pub use q::{Count, MaterialCondition, PawnFlags, SideMaterial};
 

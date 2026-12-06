@@ -30,7 +30,6 @@ mod header;
 mod material_page;
 mod material_parse;
 pub(crate) mod names;
-mod occurrence;
 mod position;
 mod scan;
 mod text;
@@ -39,12 +38,11 @@ use cbvault_format::error::Error;
 
 use crate::bridge::Database;
 
-pub use chessdb_core_poc::parse::{ParseError, parse_fragment, parse_range};
-pub use chessdb_core_poc::{GameId, OccurrenceRef, ReadSearch};
+pub use chessdb::parse::{ParseError, parse_fragment, parse_range};
+pub use chessdb::{GameId, OccurrenceRef};
 pub use ending::Ending;
 pub use material_page::{Count, MaterialCondition, MaterialPage, PawnFlags, SideMaterial};
 pub use material_parse::{parse_material_side, parse_pawn_flags};
-pub use occurrence::{OccurrenceOptions, visit_position_occurrences};
 pub use position::{Fragment, Man, MoveNumbering, PositionQuery};
 pub use scan::{
     Found, QueryPagePlan, QueryPlan, SearchOptions, search, search_with, search_with_context, search_with_filter,
@@ -53,9 +51,9 @@ pub use text::TextMatch;
 
 // The portable query is a concrete shared nominal type. Resolved native
 // bridge filters are passed explicitly to the native plan instead.
-pub use chessdb_core_poc::metadata::MetadataQuery as GameDataQuery;
-pub(crate) use chessdb_core_poc::metadata::date_key as key;
-pub use chessdb_core_poc::metadata::{
+pub use chessdb::metadata::MetadataQuery as GameDataQuery;
+pub(crate) use chessdb::metadata::date_key as key;
+pub use chessdb::metadata::{
     AnyText, DateRange, EcoCode, EcoRange, EloDifference, EloMode, EloQuery, Endings, MetadataQuery, PartialDate,
     PlayerName, RecordScope, ResultSet, TextsMatch, TimeControl,
 };
@@ -99,11 +97,11 @@ impl From<Error> for QueryError {
     }
 }
 
-impl From<chessdb_core_poc::ValidationError> for QueryError {
-    fn from(e: chessdb_core_poc::ValidationError) -> Self {
+impl From<chessdb::ValidationError> for QueryError {
+    fn from(e: chessdb::ValidationError) -> Self {
         match e {
-            chessdb_core_poc::ValidationError::Invalid(s) => Self::Invalid(s),
-            chessdb_core_poc::ValidationError::Unsupported(s) => Self::Unsupported(s),
+            chessdb::ValidationError::Invalid(s) => Self::Invalid(s),
+            chessdb::ValidationError::Unsupported(s) => Self::Unsupported(s),
         }
     }
 }
@@ -117,5 +115,7 @@ pub fn check(db: &Database, query: &GameDataQuery) -> QueryResult<()> {
     header::Compiled::new(db, query).map(|_| ())
 }
 
-/// Experimental shared expression execution; not a stable public API.
-pub mod native_expression;
+/// Native ChessDB query session.
+mod native;
+pub use chessdb::query as contracts;
+pub use native::{NativeCapabilities, NativeQueryError, NativeQuerySession};

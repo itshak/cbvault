@@ -249,7 +249,7 @@ pub enum PlayerSide {
 /// variant: [`Range::at_least`] is `Some(min), None`, so
 /// [`Filter::WhiteEloAtLeast`] and [`Filter::WhiteEloBetween`] answer the same
 /// question through one comparison and one code path to test.
-pub use chessdb_core_poc::metadata::Range;
+pub use chessdb::metadata::Range;
 
 /// A predicate over one header record, in its resolved form.
 ///

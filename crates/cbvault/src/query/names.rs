@@ -36,6 +36,7 @@ const BATCH_BYTES: usize = 256 << 10;
 #[derive(Debug, Default)]
 pub(crate) struct NameCache {
     tables: [std::sync::OnceLock<FoldedTable>; 4],
+    tournament_flags: std::sync::OnceLock<std::collections::BTreeMap<i64, u8>>,
 }
 
 #[derive(Debug, Default)]
@@ -205,13 +206,20 @@ pub(crate) fn tournaments_with(
 
 /// Read native event flags only for a query that references time control.
 /// Missing slots remain distinct from decoded flags of zero.
-pub(crate) fn tournament_flags(
-    db: &Database,
+pub(crate) fn tournament_flags<'a>(
+    db: &'a Database,
     cancelled: &impl Fn() -> bool,
-) -> super::QueryResult<std::collections::BTreeMap<i64, u8>> {
+) -> super::QueryResult<&'a std::collections::BTreeMap<i64, u8>> {
     let Some(entities) = db.entity_source().as_twocbh() else {
         return Err(super::QueryError::Unsupported("classic time control"));
     };
+    if cancelled() {
+        return Err(super::QueryError::Cancelled);
+    }
+    let slot = &db.query_names.tournament_flags;
+    if let Some(flags) = slot.get() {
+        return Ok(flags);
+    }
     let count = entities.stored_count(twocbh::entities::TOURNAMENT);
     let mut flags = std::collections::BTreeMap::new();
     batched(count, cancelled, |range, buf, at| {
@@ -226,5 +234,5 @@ pub(crate) fn tournament_flags(
     if cancelled() {
         return Err(super::QueryError::Cancelled);
     }
-    Ok(flags)
+    Ok(slot.get_or_init(|| flags))
 }

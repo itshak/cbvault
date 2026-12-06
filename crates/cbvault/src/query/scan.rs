@@ -63,19 +63,9 @@ impl HeaderPredicate for LiveTournamentSetAndElo<'_> {
     }
 }
 
-pub use chessdb_core_poc::SearchOptions;
+pub use chessdb::SearchOptions;
 /// Native search membership and completion counters.
-pub type Found = chessdb_core_poc::Membership<u32>;
-
-// Optional static-dispatch trait directly on the native Database.
-impl chessdb_core_poc::ReadSearch<GameDataQuery> for Database {
-    type Id = u32;
-    type Error = QueryError;
-    #[inline]
-    fn search(&self, q: &GameDataQuery, opts: SearchOptions<'_>) -> QueryResult<Found> {
-        search_with(self, q, opts)
-    }
-}
+pub type Found = chessdb::Membership<u32>;
 
 /// Every game of `db` matching `query`, on `threads` threads.
 pub fn search(db: &Database, query: &GameDataQuery, threads: usize) -> QueryResult<Found> {
