@@ -1,0 +1,65 @@
+name: Native annotation qualification
+on:
+  push:
+    branches: [experiment/coordinated-annotation-native]
+permissions:
+  contents: read
+concurrency:
+  group: native-annotation-qualification-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [smoke, rich]
+    env:
+      TIER: ${{ matrix.tier }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: f27a74a8b4b1520fd4cc507f959e202a7298d638
+          path: qualified-src
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 84fa1103a61888af556b607dea2b2db86d89801a
+          path: p0-src
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97.1'
+      - name: Fetch and verify public corpus
+        run: |
+          set -euo pipefail
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > "$RUNNER_TEMP/member-hashes.json"
+          python3 - <<'PY'
+          import json, os, pathlib
+          m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]
+          assert json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"member-hashes.json").read_text()) == m["members"]
+          PY
+      - name: Build equivalent native query and legacy arms
+        run: |
+          set -euo pipefail
+          cp crates/cbvault/examples/annotation_query_workload.rs p0-src/crates/cbvault/examples/
+          cargo build --locked --release -p cbvault --example annotation_query_workload --manifest-path p0-src/Cargo.toml --target-dir "$RUNNER_TEMP/p0-target"
+          cargo build --locked --release -p cbvault-cli --manifest-path qualified-src/Cargo.toml --target-dir "$RUNNER_TEMP/qualified-target"
+          cargo build --locked --release -p cbvault --example annotation_query_workload --target-dir "$RUNNER_TEMP/candidate-target"
+          cargo build --locked --release -p cbvault-cli --target-dir "$RUNNER_TEMP/candidate-target"
+      - name: Paired native annotation and qualified search regression
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark-report
+          { rustc --version; uname -a; lscpu; git rev-parse HEAD; for arm in qualified p0; do echo "$arm"; git -C "$arm-src" rev-parse HEAD; done; } > benchmark-report/environment.txt
+          python3 scripts/bench-corpus/annotation-query-bench.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --candidate "$RUNNER_TEMP/candidate-target/release/examples/annotation_query_workload" --p0 "$RUNNER_TEMP/p0-target/release/examples/annotation_query_workload" --candidate-cli "$RUNNER_TEMP/candidate-target/release/cbvault" --qualified-cli "$RUNNER_TEMP/qualified-target/release/cbvault" --report benchmark-report/annotations.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-annotation-qualification-${{ matrix.tier }}-${{ github.run_id }}
+          path: benchmark-report/
+          retention-days: 14
