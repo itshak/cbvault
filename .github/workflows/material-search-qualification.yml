@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tier: [smoke, standard]
+        tier: [smoke, rich]
     env:
       TIER: ${{ matrix.tier }}
     steps:
@@ -54,6 +54,17 @@ jobs:
           mkdir -p benchmark-report
           { rustc --version; uname -a; lscpu; git rev-parse HEAD; } > benchmark-report/environment.txt
           python3 scripts/bench-corpus/material-bench.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --baseline "$RUNNER_TEMP/baseline-target/release/cbvault" --contributor "$RUNNER_TEMP/contributor-target/release/cbvault" --candidate "$RUNNER_TEMP/candidate-target/release/cbvault" --report benchmark-report/material.json
+      - name: Independent python-chess material oracle
+        if: matrix.tier == 'smoke'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/audit-venv"
+          "$RUNNER_TEMP/audit-venv/bin/pip" install --no-cache-dir -r scripts/requirements-position-audit.txt
+          for ext in cbh 2cbh; do
+            db="$RUNNER_TEMP/native/realistic-25000.$ext"
+            cli="$RUNNER_TEMP/candidate-target/release/cbvault"
+            "$cli" pgn "$db" "$RUNNER_TEMP/audit-$ext.pgn" --from 1 --to 512 --threads 1
+            "$RUNNER_TEMP/audit-venv/bin/python" scripts/bench-corpus/material-oracle.py --pgn "$RUNNER_TEMP/audit-$ext.pgn" --cli "$cli" --db "$db" --first-id 1 --expected-games 512 --report "benchmark-report/oracle-$ext.json"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

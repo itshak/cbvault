@@ -4,7 +4,10 @@ import argparse
 import json
 from pathlib import Path
 import statistics
-from position_bench import run, CASES as POSITION_CASES
+import runpy
+
+_position = runpy.run_path(str(Path(__file__).with_name("position-bench.py")))
+run, POSITION_CASES = _position["run"], _position["CASES"]
 
 MATERIAL = {
     "rook": ["--white-material", "Q0 R1 M0", "--black-material", "Q0 R1 M0"],
@@ -28,7 +31,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     for flag in ("candidate", "baseline", "contributor", "fixtures", "report"):
         p.add_argument("--" + flag, type=Path, required=True)
-    p.add_argument("--tier", choices=["smoke", "standard"], required=True)
+    p.add_argument("--tier", choices=["smoke", "rich", "standard"], required=True)
     p.add_argument("--repetitions", type=int, default=5)
     a = p.parse_args()
     manifest = json.loads(Path(__file__).with_name("native-manifest.json").read_text())["tiers"][a.tier]
