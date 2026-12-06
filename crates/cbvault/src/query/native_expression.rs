@@ -277,10 +277,11 @@ impl ReplaySink<'_, '_, '_> {
         }
     }
     fn terminal(&mut self) {
-        if !self.done && !self.state.decided() {
-            if let Some(b) = self.last {
-                self.endpoint(&b, None);
-            }
+        if !self.done
+            && !self.state.decided()
+            && let Some(b) = self.last
+        {
+            self.endpoint(&b, None);
         }
         self.done = true;
     }
