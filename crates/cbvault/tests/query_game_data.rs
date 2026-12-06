@@ -766,3 +766,76 @@ fn shared_measured_id_resume_and_header_rejection() {
     assert_eq!(empty.diagnostics.header_rejected, 5);
     assert_eq!(empty.diagnostics.replayed_records, 0);
 }
+
+#[test]
+fn shared_typed_metadata_nonempty_native_fixtures() {
+    use cbvault::query::native_expression::{MetadataSession, NativeQueryError, contracts as q};
+    use q::{MetadataAtom as M, RecordAtom};
+    let classic = classic_db("typed-native-classic");
+    let native = twocbh_db("typed-native-2cbh");
+    for (db, is_2cbh) in
+        [(Database::open(classic.base()).unwrap(), false), (Database::open(native.base()).unwrap(), true)]
+    {
+        let session = MetadataSession::new(&db).unwrap();
+        let page = |atom| {
+            session.page(
+                &q::Query::new(q::Expr::atom(RecordAtom::Metadata(atom))),
+                &q::PageRequest::new(10).unwrap().with_total(),
+                q::Cancellation::default(),
+            )
+        };
+        let ids = |atom| page(atom).unwrap().ids.into_iter().map(|id| id.0).collect::<Vec<_>>();
+        assert_eq!(ids(M::Score(q::Score::BothLost)), vec![4]);
+        assert_eq!(ids(M::Score(q::Score::Draw)), vec![3]);
+        assert_eq!(
+            ids(M::Date(q::DateRange {
+                from: Some(q::PartialDate { year: 2026, month: Some(1), day: None }),
+                to: Some(q::PartialDate { year: 2026, month: Some(1), day: None })
+            })),
+            vec![3]
+        );
+        assert_eq!(
+            ids(M::Text { field: q::TextField::Annotator, mode: TextMatch::Contains, value: "Kasparov".into() }),
+            vec![3]
+        );
+        if is_2cbh {
+            assert_eq!(ids(M::TimeControl(q::TimeControl::Blitz)), vec![3, 4]);
+            assert_eq!(ids(M::TimeControl(q::TimeControl::Classical)), vec![1, 2, 5]);
+        } else {
+            assert!(matches!(
+                page(M::TimeControl(q::TimeControl::Blitz)),
+                Err(NativeQueryError::Contract(q::QueryError::Unsupported(_)))
+            ));
+        }
+    }
+    let temp = cbvault_fixtures::TempDb::create("typed-source-rapid");
+    let mut b = twocbh::Builder::new();
+    let white = b.player("White", "A");
+    let black = b.player("Black", "B");
+    let tournament = b.tournament_with_type("Rapid", "Place", 0, 0x40);
+    let source = b.source("Archive");
+    let mut board = Board::startpos();
+    let moves = b.moves(1, &twocbh::words(&mut board, "e2e4"));
+    let r = b.game(moves);
+    twocbh::set_entities(r, white, black, tournament);
+    r[0x30..0x38].copy_from_slice(&(-1i64).to_le_bytes());
+    r[0x38..0x40].copy_from_slice(&source.to_le_bytes());
+    b.write_to(&temp);
+    let db = Database::open(temp.base()).unwrap();
+    let session = MetadataSession::new(&db).unwrap();
+    let query = q::Query::new(
+        q::Expr::atom(RecordAtom::Metadata(M::Text {
+            field: q::TextField::Source,
+            mode: TextMatch::Exact,
+            value: "Archive".into(),
+        }))
+        .and(q::Expr::atom(RecordAtom::Metadata(M::TimeControl(q::TimeControl::Rapid)))),
+    );
+    assert_eq!(
+        session
+            .page(&query, &q::PageRequest::new(10).unwrap().with_total(), q::Cancellation::default())
+            .unwrap()
+            .exact_total,
+        Some(1)
+    );
+}
