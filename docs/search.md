@@ -55,7 +55,7 @@ Texts are compared case-insensitively and with the accents of Latin letters
 removed, so `gonzalez` finds `González` and the decomposed Latin spelling. Canonical Unicode decomposition and recomposition also equate composed/decomposed non-Latin spellings without dropping non-Latin accents. This is lowercasing with the documented Latin expansions and Greek sigma equivalence, not full Unicode case folding.
 
 A bridge `Filter` can be added as one more criterion with
-`GameDataQuery::extra`.
+`QueryPlan::new_with_filter` or `search_with_filter` in this candidate (the v0.4.0 field was `GameDataQuery::extra`).
 
 ## The "Position" page
 
@@ -129,22 +129,22 @@ diagnostics, not universal speed gates.
 
 ## The "Material" page
 
-`GameDataQuery::material` (a `MaterialQuery`) adds the "Material" page: how
+**Unreleased candidate.** `MaterialPage` adds the "Material" page: how
 many men of each kind each side has, and the shape of the pawns, at some point
 of the main line. It combines with the fields above and with the "Position"
 page; each page keeps its own window and both must hold. The rules follow
 ChessBase's own help (the "Material search" page of the ChessBase 18 help and
 the ChessBase 9 workshop articles), and what that help leaves open was settled
-by counts measured with ChessBase on Mega Database 2026 (below).
+by independent membership and semantic checks, with historical contributor measurements below.
 
 ```bash
 # Rook endings, any pawns (the dialog: Q 0, R 1, B 0, N 0 on both sides).
 cbvault search "Mega Database 2026.2cbh" --white-material "Q0 R1 B0 N0" --black-material "Q0 R1 B0 N0"
-# Black has a pawn for the exchange.
+# Black has one fewer rook and one more pawn than White.
 cbvault search "Mega Database 2026.2cbh" --material-flags difference --black-material "R-1 P1"
 ```
 
-| Dialog | `MaterialQuery` | `cbvault search` | Meaning |
+| Dialog | `MaterialPage.condition` (unless window) | `cbvault search` | Meaning |
 |---|---|---|---|
 | Q, R, B, N, P boxes | `white`, `black` (`SideMaterial`, each box an `Option<Count>`) | `--white-material "Q0 R1 P0..8"` | Minimum and maximum of that man. An empty box accepts any number |
 | Minor pieces | `minors` | `M` | Bishops and knights together |
@@ -159,7 +159,7 @@ cbvault search "Mega Database 2026.2cbh" --material-flags difference --black-mat
 | Symmetric / Not symmetric | `symmetric`, `not_symmetric` | `symmetric`, `not-symmetric` | As many pawns of each side on every file, or not |
 | Both wings / One wing | `both_wings`, `one_wing` | `both-wings`, `one-wing` | Pawns (either colour) on files a-d and e-h, or all pawns on one half |
 | Length, Last | `length`, `last` | `--material-length N`, `--material-last N` | The material stands in `length` consecutive positions (plies) from the start through move `last` (defaults 1 and 999). Main line only; numbering as on the "Position" page |
-| Position Setup | `MaterialQuery::from_board` | `--material-from-fen FEN` | Exactly the material of a position |
+| Position Setup | `MaterialCondition::from_board` | `--material-from-fen FEN` | Exactly the material of a position |
 | Tablebases, Blocked, Not blocked | `tablebases`, `blocked`, `not_blocked` | | Refused as unsupported (below) |
 
 The definitions of the pawn boxes: *doubled*, two pawns of the side on one
@@ -179,8 +179,18 @@ counts (open lower bounds remain allowed), and repeated fields in a single
 material/pawn specification. Ignore colours also swaps the side-specific pawn
 flags in Total mode. Material and Position are independently existential on a
 game, not required to match the same position. Material remains mainline-only.
+Use `QueryPlan::new_with_material` with a legacy GameDataQuery and a separate
+MaterialPage, or use the shared typed query directly. For simultaneous matching,
+put both board predicates inside a single Exists. For independent matching,
+AND two record-level Exists clauses. Initial and post-move positions are included
+when their label is within the window; the FEN or relative initial label is
+advanced only after Black moves (including null moves).
 
-### Measured against ChessBase (Mega Database 2026, Length 1, Last 999)
+### Historical contributor measurements (Mega Database 2026, Length 1, Last 999)
+
+Source: PR #16 revision f4a804895a71fc91644a2733f7c9a1e6c17e7ee9.
+Contributor-owned Mega Database 2026 snapshot; exact member fingerprints were
+not supplied for these historical measurements. They are not candidate results.
 
 | Search | ChessBase | cbvault |
 |---|---:|---:|
@@ -197,8 +207,11 @@ endings with a white backward pawn, 173.1 s and 23.2 s. The "Position" page
 keeps its speed: white bishop on h7, moves 1-40, 8.46 s against 8.34 s for
 v0.4.0 on 10 threads (mean of five alternating runs, same matches).
 
-These counts are the original contributor measurements, before the maintainer correction to restrict same-rank backward-pawn support to adjacent files; remeasurement is pending. For *backward*, seven readings were measured; the one kept is the closest
-(+0.17%). For *Blocked*, no reading came close: every pawn of one side
+The original contributor measurements predate the adjacent-file correction.
+The independent acceptance of revision 252ea14d50392a7daf08a700238a60d17b584730
+is documented in [Material qualification](material-search-final-qualification.md),
+including underpromotion discrepancies and a substantial backward-pawn
+divergence (162,777 records in the ignore-colours symmetric difference). For *Blocked*, no reading came close: every pawn of one side
 facing an enemy pawn gave 100,366, of both sides 30,807, with no capture
 possible 99,027, by any man 170,849.
 

@@ -173,3 +173,10 @@ Contributions are welcome, especially reproducible format-compatibility reports,
 [API guide](https://github.com/itshak/cbvault/blob/main/docs/bridge.md) · [CTG validation](docs/ctg-validation.md) · [Format specifications](https://github.com/itshak/cbvault/blob/main/SPEC.md) · [2CBH research and limitations](https://github.com/itshak/cbvault/blob/main/docs/format-spec-2cbh.md) · [Performance/codec reference](https://github.com/itshak/cbvault/blob/main/docs/cbv-reference.md) · [Changelog](https://github.com/itshak/cbvault/blob/main/CHANGELOG.md) · [Contributing](https://github.com/itshak/cbvault/blob/main/CONTRIBUTING.md)
 
 Development plans: [roadmap](docs/roadmap.md), [public benchmark corpus](docs/benchmark-corpus.md), and [deferred write support](docs/future-write-support.md).
+
+### Unreleased development candidate
+
+The released v0.4.0 supports Game data and Position. The coordinated native
+branch adds independently accepted Material semantics and experimental shared
+query operations, subject to consolidation qualification. See the [user guide](docs/search-guide.md),
+[roadmap](docs/search-roadmap.md) and [developer migration notes](docs/coordinated-native-consolidation.md).

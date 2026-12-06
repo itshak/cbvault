@@ -9,6 +9,8 @@ page by page. If you know where a box is in ChessBase, you can find its
   measurements are in [search.md](search.md).
 - What is done and what is planned: see [search-roadmap.md](search-roadmap.md).
 
+**Release status:** v0.4.0 includes Game data and Position. Material below is available only in the unreleased consolidation candidate; its independent predecessor was qualified, but the new integration requires its own acceptance. Annotations and later pages are proposals.
+
 ## Contents
 
 - [The basics](#the-basics)
@@ -143,8 +145,14 @@ plies, which skips short-lived positions in the middle of a tactic.
 
 ## Material page
 
+Unreleased candidate only.
+
 Looks for **how many men each side has**, and the shape of the pawns, at some
-point of the main line.
+point of the main line. The initial board and every post-move board are eligible
+within the inclusive window. Length counts consecutive positions, not full moves.
+FEN numbering starts at the setup fullmove; relative starts at 1; only Black moves
+advance the fullmove label, including null moves. Position may search variations,
+but Material never does. The CLI numbering switch applies to both pages.
 
 **How to write the material of a side**
 
@@ -171,7 +179,7 @@ One letter and a count per box:
 |---|---|
 | `ignore-colours` | The sides may be swapped (pawn boxes included) |
 | `difference` | Black's boxes become **Black minus White** and may be negative |
-| `total` | White's boxes count both sides together |
+| `total` | White's count boxes count both sides together; Black count boxes are ignored, but both sides' pawn flags still apply |
 | `opposite-bishops` / `even-bishops` | Each side has one bishop, on different / the same colour squares |
 | `good-bishop` / `bad-bishop` | A side's bishop is good / bad (both flags: one side good, the other bad) |
 | `symmetric` / `not-symmetric` | Same number of pawns of each side on every file, or not |
@@ -195,7 +203,7 @@ cbvault search db.2cbh --white-material "Q0 R1 B0 N0" --black-material "Q0 R1 B0
 cbvault search db.2cbh --white-material "Q0 R0 B0 N0" --black-material "Q0 R0 B0 N0" \
   --material-flags ignore-colours
 
-# Black has a pawn for the exchange: Black has one rook less and one pawn more.
+# Black has one fewer rook and one more pawn than White.
 cbvault search db.2cbh --material-flags difference --black-material "R-1 P1"
 
 # Opposite-coloured bishop endings with a white passed pawn, lasting 10 plies.
@@ -206,7 +214,9 @@ cbvault search db.2cbh --white-material "Q0 R0 N0 B1" --black-material "Q0 R0 N0
 ## Combining pages
 
 All pages can be used together. Each page keeps its own move window, and all
-must hold. The cheapest way to search is to give header criteria (players,
+must hold. Position and Material may match different positions in the same record.
+A simultaneous match instead requires a typed existential containing both board
+conditions (see the consolidation developer guide). The cheapest way to search is to give header criteria (players,
 year, Elo, ECO…) together with a Position or Material page: the headers are
 checked first, so only the games they keep are replayed.
 
@@ -236,14 +246,17 @@ guesses silently.
 
 ## Differences from ChessBase you may notice
 
-`cbvault` follows ChessBase's published rules, checked against counts
-measured with ChessBase. Small differences remain, and they are deliberate.
+`cbvault` follows ChessBase's published rules, checked against exact membership and independent semantic witnesses where available. Differences are not uniformly small.
 
 - **Analysis records:** ChessBase also counts analysis records. `cbvault`
   counts only games unless you add `--records all`.
 - **Move windows:** in some cases ChessBase searches one move beyond "Last" or
   ignores "First". `cbvault` keeps the window exactly as you typed it.
 - **Backward pawns:** `cbvault` uses the classical definition above.
-  ChessBase's own definition is not published, so the counts differ slightly.
+  ChessBase's own definition is not published. The independently accepted revision has a substantial divergence (162,777 records in the ignore-colours symmetric difference).
+- **Underpromotions:** exact membership comparison found additional CBVault matches
+  in rook, pawn and signed-difference queries. Underpromotions explained all 66
+  difference-query extras and every inspected sample of the other two queries;
+  those samples do not establish every remaining case.
 
-Measured numbers for each page are in [search.md](search.md).
+Historical measurements are in [search.md](search.md); independent evidence and exact source/database identities are in [Material qualification](material-search-final-qualification.md).

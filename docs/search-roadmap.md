@@ -14,19 +14,18 @@ This document tracks, page by page:
 - For users: [search-guide.md](search-guide.md).
 - Semantics, API and measurements of what is done: [search.md](search.md).
 
-**Status:** this is a proposal under discussion with the maintainer (see
-[PR #16](https://github.com/itshak/cbvault/pull/16)). The query API is being
-redesigned so that it can be shared with PlyByte, and the planned pages will
-follow that API.
+**Status:** Game data and Position are released in v0.4.0. Material was independently accepted on its integration branch; the shared-native consolidation is unreleased and must pass its own gates. All later pages are proposals, not supported public API. See [consolidation](coordinated-native-consolidation.md).
 
 ## How we decide what a box means
 
 1. **ChessBase's public help comes first:** the ChessBase 17/18 help and the
    ChessBase articles. Each source is cited in the OpenSpec change of the page.
-2. **Then a few measurements.** What the help leaves open is settled by
-   comparing counts. The user runs each search in ChessBase on Mega Database
-   2026, and we compare its count with ours: a few searches per page, with the
-   instructions kept privately.
+2. **Independent qualification.** Compare exact ordered physical-record IDs
+   on identified database snapshots, not merely totals. Retain ordered hashes,
+   classify every delta where possible, and verify semantic witnesses against
+   independent oracles and synthetic edge cases. Record revisions and corpus
+   fingerprints; report sampling limits and unresolved differences explicitly.
+   Licensed checks are scoped to changed semantics, not repeated by default.
 3. **Guessing is not implementing** (CONTRIBUTING rule 5). A box whose meaning
    cannot be established returns `QueryError::Unsupported`.
 4. **Explicit definitions for the opaque boxes.**
@@ -81,7 +80,7 @@ ChessBase's own window quirks are deliberately not reproduced (ADR-009).
 |---|---|---|
 | Sacrifice | ⛔ | ChessBase's look-ahead is not published. The material swing planned for Manoeuvres might later give it an explicit definition |
 
-### Material: ✅ done (PR #16, integration branch)
+### Material: independently accepted (PR #16, unreleased consolidation candidate)
 
 **Done:**
 - the count boxes Q, R, B, N, P, Minor and Total;
@@ -93,7 +92,7 @@ ChessBase's own window quirks are deliberately not reproduced (ADR-009).
 
 | Box | Status | Note |
 |---|---|---|
-| Backward | ✅* | Classical definition; ChessBase's is not published |
+| Backward | ✅* | Classical definition; substantial documented divergence from ChessBase, not exact equivalence |
 | Tablebases | ⛔ | Not defined in the help |
 | Blocked | ⛔ | No reading matched ChessBase's count |
 | Not blocked | ⛔ | The help's two descriptions disagree |
@@ -103,7 +102,7 @@ ChessBase's own window quirks are deliberately not reproduced (ADR-009).
 **What it is:** a search over **stored annotations**. It is deterministic,
 because the boxes only check what the annotation file holds.
 
-**The data is already decoded:**
+**Native decoder foundation exists; search semantics are not yet implemented:**
 - the readers are `cbh/annotations.rs` and `twocbh/annotations.rs`;
 - the type table is `Kind` in `cbvault-format/src/game/annotations/mod.rs`;
 - the payload decoders are in `game/annotations/details.rs`.
@@ -234,14 +233,14 @@ with N to calibrate ❓.
 | Structure | Open / Closed position | 🔜* No locked pawns on files c–f / a locked central chain |
 | | Space advantage | 🔜* Squares controlled in the enemy half behind the pawn chain |
 | | Pawn majority king / queen side | 🔜* |
-| | Passed pawn | 🔜* Reuses `material.rs` |
+| | Passed pawn | 🔜* Reuses shared canonical Material predicates |
 | | Isolated d-pawn | 🔜* An isolated pawn on the d-file |
-| | Backward pawn | 🔜* Reuses `material.rs` |
+| | Backward pawn | 🔜* Reuses shared canonical Material predicates |
 | | Symmetry / Asymmetry | 🔜* |
 | | Pawn tension | 🔜* Pawns attacking each other |
 | Pieces | A strong pair of bishops | 🔜* One side has both bishops and the other does not |
-| | Opposite bishops | 🔜* Reuses `material.rs` |
-| | Bad bishop | 🔜* Reuses `material.rs` |
+| | Opposite bishops | 🔜* Reuses shared canonical Material predicates |
+| | Bad bishop | 🔜* Reuses shared canonical Material predicates |
 | | Strong knight | 🔜* A pawn-supported outpost that no enemy pawn can attack |
 | | Strong bishop | 🔜* An open long diagonal |
 | | Strong rooks | 🔜* An open file or the 7th rank |
@@ -262,31 +261,35 @@ with N to calibrate ❓.
 
 **Plan:**
 - Read a repertoire database (any database the user names) into a set of
-  Zobrist position keys.
-- A game matches when its replay reaches one of them.
-- It is deterministic, given that database.
+  eligible non-root positions, with an explicit minimum ply or selected anchors.
+- Exclude trivial shared initial positions and define variant, side-to-move,
+  castling and en-passant identity, scope and transposition policy. Verify
+  equality beyond the lookup hash. Matching rules still require acceptance.
 
 ## Shared foundations (before the new pages)
 
 1. **Move events.** Manoeuvres and the tactics need the move, not only the
    board. Extend `Pages`, or add a sibling trait, with
    `(before: &Board, mv, after: &Board, number, main)`.
-   - Static pages keep `Predicate::holds(&Board)`.
+   - Preserve shared canonical board predicates and specialized replay.
    - Check state is computed only when asked, through `wants_checkers`.
 2. **An annotation stage.**
    - Today a search has two stages: header, then replay of the survivors.
      It never opens `.cba` / `.2cba`.
    - The new third stage reads annotations only for the games that survive.
-   - A game without an annotation pointer is skipped.
+   - No pointer is known absence of stored annotation facts, not automatic
+     rejection: negation and header/replay-only criteria may still match.
+   - Unreadable data and unsupported kinds are distinct from absence.
+   - Use borrowed annotation facts and resolve move attachments only when needed.
    - The stage order is decided by benchmark.
-3. **Combining pages.** Generalise `Combined` into a fixed set of pages.
+3. **Combining pages.** Use the shared typed record/board expression semantics.
    - Each page keeps its own window.
    - It stops at the first failure.
    - It stays statically specialised, so unused pages cost nothing.
-4. **Plain-data query types.** `AnnotationQuery`, `MedalQuery`,
-   `ManoeuvreQuery`, `AttackQuery` and `StrategyQuery` are
-   format-independent, so they can be shared with PlyByte. The final shape
-   follows the maintainer's API revision.
+4. **Shared typed contracts.** Extend the canonical shared model with P0;
+   the current pin has no annotation search contract. These page names and
+   illustrated query shapes are proposals only. CBVault supplies native facts,
+   P0 owns common contracts, and the contributor owns the search-box logic.
 
 ## Delivery
 
@@ -308,7 +311,7 @@ with N to calibrate ❓.
 | 3 | `search-attacks` | Static predicate; the attack helpers serve the tactics later |
 | 4 | `search-manoeuvres` | Builds the move events, where the API shape matters most |
 | 5 | `search-manoeuvre-tactics` | Needs the gigachess SEE and pin helpers |
-| 6 | `search-strategy` | Reuses the pawn geometry of `material.rs` |
+| 6 | `search-strategy` | Reuses the shared canonical pawn geometry |
 | 7 | `search-repertoire` | Independent; needs a repertoire database |
 
 ## Open questions
@@ -321,4 +324,4 @@ with N to calibrate ❓.
    for the geometric tactics and strategy boxes?
 4. **gigachess:** can SEE and pin / x-ray helpers be added there?
 5. **ChessBase's criteria:** is there any way to discover the criteria behind
-   the opaque boxes, beyond comparing counts in the GUI?
+   the opaque boxes, beyond exact membership and independently verified witnesses?
