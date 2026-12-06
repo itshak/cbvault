@@ -12,7 +12,14 @@ use cbvault_format::{
 };
 pub use chessdb_core_poc::query as contracts;
 use contracts as q;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::{
+    collections::hash_map::RandomState,
+    hash::BuildHasher,
+    sync::{
+        OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
 /// Preserve underlying native read errors, alongside portable query errors.
 #[derive(Debug)]
@@ -116,6 +123,7 @@ pub struct MetadataSession<'db> {
     snapshot: q::Snapshot,
 }
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
+static SESSION_NAMESPACE: OnceLock<u64> = OnceLock::new();
 impl<'db> MetadataSession<'db> {
     /// Bind a new in-process query session to an immutable open database.
     pub fn new(db: &'db Database) -> Result<Self> {
@@ -127,9 +135,19 @@ impl<'db> MetadataSession<'db> {
             }
         };
         let mut source = [0; 16];
-        source[..8].copy_from_slice(b"CBVQUERY");
+        // Prevent a serialized cursor from aliasing the first session of a
+        // different process. RandomState supplies a process-random namespace;
+        // the serial is unique within this process. This is not token authentication.
+        let namespace =
+            SESSION_NAMESPACE.get_or_init(|| RandomState::new().hash_one("CBVault query session namespace"));
+        source[..8].copy_from_slice(&namespace.to_le_bytes());
         source[8..].copy_from_slice(&serial.to_le_bytes());
         Ok(Self { db, snapshot: q::Snapshot { source, generation: 0 } })
+    }
+    /// Live session identity for validating a portable cursor. A fresh
+    /// session, even over the same files, is a different snapshot.
+    pub fn snapshot(&self) -> q::Snapshot {
+        self.snapshot
     }
     /// Semantic support, not a guarantee of indexed acceleration.
     pub fn capabilities(&self) -> MetadataCapabilities {
