@@ -73,7 +73,7 @@ fn annotation_membership_and_borrowed_evidence_both_native_formats() {
     let native = native_fixture(false);
     for path in [classic.base(), native.base()] {
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
-            let db = Database::open_with_mode(path, mode).unwrap();
+            let db = Database::open_with_mode(&path, mode).unwrap();
             let s = MetadataSession::new(&db).unwrap();
             let c = q::Cancellation::default();
             let ids = |e| {
