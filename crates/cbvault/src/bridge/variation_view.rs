@@ -22,10 +22,11 @@ impl<F: FnMut(&[u32], VariationLine<'_>) -> Result<()>> Lines<'_, F> {
         self.error = Some(Error::corrupt(self.base, 0, reason));
     }
     fn emit(&mut self) {
-        if self.error.is_none() && !self.path.is_empty() {
-            if let Err(e) = (self.visit)(&self.path, VariationLine::from_words(self.words)) {
-                self.error = Some(e);
-            }
+        if self.error.is_none()
+            && !self.path.is_empty()
+            && let Err(e) = (self.visit)(&self.path, VariationLine::from_words(self.words))
+        {
+            self.error = Some(e);
         }
         self.words.clear();
     }
