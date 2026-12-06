@@ -707,7 +707,16 @@ fn shared_native_temporal_mainline_witnesses() {
             .unwrap();
         assert_eq!(witnesses.iter().map(|w| (w.clause, w.ply)).collect::<Vec<_>>(), vec![(1, 0), (0, 1)]);
         assert!(witnesses.iter().all(|w| w.borrowed().well_formed()));
-        assert_eq!(session.record_witnesses(cbvault::query::GameId(5), &absent, c).unwrap(), Some(vec![]));
+        assert_eq!(
+            session
+                .record_witnesses(
+                    cbvault::query::GameId(5),
+                    &absent.with_projection(q::Projection::FirstWitnessPerClause),
+                    c
+                )
+                .unwrap(),
+            Some(vec![])
+        );
     }
 }
 
@@ -965,5 +974,76 @@ fn shared_date_distinguishes_corruption_and_absence() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn canonical_session_validates_projection_and_negation_before_empty_scan() {
+    use cbvault::query::{NativeQueryError, NativeQuerySession, contracts as q};
+    use q::QuerySession;
+    fn page<S: QuerySession<Error = NativeQueryError>>(s: &S, query: &q::Query) -> Result<q::Page, NativeQueryError> {
+        s.page(query, &q::PageRequest::new(1).unwrap(), q::Cancellation::default())
+    }
+    let classic = Builder::new().write("empty_classic_contract");
+    let native = cbvault_fixtures::TempDb::create("empty_native_contract");
+    twocbh::Builder::new().write_to(&native);
+    for path in [classic.base(), native.base()] {
+        let db = Database::open(path).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
+        let all = q::Query::new(q::Expr::True);
+        assert!(page(&session, &all).unwrap().ids.is_empty());
+        let unsupported = q::Query::new(
+            q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Present(q::Field::Number(
+                q::NumberField::MainlinePlies,
+            ))))
+            .negate(),
+        );
+        assert!(matches!(page(&session, &unsupported), Err(NativeQueryError::Contract(q::QueryError::Unsupported(_)))));
+        assert!(matches!(
+            page(&session, &all.with_projection(q::Projection::AllWitnesses)),
+            Err(NativeQueryError::Contract(q::QueryError::Unsupported(_)))
+        ));
+    }
+}
+
+#[test]
+fn canonical_eligibility_and_borrowed_analysis_metadata() {
+    use cbvault::query::{NativeQuerySession, contracts as q};
+    use chessdb::{BorrowedRecords, BorrowedVariations, GameId};
+    let temp = cbvault_fixtures::TempDb::create("native_analysis_eligibility");
+    let mut b = twocbh::Builder::new();
+    let white = b.player("White", "Test");
+    let black = b.player("Black", "Test");
+    let author = b.player("Analyst", "Ada");
+    let tournament = b.tournament("Event", "Place", 0);
+    let title = b.tag("Native study");
+    let offset = b.moves(1, &twocbh::words(&mut Board::startpos(), "e2e4"));
+    twocbh::set_entities(b.game(offset), white, black, tournament);
+    b.analysis(title, author, offset);
+    b.deleted_game(offset);
+    b.text(title, author, offset);
+    b.write_to(&temp);
+    let db = Database::open(temp.base()).unwrap();
+    let session = NativeQuerySession::new(&db).unwrap();
+    let c = q::Cancellation::default();
+    let req = q::PageRequest::new(10).unwrap();
+    for (eligibility, expected) in [
+        (q::Eligibility::Games, vec![GameId(1)]),
+        (q::Eligibility::Analysis, vec![GameId(2)]),
+        (q::Eligibility::GamesAndAnalysis, vec![GameId(1), GameId(2)]),
+    ] {
+        assert_eq!(
+            session.page(&q::Query::new(q::Expr::True).with_eligibility(eligibility), &req, c).unwrap().ids,
+            expected
+        );
+    }
+    let mut scratch = cbvault::bridge::GameBuf::default();
+    let record = db.record(GameId(2), &mut scratch).unwrap();
+    assert_eq!(record.analysis_title, "Native study");
+    assert_eq!(record.analysis_author, "Analyst, Ada");
+    assert!(record.white.is_empty() && record.black.is_empty() && record.event.is_empty());
+    for id in [GameId(3), GameId(4)] {
+        assert!(db.record(id, &mut scratch).is_err());
+        assert!(db.visit_variations(id, &mut scratch, |_, _| Ok(())).is_err());
     }
 }

@@ -36,6 +36,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Short Cargo checkout paths on Windows
+        if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          echo 'CARGO_HOME=C:\c' >> "$GITHUB_ENV"
+          echo 'CARGO_NET_GIT_FETCH_WITH_CLI=true' >> "$GITHUB_ENV"
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@master
         with:
@@ -94,14 +101,14 @@ jobs:
       # generated v2 bridge, annotation and parallel conversion in both modes;
       # never mount or upload a licensed ChessBase database to CI.
       - name: Synthetic 2CBH tests without mmap
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         env:
           CBVAULT_NO_MMAP: "1"
         run: cargo test -p cbvault --all-features --test twocbh_bridge --test twocbh_parallel_sink --test twocbh_annotation_fail_closed --test query_position
 
 
       - name: Private oracle checker generated negative controls
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         run: python3 scripts/test-query-private-acceptance.py
 
       - name: Cargo fmt
@@ -117,17 +124,17 @@ jobs:
       # 2CBH delta; after archival that change name no longer exists.
       # Run once on Linux rather than installing Node on all Rust runners.
       - name: Set up Node for OpenSpec
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         uses: actions/setup-node@v4
         with:
           node-version: '22'
 
       - name: OpenSpec validation (all specs and changes)
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         run: npx --yes @fission-ai/openspec@1.16.0 validate --all --no-interactive
 
       - name: Archived 2CBH hardening tasks are complete
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         run: |
           tasks=openspec/changes/archive/2026-11-10-native-2cbh-release-hardening/tasks.md
           test -f "$tasks"

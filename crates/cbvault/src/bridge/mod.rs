@@ -1714,3 +1714,19 @@ impl chessdb::BorrowedRecords for Database {
         self.game_with_header(h, scratch, scratch.wants_annotations())
     }
 }
+
+/// Canonical alternative path: an alternative at the first move of an
+/// existing branch is its next sibling, not a nested continuation.
+pub(crate) fn alternative_path(current: &[u32], anchor: u32) -> Option<Vec<u32>> {
+    let mut path = current.to_vec();
+    if anchor == 0 && !path.is_empty() {
+        let last = path.last_mut()?;
+        *last = last.checked_add(1)?;
+    } else {
+        if path.len() >= 256 {
+            return None;
+        }
+        path.extend([anchor, 0]);
+    }
+    Some(path)
+}

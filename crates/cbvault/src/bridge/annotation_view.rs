@@ -320,21 +320,10 @@ impl MoveSink for Resolve<'_> {
             self.invalid = true;
             return;
         };
-        let mut path = self.path.clone();
-        if anchor == 0 && !path.is_empty() {
-            let last = path.last_mut().expect("nonempty");
-            let Some(n) = last.checked_add(1) else {
-                self.invalid = true;
-                return;
-            };
-            *last = n;
-        } else {
-            if path.len() >= 256 {
-                self.invalid = true;
-                return;
-            }
-            path.extend([anchor, 0]);
-        }
+        let Some(path) = super::alternative_path(&self.path, anchor) else {
+            self.invalid = true;
+            return;
+        };
         if self.pending.len() >= 256 {
             self.invalid = true;
             return;

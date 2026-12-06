@@ -30,7 +30,7 @@ legacy = {
 }
 report = {"tier": a.tier, "archive_sha256": manifest["sha256"], "members": manifest["members"],
           "rows": [], "format_differentials": [], "passed": False,
-          "note": "RSS includes mapped input and both complete ID and count operations. Board replay diagnostics exclude topology-only reads."}
+          "note": "RSS includes mapped input and both complete ID and count operations. Candidate replay diagnostics include topology-only reads; older baselines may exclude them."}
 sets = {}
 def measured(cmd):
     with tempfile.TemporaryDirectory() as d:

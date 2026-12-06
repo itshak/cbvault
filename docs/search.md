@@ -1,5 +1,7 @@
 # Searching a database: the "Game data", "Position" and "Material" pages
 
+This guide describes the qualified dialog/CLI semantics and the pre-consolidation search model. The unreleased 0.5 native API migration is tracked in [final-native-v05.md](final-native-v05.md); old Rust signatures are not a release compatibility commitment.
+
 `cbvault::query` answers the supported fields of the **Game data** and
 **Position** pages of ChessBase's search dialog, combined, over a raw classic
 (`.cbh`) or 2CBH (`.2cbh`) database. `cbvault search` is the same query from the command line.

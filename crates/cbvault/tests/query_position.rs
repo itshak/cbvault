@@ -1172,6 +1172,31 @@ fn nested_and_sibling_variation_persistence_in_both_generations() {
     ];
     // Canonical branch-local endpoints, not merely matching record IDs.
     for db in [&db_cbh, &db_2cbh] {
+        use chessdb::{BorrowedRecords, BorrowedVariations, GameId};
+        let mut scratch = cbvault::bridge::GameBuf::default();
+        let header = db.header(GameId(1)).unwrap();
+        assert_eq!(header.id(), 1);
+        let record = db.record(GameId(1), &mut scratch).unwrap();
+        let moves = record.moves.iter().map(|&w| gigachess::Move::from_word(w).to_uci_string()).collect::<Vec<_>>();
+        assert_eq!(moves, ["e2e4", "e7e5", "g1f3", "b8c6", "d2d3"]);
+        let mut lines = Vec::new();
+        db.visit_variations(GameId(1), &mut scratch, |path, line| {
+            lines.push((
+                path.to_vec(),
+                line.moves().map(|w| gigachess::Move::from_word(w).to_uci_string()).collect::<Vec<_>>(),
+            ));
+            Ok(())
+        })
+        .unwrap();
+        lines.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            lines,
+            vec![
+                (vec![2, 0], vec!["f1c4".to_owned(), "g8f6".to_owned()]),
+                (vec![2, 0, 1, 0], vec!["f8c5".to_owned(), "d2d3".to_owned()]),
+            ]
+        );
+
         let q = PositionQuery {
             look_for: board_of("Bc4"),
             include_variations: true,
@@ -1260,4 +1285,58 @@ fn classic_record_scope_and_missing_metadata() {
     // Missing Elo on game 2 must NOT satisfy Elo >= 2000.
     q.elo = Some(EloQuery { range: Range::at_least(2000), mode: EloMode::One });
     assert_eq!(ids(&db, &q), [1]);
+}
+
+#[test]
+fn exact_castling_free_variant_identity_is_native_in_both_generations() {
+    use cbvault::query::{NativeQuerySession, contracts as q};
+    use chessdb::{BorrowedRecords, GameId};
+    use gigachess::{Color, Role, Variant, fen::parse_fen_with_variant};
+    let fen = "4k3/8/8/8/8/8/8/4K3 w - - 0 1";
+    let standard = parse_fen_with_variant(fen, Variant::Standard).unwrap();
+    let frc = parse_fen_with_variant(fen, Variant::Chess960).unwrap();
+    let pieces = [("e8", Role::King, Color::Black), ("e1", Role::King, Color::White)];
+    let setup = classic::start_position(&pieces, false, 0, 0);
+    let toks = [Tok::Mv("e1d1"), Tok::End];
+    let mut cb = Builder::new();
+    cb.game(&classic::move_record(0x40, Some(&setup), None, &classic::encode(&standard, &toks, 0, false)));
+    cb.game(&classic::move_record(
+        0x4a,
+        Some(&setup),
+        Some(&[32, 39, 255, 255, 255, 255, 0, 0]),
+        &classic::encode(&frc, &toks, 10, false),
+    ));
+    let classic = cb.write("native_variant_identity_classic");
+    let native = cbvault_fixtures::TempDb::create("native_variant_identity_2cbh");
+    let mut b = twocbh::Builder::new();
+    let w = b.player("White", "Test");
+    let bl = b.player("Black", "Test");
+    let t = b.tournament("Event", "Place", 0);
+    for (tag, mut board) in [(1, standard), (2, frc)] {
+        let mut words = twocbh_setup_words(1, false, &pieces);
+        words.extend(twocbh::words(&mut board, "e1d1"));
+        words.push(0xffff);
+        let offset = b.moves(tag, &words);
+        twocbh::set_entities(b.game(offset), w, bl, t);
+    }
+    b.write_to(&native);
+    for path in [classic.base(), native.base()] {
+        let db = Database::open(path).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
+        let window =
+            q::Window::new(1, 1, 1, cbvault::query::MoveNumbering::Relative, q::VariationScope::Mainline).unwrap();
+        let req = q::PageRequest::new(10).unwrap();
+        let mut scratch = cbvault::bridge::GameBuf::default();
+        for (expected, board, variant) in [(GameId(1), standard, false), (GameId(2), frc, true)] {
+            let query = q::Query::new(q::Expr::atom(q::RecordAtom::Exists(
+                q::PositionSearch::new(
+                    q::Expr::atom(q::BoardAtom::Exact(q::ExactPosition::from_board(&board))),
+                    window,
+                )
+                .unwrap(),
+            )));
+            assert_eq!(session.page(&query, &req, q::Cancellation::default()).unwrap().ids, [expected]);
+            assert_eq!(db.record(expected, &mut scratch).unwrap().start_chess960, variant);
+        }
+    }
 }

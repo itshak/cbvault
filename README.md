@@ -32,6 +32,14 @@
 
 Unlike a workflow that requires importing an entire collection into a new database format, **cbvault can read the original files directly**. It is a library and CLI rather than a full chess GUI. The downstream application chooses how to store, index or display the results.
 
+## Development: ChessDB 0.2 native search
+
+The unreleased 0.5 integration uses the canonical ChessDB query contract and
+`cbvault::query::NativeQuerySession`. ID pages and single-record witnesses
+have distinct capabilities. See [the native consolidation status](docs/final-native-v05.md)
+for the exact development pins, migration boundary and qualification gates.
+This is not a published release or an assurance of old API compatibility.
+
 ## Get started
 
 Requires **Rust 1.88+**.

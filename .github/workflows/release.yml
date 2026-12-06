@@ -40,6 +40,10 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$APPROVED_REVISION"
+          if test -f openspec/changes/consolidate-native-v05/tasks.md && grep -qE '^-[[:space:]]+\[ \]' openspec/changes/consolidate-native-v05/tasks.md; then
+            echo "::error::Native 0.5 consolidation has unfinished release gates"
+            exit 1
+          fi
           # Registry releases may never ship experimental git dependencies.
           python3 - <<'PYVERIFY'
           import pathlib, tomllib

@@ -69,6 +69,7 @@ type Result<T> = std::result::Result<T, NativeQueryError>;
 /// Supported metadata fields, scope and sorts for this execution slice.
 pub struct NativeCapabilities {
     twocbh: bool,
+    witnesses: bool,
 }
 impl q::Capabilities for NativeCapabilities {
     fn record_atom(&self, atom: &q::RecordAtom) -> bool {
@@ -94,7 +95,11 @@ impl q::Capabilities for NativeCapabilities {
         matches!(scope, q::VariationScope::Mainline | q::VariationScope::AllVariations)
     }
     fn projection(&self, projection: q::Projection) -> bool {
-        matches!(projection, q::Projection::Ids | q::Projection::FirstWitnessPerClause | q::Projection::AllWitnesses)
+        if self.witnesses {
+            matches!(projection, q::Projection::FirstWitnessPerClause | q::Projection::AllWitnesses)
+        } else {
+            projection == q::Projection::Ids
+        }
     }
     fn annotation_inventory(&self) -> q::annotation::Inventory {
         q::annotation::Inventory::NativeSource
@@ -221,7 +226,12 @@ impl<'db> NativeQuerySession<'db> {
     }
     /// Semantic support, not a guarantee of indexed acceleration.
     pub fn capabilities(&self) -> NativeCapabilities {
-        NativeCapabilities { twocbh: self.db.entity_source().as_twocbh().is_some() }
+        NativeCapabilities { twocbh: self.db.entity_source().as_twocbh().is_some(), witnesses: false }
+    }
+    /// Capabilities for single-record evidence rather than ID pagination.
+    /// The shared Page type contains IDs, not witnesses.
+    pub fn witness_capabilities(&self) -> NativeCapabilities {
+        NativeCapabilities { witnesses: true, ..self.capabilities() }
     }
     /// Execute a validated query with bounded result storage. The initial
     /// temporal slice supports mainline and variation-local clauses; metadata-only
@@ -311,15 +321,16 @@ impl<'db> NativeQuerySession<'db> {
                         cancel.check()?;
                         values.with_view(h, |view, scratch| {
                             diagnostics.eligible_headers += 1;
+                            let mut replayed = false;
                             let (matches, header_only) = if let Some(material) = &material {
-                                diagnostics.replayed_records += 1;
+                                replayed = true;
                                 (replay_material(&mut replay, h, material, cancel)?, false)
                             } else if plan.needs_replay() {
                                 if let Some(answer) = plan.header_decision(view, scratch) {
                                     (answer, true)
                                 } else {
                                     state.reset();
-                                    diagnostics.replayed_records += 1;
+                                    replayed = true;
                                     replay_mainline(&mut replay, h, &mut state, cancel)?;
                                     (state.finish(view, scratch)?.0 == q::Truth::Yes, false)
                                 }
@@ -327,6 +338,9 @@ impl<'db> NativeQuerySession<'db> {
                                 state.reset();
                                 (state.finish(view, scratch)?.0 == q::Truth::Yes, !query.references_annotations())
                             };
+                            let topology = &view.annotation_scratch.borrow().topology;
+                            diagnostics.replayed_records +=
+                                u64::from(replayed || (topology.ready && !topology.indices.is_empty()));
                             if header_only {
                                 if matches {
                                     diagnostics.header_accepted += 1;
@@ -541,7 +555,7 @@ impl<'db> NativeQuerySession<'db> {
         cancel: q::Cancellation<'_>,
     ) -> Result<Option<Vec<q::Witness>>> {
         cancel.check()?;
-        let plan = q::ReplayPlan::new(query, &self.capabilities())?;
+        let plan = q::ReplayPlan::new(query, &self.witness_capabilities())?;
         let native = u32::try_from(id).map_err(|_| q::QueryError::Invalid("record id outside native range"))?;
         let h = self.db.header_ref(native)?;
         if !Eligible(query.eligibility()).accepts(native, &h) {
@@ -802,20 +816,10 @@ impl MoveSink for ReplaySink<'_, '_, '_> {
             self.error = Some(q::QueryError::Backend("native query execution"));
             return;
         };
-        let mut path = self.path.clone();
-        if local == 0 && !path.is_empty() {
-            let Some(n) = path.last_mut().and_then(|n| n.checked_add(1)) else {
-                self.error = Some(q::QueryError::ResourceLimit);
-                return;
-            };
-            *path.last_mut().expect("nonempty") = n;
-        } else {
-            if path.len() >= 256 {
-                self.error = Some(q::QueryError::ResourceLimit);
-                return;
-            }
-            path.extend([local, 0]);
-        }
+        let Some(path) = crate::bridge::alternative_path(&self.path, local) else {
+            self.error = Some(q::QueryError::ResourceLimit);
+            return;
+        };
         self.pending.push(Branch { path, base, prefix: self.pre.clone() });
     }
     fn resume(&mut self) {

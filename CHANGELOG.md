@@ -2,11 +2,12 @@
 
 ## [0.5.0] — coordinated ChessDB foundation (candidate)
 
-- Adopt published ChessDB 0.1.0 and GigaChess 0.4.0.
+- Develop against exact ChessDB 0.2 and GigaChess 0.4 development revisions; registry publication is not authorized.
 - Native shared Material, metadata, position and annotation queries with explicit source inventory.
 - Preserve explicit Chess960 starting variant through native conversion.
-- Preserve legacy query APIs; new search pages extend the common model additively.
-- Release only from an explicitly accepted version tag.
+- Remove prototype session and occurrence APIs; migrate remaining search operations to the canonical contract before release (blocked on common predicate coverage).
+- Reuse scoped annotation replay and native attachment paths, retain underlying errors, and distinguish analysis title/author from game metadata.
+- Require a manually approved exact release revision, protected publishing environment, and qualified registry dependencies.
 
 
 All notable changes to **cbvault** will be documented in this file.

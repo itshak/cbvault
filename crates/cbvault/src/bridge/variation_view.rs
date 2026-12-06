@@ -56,20 +56,10 @@ impl<F: FnMut(&[u32], VariationLine<'_>) -> Result<()>> MoveSink for Lines<'_, F
             self.fail("variation without anchor");
             return;
         };
-        let mut path = self.path.clone();
-        if anchor == 0 && !path.is_empty() {
-            let Some(n) = path.last_mut().and_then(|v| v.checked_add(1)) else {
-                self.fail("variation alternative overflow");
-                return;
-            };
-            *path.last_mut().expect("nonempty") = n;
-        } else {
-            if path.len() >= 256 {
-                self.fail("variation path limit");
-                return;
-            }
-            path.extend([anchor, 0]);
-        }
+        let Some(path) = super::alternative_path(&self.path, anchor) else {
+            self.fail("variation path limit or alternative overflow");
+            return;
+        };
         self.pending.push(path);
     }
     fn resume(&mut self) {

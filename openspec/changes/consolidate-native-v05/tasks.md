@@ -1,0 +1,12 @@
+- [x] Adopt exact ChessDB 0.2 and GigaChess development pins.
+- [x] Implement native QuerySession, explicit capability validation and per-operation projections.
+- [x] Remove prototype names, empty feature and obsolete occurrence engine.
+- [x] Reuse annotation replay and topology, preserve source errors, share alternative-path rules.
+- [x] Separate native analysis title and author and qualify playable borrowed access.
+- [x] Add generated empty-database, negation, borrowed paths, eligibility and castling-free Chess960 fixtures.
+- [x] Gate publication by exact revision, manual approval, protected environment and registry-only dependencies.
+- [ ] Coordinate missing portable predicates with P0 and remove legacy metadata, Position and Material entry points after CLI migration.
+- [ ] Qualify full corruption policy and every preserved search capability through the single canonical executor.
+- [ ] Finish exact-revision public 25k/100k comparisons and six-platform CI.
+- [ ] Rehearse all four registry archives and external consumers against qualified published dependency versions and exact locks.
+- [ ] Receive P0 acceptance and explicit owner authorization before merge or publication.
