@@ -839,3 +839,54 @@ fn shared_typed_metadata_nonempty_native_fixtures() {
         Some(1)
     );
 }
+
+#[test]
+fn shared_explorer_native_scores_ratings_terminal_and_cursor() {
+    use cbvault::query::native_expression::{MetadataSession, NativeQueryError, contracts as q};
+    let classic = classic_db("explorer-classic");
+    let native = twocbh_db("explorer-2cbh");
+    let start = Board::startpos();
+    let target = q::ExactPosition::from_board(&start);
+    let moves = |b: &Board, from: u8, to: u8| {
+        b.legal_moves().iter().find(|m| m.from().0 == from && m.to().0 == to).copied().unwrap()
+    };
+    let e4 = moves(&start, 12, 28);
+    let f3 = moves(&start, 13, 21);
+    let mut end = start;
+    end.play_checkered(e4).unwrap();
+    let e5 = moves(&end, 52, 36);
+    end.play_checkered(e5).unwrap();
+    let terminal = q::ExactPosition::from_board(&end);
+    for path in [classic.base(), native.base()] {
+        let db = Database::open(path).unwrap();
+        let session = MetadataSession::new(&db).unwrap();
+        let query = q::Query::new(q::Expr::True).with_sort(q::Sort::WhiteEloDescending);
+        let req = q::PageRequest::new(1).unwrap().with_total();
+        let cancel = q::Cancellation::default();
+        let page = session.opening_page(&query, &target, &req, cancel).unwrap();
+        assert_eq!(page.total, 5);
+        assert_eq!(page.page.ids, vec![cbvault::query::GameId(3)]);
+        let quiet = &page.continuations[&Some(e4.word())];
+        assert_eq!((quiet.count, quiet.white_wins, quiet.black_wins, quiet.draws, quiet.both_lost), (4, 1, 1, 1, 1));
+        assert_eq!(quiet.rating_sum, [7800, 10650]);
+        assert_eq!(quiet.rating_count, [3, 4]);
+        let mate = &page.continuations[&Some(f3.word())];
+        assert_eq!((mate.count, mate.black_wins, mate.rating_count), (1, 1, [0, 0]));
+        let next_req = q::PageRequest::new(1).unwrap().after(page.page.next.clone().unwrap());
+        let second = session.opening_page(&query, &target, &next_req, cancel).unwrap();
+        assert_eq!(second.page.ids, vec![cbvault::query::GameId(1)]);
+        assert_eq!(second.continuations, page.continuations);
+        assert!(matches!(
+            session.opening_page(&query, &terminal, &next_req, cancel),
+            Err(NativeQueryError::Contract(q::QueryError::CursorQueryMismatch))
+        ));
+        let end = session.opening_page(&query, &terminal, &req, cancel).unwrap();
+        assert_eq!(end.total, 4);
+        assert_eq!(end.continuations.len(), 1);
+        assert_eq!(end.continuations[&None], *quiet);
+        assert!(matches!(
+            session.opening_page(&query, &target, &req, q::Cancellation(Some(&|| true))),
+            Err(NativeQueryError::Contract(q::QueryError::Cancelled))
+        ));
+    }
+}
