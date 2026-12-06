@@ -1,0 +1,72 @@
+name: Consolidation resource and matcher qualification
+on:
+  push:
+    branches: [experiment/coordinated-resource-matcher]
+permissions:
+  contents: read
+concurrency:
+  group: coordinated-resource-matcher-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [smoke, rich, standard]
+    env:
+      TIER: ${{ matrix.tier }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 09326bbcd8232ac766ff0d5530d38267db956930
+          path: baseline-src
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 9a11eed03b600be7dd110165fa478233064dbb4e
+          path: p0-src
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 252ea14d50392a7daf08a700238a60d17b584730
+          path: accepted-src
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97.1'
+      - name: Fetch and verify public corpus
+        run: |
+          set -euo pipefail
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > "$RUNNER_TEMP/member-hashes.json"
+          python3 - <<'PY'
+          import json, os, pathlib
+          m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]
+          assert json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"member-hashes.json").read_text()) == m["members"]
+          PY
+      - name: Build equivalent output arms
+        run: |
+          set -euo pipefail
+          for arm in baseline p0 accepted; do
+            cargo build --locked --release -p cbvault-cli --manifest-path "$arm-src/Cargo.toml" --target-dir "$RUNNER_TEMP/$arm-target"
+          done
+          cargo build --locked --release -p cbvault-cli --target-dir "$RUNNER_TEMP/candidate-target"
+          cargo build --locked --release -p cbvault-cli --features cbvault/shared-active --target-dir "$RUNNER_TEMP/active-target"
+      - name: CLI documentation and paired resource qualification
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark-report
+          { rustc --version; uname -a; lscpu; git rev-parse HEAD; for arm in baseline p0 accepted; do echo "$arm"; git -C "$arm-src" rev-parse HEAD; done; } > benchmark-report/environment.txt
+          stem=$(python3 -c 'import json,os; print(json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]["stem"])')
+          python3 scripts/check-search-docs.py --cli "$RUNNER_TEMP/candidate-target/release/cbvault" --db "$RUNNER_TEMP/native/$stem.2cbh" --report benchmark-report/docs.json
+          python3 scripts/bench-corpus/coordinated-resource-matcher.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --candidate "$RUNNER_TEMP/candidate-target/release/cbvault" --active "$RUNNER_TEMP/active-target/release/cbvault" --accepted "$RUNNER_TEMP/accepted-target/release/cbvault" --p0 "$RUNNER_TEMP/p0-target/release/cbvault" --baseline "$RUNNER_TEMP/baseline-target/release/cbvault" --report benchmark-report/resources.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coordinated-resource-matcher-${{ matrix.tier }}-${{ github.run_id }}
+          path: benchmark-report/
+          retention-days: 14
