@@ -138,12 +138,20 @@ impl<'db> MetadataSession<'db> {
                 visit_query_records(self.db, first, last, &Eligible(query.eligibility()), cancelled, |h| {
                     let result = (|| -> Result<bool> {
                         cancel.check()?;
-                        state.reset();
-                        if plan.needs_replay() {
-                            replay_mainline(&mut replay, h, &mut state, cancel)?;
-                        }
                         values.with_view(h, |view, scratch| {
-                            if state.finish(view, scratch)?.0 == q::Truth::Yes {
+                            let matches = if plan.needs_replay() {
+                                if let Some(answer) = plan.header_decision(view, scratch) {
+                                    answer
+                                } else {
+                                    state.reset();
+                                    replay_mainline(&mut replay, h, &mut state, cancel)?;
+                                    state.finish(view, scratch)?.0 == q::Truth::Yes
+                                }
+                            } else {
+                                state.reset();
+                                state.finish(view, scratch)?.0 == q::Truth::Yes
+                            };
+                            if matches {
                                 collector.push(chessdb_core_poc::GameId(u64::from(view.header.id())), view)?;
                             }
                             Ok(!collector.ordered_id_complete())
@@ -302,6 +310,13 @@ impl ReplaySink<'_, '_, '_> {
 impl MoveSink for ReplaySink<'_, '_, '_> {
     fn play(&mut self, b: &Board, mv: u16, _: bool) {
         self.endpoint(Some(b), Some(mv));
+        // Decoder callbacks cannot skip a single branch without walking its
+        // token stream. Only a mainline-only query may stop here.
+        if !self.state.needs_variations()
+            && self.labels.is_some_and(|labels| self.state.line_exhausted(labels, self.ply, false))
+        {
+            self.done = true;
+        }
         if self.state.needs_variations() {
             self.state.save_prefix(&mut self.pre);
         }
