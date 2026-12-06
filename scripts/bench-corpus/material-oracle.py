@@ -36,6 +36,15 @@ CASES = {
                       "--material-flags", "total,ignore-colours"],
     "relative": ["--white-material", "P8", "--move-numbering", "relative",
                  "--material-length", "3", "--material-last", "1"],
+    "range_inclusive": ["--white-material", "Q0..1 R1..2 B0..2 N0..2 P2..5 M1..3 T3..6",
+                        "--black-material", "P2..6", "--material-length", "2"],
+    "absolute_swapped": ["--white-material", "Q0 R1 P1..3", "--black-material", "R0..2 P2..6",
+                         "--material-flags", "ignore-colours"],
+    "difference_signed": ["--black-material", "R-1..-1 P1..3", "--material-flags", "difference"],
+    "open_ranges": ["--white-material", "P..4 R1.."],
+    **{f"not_{name}": ["--white-pawns", f"!{name}", "--white-material", "P1..5",
+                       "--material-length", "2"]
+       for name in ("doubled", "passed", "connected", "isolated", "backward")},
 }
 
 def ranges(text):

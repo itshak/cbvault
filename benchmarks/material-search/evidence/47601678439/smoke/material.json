@@ -1,0 +1,8719 @@
+{
+  "tier": "smoke",
+  "archive_sha256": "e876bcdf98527f254ca4c4f6e0562a1ac0a0c9b7fc892f7c4783ff35ff0c7e04",
+  "passed": true,
+  "rows": [
+    {
+      "format": "cbh",
+      "case": "position_start",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.001573,
+          0.001512,
+          0.001543,
+          0.001501,
+          0.001514
+        ],
+        "contributor": [
+          0.00152,
+          0.001532,
+          0.001541,
+          0.001514,
+          0.001691
+        ],
+        "corrected": [
+          0.001507,
+          0.001525,
+          0.00151,
+          0.001502,
+          0.001495
+        ],
+        "baseline": [
+          0.001566,
+          0.001505,
+          0.00147,
+          0.001471,
+          0.001514
+        ]
+      },
+      "medians": {
+        "candidate": 0.001514,
+        "contributor": 0.001532,
+        "corrected": 0.001507,
+        "baseline": 0.001505
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_start",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.001013,
+          0.000981,
+          0.001056,
+          0.000974,
+          0.001005
+        ],
+        "contributor": [
+          0.001065,
+          0.001037,
+          0.001021,
+          0.00105,
+          0.001033
+        ],
+        "corrected": [
+          0.000985,
+          0.001007,
+          0.001087,
+          0.001003,
+          0.001024
+        ],
+        "baseline": [
+          0.000972,
+          0.00097,
+          0.00097,
+          0.000998,
+          0.000974
+        ]
+      },
+      "medians": {
+        "candidate": 0.001005,
+        "contributor": 0.001037,
+        "corrected": 0.001007,
+        "baseline": 0.000972
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_start",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.0148,
+          0.012962,
+          0.012942,
+          0.012965,
+          0.012971
+        ],
+        "contributor": [
+          0.014683,
+          0.013101,
+          0.012989,
+          0.012991,
+          0.012983
+        ],
+        "corrected": [
+          0.014065,
+          0.012986,
+          0.012936,
+          0.012934,
+          0.012913
+        ],
+        "baseline": [
+          0.012991,
+          0.013027,
+          0.013097,
+          0.013175,
+          0.013066
+        ]
+      },
+      "medians": {
+        "candidate": 0.012965,
+        "contributor": 0.012991,
+        "corrected": 0.012936,
+        "baseline": 0.013066
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_start",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.010159,
+          0.009992,
+          0.009648,
+          0.009848,
+          0.00958
+        ],
+        "contributor": [
+          0.009815,
+          0.009876,
+          0.009678,
+          0.009805,
+          0.010144
+        ],
+        "corrected": [
+          0.009642,
+          0.009907,
+          0.009925,
+          0.009857,
+          0.009728
+        ],
+        "baseline": [
+          0.009665,
+          0.009743,
+          0.009584,
+          0.009983,
+          0.009708
+        ]
+      },
+      "medians": {
+        "candidate": 0.009848,
+        "contributor": 0.009815,
+        "corrected": 0.009857,
+        "baseline": 0.009708
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_rare",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.084966,
+          0.084767,
+          0.085566,
+          0.084838,
+          0.085773
+        ],
+        "contributor": [
+          0.091452,
+          0.09106,
+          0.091965,
+          0.091313,
+          0.090995
+        ],
+        "corrected": [
+          0.086711,
+          0.086313,
+          0.086308,
+          0.086781,
+          0.086496
+        ],
+        "baseline": [
+          0.083701,
+          0.082813,
+          0.083479,
+          0.082877,
+          0.082712
+        ]
+      },
+      "medians": {
+        "candidate": 0.084966,
+        "contributor": 0.091313,
+        "corrected": 0.086496,
+        "baseline": 0.082877
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_rare",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.047076,
+          0.047272,
+          0.046298,
+          0.04791,
+          0.04559
+        ],
+        "contributor": [
+          0.049372,
+          0.049948,
+          0.048528,
+          0.049613,
+          0.050073
+        ],
+        "corrected": [
+          0.046495,
+          0.047508,
+          0.047343,
+          0.046586,
+          0.047304
+        ],
+        "baseline": [
+          0.046388,
+          0.047024,
+          0.044409,
+          0.044376,
+          0.045315
+        ]
+      },
+      "medians": {
+        "candidate": 0.047076,
+        "contributor": 0.049613,
+        "corrected": 0.047304,
+        "baseline": 0.045315
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_rare",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.099678,
+          0.100451,
+          0.099274,
+          0.099122,
+          0.10003
+        ],
+        "contributor": [
+          0.10592,
+          0.106356,
+          0.106198,
+          0.106034,
+          0.106106
+        ],
+        "corrected": [
+          0.100714,
+          0.1008,
+          0.100684,
+          0.101256,
+          0.100827
+        ],
+        "baseline": [
+          0.097859,
+          0.097636,
+          0.09765,
+          0.098076,
+          0.097199
+        ]
+      },
+      "medians": {
+        "candidate": 0.099678,
+        "contributor": 0.106106,
+        "corrected": 0.1008,
+        "baseline": 0.09765
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_rare",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.053551,
+          0.05341,
+          0.053808,
+          0.051539,
+          0.052953
+        ],
+        "contributor": [
+          0.055452,
+          0.055434,
+          0.056616,
+          0.055629,
+          0.055186
+        ],
+        "corrected": [
+          0.052796,
+          0.054387,
+          0.053593,
+          0.053538,
+          0.053872
+        ],
+        "baseline": [
+          0.051419,
+          0.052046,
+          0.052262,
+          0.052204,
+          0.053331
+        ]
+      },
+      "medians": {
+        "candidate": 0.05341,
+        "contributor": 0.055452,
+        "corrected": 0.053593,
+        "baseline": 0.052204
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_window",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.035658,
+          0.037511,
+          0.035981,
+          0.035242,
+          0.035444
+        ],
+        "contributor": [
+          0.037493,
+          0.037556,
+          0.037754,
+          0.037725,
+          0.037338
+        ],
+        "corrected": [
+          0.036841,
+          0.036297,
+          0.03632,
+          0.036497,
+          0.03631
+        ],
+        "baseline": [
+          0.034174,
+          0.03446,
+          0.03444,
+          0.034799,
+          0.034296
+        ]
+      },
+      "medians": {
+        "candidate": 0.035658,
+        "contributor": 0.037556,
+        "corrected": 0.03632,
+        "baseline": 0.03444
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_window",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.019342,
+          0.019351,
+          0.019412,
+          0.019394,
+          0.019303
+        ],
+        "contributor": [
+          0.020142,
+          0.020952,
+          0.020504,
+          0.019971,
+          0.020373
+        ],
+        "corrected": [
+          0.01941,
+          0.019426,
+          0.019631,
+          0.0202,
+          0.020295
+        ],
+        "baseline": [
+          0.019149,
+          0.019147,
+          0.018985,
+          0.019323,
+          0.01881
+        ]
+      },
+      "medians": {
+        "candidate": 0.019351,
+        "contributor": 0.020373,
+        "corrected": 0.019631,
+        "baseline": 0.019147
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_window",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.049129,
+          0.049565,
+          0.049217,
+          0.048673,
+          0.049176
+        ],
+        "contributor": [
+          0.051377,
+          0.051193,
+          0.051122,
+          0.05134,
+          0.051317
+        ],
+        "corrected": [
+          0.050165,
+          0.050013,
+          0.050322,
+          0.050139,
+          0.050222
+        ],
+        "baseline": [
+          0.048166,
+          0.048341,
+          0.048294,
+          0.048446,
+          0.048244
+        ]
+      },
+      "medians": {
+        "candidate": 0.049176,
+        "contributor": 0.051317,
+        "corrected": 0.050165,
+        "baseline": 0.048294
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_window",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.026635,
+          0.026764,
+          0.026752,
+          0.026661,
+          0.026805
+        ],
+        "contributor": [
+          0.027633,
+          0.027775,
+          0.029854,
+          0.027685,
+          0.027496
+        ],
+        "corrected": [
+          0.025472,
+          0.027106,
+          0.027094,
+          0.027221,
+          0.028052
+        ],
+        "baseline": [
+          0.026419,
+          0.026543,
+          0.026497,
+          0.026698,
+          0.027152
+        ]
+      },
+      "medians": {
+        "candidate": 0.026752,
+        "contributor": 0.027685,
+        "corrected": 0.027106,
+        "baseline": 0.026543
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_mirrors_length",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.11344,
+          0.112557,
+          0.112992,
+          0.112489,
+          0.112769
+        ],
+        "contributor": [
+          0.115061,
+          0.114723,
+          0.114046,
+          0.114455,
+          0.114775
+        ],
+        "corrected": [
+          0.115726,
+          0.114947,
+          0.114951,
+          0.114613,
+          0.114789
+        ],
+        "baseline": [
+          0.111058,
+          0.111204,
+          0.112012,
+          0.110647,
+          0.110483
+        ]
+      },
+      "medians": {
+        "candidate": 0.112769,
+        "contributor": 0.114723,
+        "corrected": 0.114947,
+        "baseline": 0.111058
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_mirrors_length",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.058405,
+          0.058323,
+          0.060449,
+          0.058454,
+          0.061594
+        ],
+        "contributor": [
+          0.058438,
+          0.059969,
+          0.059068,
+          0.060447,
+          0.058969
+        ],
+        "corrected": [
+          0.060462,
+          0.063334,
+          0.06122,
+          0.057618,
+          0.06254
+        ],
+        "baseline": [
+          0.057603,
+          0.059254,
+          0.057503,
+          0.057773,
+          0.059694
+        ]
+      },
+      "medians": {
+        "candidate": 0.058454,
+        "contributor": 0.059068,
+        "corrected": 0.06122,
+        "baseline": 0.057773
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_mirrors_length",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.128165,
+          0.12754,
+          0.127634,
+          0.127875,
+          0.127234
+        ],
+        "contributor": [
+          0.129873,
+          0.129606,
+          0.128934,
+          0.129193,
+          0.129266
+        ],
+        "corrected": [
+          0.129958,
+          0.129464,
+          0.129272,
+          0.13045,
+          0.130148
+        ],
+        "baseline": [
+          0.125464,
+          0.127289,
+          0.125875,
+          0.12625,
+          0.126087
+        ]
+      },
+      "medians": {
+        "candidate": 0.127634,
+        "contributor": 0.129266,
+        "corrected": 0.129958,
+        "baseline": 0.126087
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_mirrors_length",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.065753,
+          0.068886,
+          0.066819,
+          0.067697,
+          0.067084
+        ],
+        "contributor": [
+          0.067236,
+          0.064337,
+          0.068309,
+          0.065811,
+          0.065259
+        ],
+        "corrected": [
+          0.065968,
+          0.066285,
+          0.065426,
+          0.068107,
+          0.068107
+        ],
+        "baseline": [
+          0.068069,
+          0.06791,
+          0.067127,
+          0.06645,
+          0.067968
+        ]
+      },
+      "medians": {
+        "candidate": 0.067084,
+        "contributor": 0.065811,
+        "corrected": 0.066285,
+        "baseline": 0.06791
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_combined",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "contributor": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "corrected": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "baseline": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.000498,
+          0.000551,
+          0.000524,
+          0.000465,
+          0.000506
+        ],
+        "contributor": [
+          0.000555,
+          0.000533,
+          0.000517,
+          0.000501,
+          0.000508
+        ],
+        "corrected": [
+          0.000501,
+          0.000525,
+          0.00051,
+          0.000533,
+          0.000479
+        ],
+        "baseline": [
+          0.000545,
+          0.000509,
+          0.000474,
+          0.000493,
+          0.000494
+        ]
+      },
+      "medians": {
+        "candidate": 0.000506,
+        "contributor": 0.000517,
+        "corrected": 0.00051,
+        "baseline": 0.000494
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_combined",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "contributor": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "corrected": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "baseline": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.000439,
+          0.00048,
+          0.000426,
+          0.000444,
+          0.000442
+        ],
+        "contributor": [
+          0.000438,
+          0.000445,
+          0.000475,
+          0.00045,
+          0.000422
+        ],
+        "corrected": [
+          0.000406,
+          0.000433,
+          0.000424,
+          0.000437,
+          0.000465
+        ],
+        "baseline": [
+          0.000419,
+          0.000421,
+          0.00045,
+          0.000436,
+          0.000614
+        ]
+      },
+      "medians": {
+        "candidate": 0.000442,
+        "contributor": 0.000445,
+        "corrected": 0.000433,
+        "baseline": 0.000436
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_combined",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "contributor": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "corrected": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "baseline": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.000809,
+          0.000803,
+          0.000818,
+          0.0008,
+          0.000856
+        ],
+        "contributor": [
+          0.00081,
+          0.000814,
+          0.000819,
+          0.000819,
+          0.000824
+        ],
+        "corrected": [
+          0.000778,
+          0.00081,
+          0.000806,
+          0.00079,
+          0.000783
+        ],
+        "baseline": [
+          0.000803,
+          0.00081,
+          0.000819,
+          0.000816,
+          0.000804
+        ]
+      },
+      "medians": {
+        "candidate": 0.000809,
+        "contributor": 0.000819,
+        "corrected": 0.00079,
+        "baseline": 0.00081
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_combined",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "contributor": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "corrected": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "baseline": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.000674,
+          0.000664,
+          0.000622,
+          0.000735,
+          0.000675
+        ],
+        "contributor": [
+          0.000737,
+          0.000703,
+          0.00078,
+          0.00075,
+          0.000692
+        ],
+        "corrected": [
+          0.000712,
+          0.000725,
+          0.000959,
+          0.000695,
+          0.000734
+        ],
+        "baseline": [
+          0.000734,
+          0.000682,
+          0.000696,
+          0.000761,
+          0.000691
+        ]
+      },
+      "medians": {
+        "candidate": 0.000674,
+        "contributor": 0.000737,
+        "corrected": 0.000725,
+        "baseline": 0.000696
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_ending",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.090472,
+          0.090251,
+          0.09111,
+          0.09003,
+          0.091095
+        ],
+        "contributor": [
+          0.097027,
+          0.09716,
+          0.097593,
+          0.097309,
+          0.097379
+        ],
+        "corrected": [
+          0.094026,
+          0.094585,
+          0.094949,
+          0.094643,
+          0.094154
+        ],
+        "baseline": [
+          0.08983,
+          0.089697,
+          0.089495,
+          0.089774,
+          0.08975
+        ]
+      },
+      "medians": {
+        "candidate": 0.090472,
+        "contributor": 0.097309,
+        "corrected": 0.094585,
+        "baseline": 0.08975
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_ending",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.047107,
+          0.047351,
+          0.047098,
+          0.047117,
+          0.047764
+        ],
+        "contributor": [
+          0.050366,
+          0.050546,
+          0.049807,
+          0.05,
+          0.049575
+        ],
+        "corrected": [
+          0.049398,
+          0.049077,
+          0.049217,
+          0.049277,
+          0.049416
+        ],
+        "baseline": [
+          0.047423,
+          0.046362,
+          0.046336,
+          0.046927,
+          0.047253
+        ]
+      },
+      "medians": {
+        "candidate": 0.047117,
+        "contributor": 0.05,
+        "corrected": 0.049277,
+        "baseline": 0.046927
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_ending",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.104729,
+          0.105419,
+          0.104773,
+          0.104765,
+          0.105351
+        ],
+        "contributor": [
+          0.11236,
+          0.111775,
+          0.111407,
+          0.112436,
+          0.111414
+        ],
+        "corrected": [
+          0.108853,
+          0.108615,
+          0.109135,
+          0.109076,
+          0.108667
+        ],
+        "baseline": [
+          0.104209,
+          0.104501,
+          0.104154,
+          0.1043,
+          0.104337
+        ]
+      },
+      "medians": {
+        "candidate": 0.104773,
+        "contributor": 0.111775,
+        "corrected": 0.108853,
+        "baseline": 0.1043
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "position_ending",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.05406,
+          0.053951,
+          0.050623,
+          0.054322,
+          0.054038
+        ],
+        "contributor": [
+          0.05652,
+          0.057097,
+          0.057071,
+          0.057456,
+          0.057727
+        ],
+        "corrected": [
+          0.055477,
+          0.0557,
+          0.056359,
+          0.055862,
+          0.05673
+        ],
+        "baseline": [
+          0.053074,
+          0.049726,
+          0.053162,
+          0.054773,
+          0.056167
+        ]
+      },
+      "medians": {
+        "candidate": 0.054038,
+        "contributor": 0.057097,
+        "corrected": 0.055862,
+        "baseline": 0.053162
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "metadata",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "contributor": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "corrected": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "baseline": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.000222,
+          0.000203,
+          0.000201,
+          0.000199,
+          0.000196
+        ],
+        "contributor": [
+          0.00036,
+          0.000193,
+          0.000192,
+          0.000192,
+          0.000194
+        ],
+        "corrected": [
+          0.000192,
+          0.000195,
+          0.000198,
+          0.000212,
+          0.000219
+        ],
+        "baseline": [
+          0.0002,
+          0.000202,
+          0.000199,
+          0.000212,
+          0.00022
+        ]
+      },
+      "medians": {
+        "candidate": 0.000201,
+        "contributor": 0.000193,
+        "corrected": 0.000198,
+        "baseline": 0.000202
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "metadata",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "contributor": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "corrected": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "baseline": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.000263,
+          0.000249,
+          0.000454,
+          0.00026,
+          0.000317
+        ],
+        "contributor": [
+          0.000344,
+          0.000298,
+          0.000252,
+          0.000268,
+          0.000254
+        ],
+        "corrected": [
+          0.000255,
+          0.000237,
+          0.00025,
+          0.000244,
+          0.000241
+        ],
+        "baseline": [
+          0.000238,
+          0.000263,
+          0.000237,
+          0.000247,
+          0.000266
+        ]
+      },
+      "medians": {
+        "candidate": 0.000263,
+        "contributor": 0.000268,
+        "corrected": 0.000244,
+        "baseline": 0.000247
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "metadata",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "contributor": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "corrected": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "baseline": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.000413,
+          0.000406,
+          0.000399,
+          0.0004,
+          0.000405
+        ],
+        "contributor": [
+          0.000394,
+          0.000397,
+          0.000389,
+          0.000388,
+          0.000397
+        ],
+        "corrected": [
+          0.00038,
+          0.000377,
+          0.000377,
+          0.000384,
+          0.000375
+        ],
+        "baseline": [
+          0.000398,
+          0.000403,
+          0.000392,
+          0.000396,
+          0.000402
+        ]
+      },
+      "medians": {
+        "candidate": 0.000405,
+        "contributor": 0.000394,
+        "corrected": 0.000377,
+        "baseline": 0.000398
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "metadata",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "contributor": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "corrected": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "baseline": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.00059,
+          0.000483,
+          0.000462,
+          0.00051,
+          0.000449
+        ],
+        "contributor": [
+          0.000596,
+          0.00047,
+          0.000454,
+          0.000656,
+          0.000471
+        ],
+        "corrected": [
+          0.000465,
+          0.0005,
+          0.000459,
+          0.000438,
+          0.000462
+        ],
+        "baseline": [
+          0.000616,
+          0.000497,
+          0.000441,
+          0.000418,
+          0.000444
+        ]
+      },
+      "medians": {
+        "candidate": 0.000483,
+        "contributor": 0.000471,
+        "corrected": 0.000462,
+        "baseline": 0.000444
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "ending",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.089537,
+          0.08916,
+          0.089517,
+          0.088689,
+          0.08902
+        ],
+        "contributor": [
+          0.091563,
+          0.091066,
+          0.091101,
+          0.091968,
+          0.091051
+        ],
+        "corrected": [
+          0.089282,
+          0.089428,
+          0.089369,
+          0.089378,
+          0.089411
+        ],
+        "baseline": [
+          0.088307,
+          0.088793,
+          0.08851,
+          0.088907,
+          0.088353
+        ]
+      },
+      "medians": {
+        "candidate": 0.08916,
+        "contributor": 0.091101,
+        "corrected": 0.089378,
+        "baseline": 0.08851
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "ending",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.046014,
+          0.045325,
+          0.045676,
+          0.045266,
+          0.045661
+        ],
+        "contributor": [
+          0.046246,
+          0.046042,
+          0.046761,
+          0.04611,
+          0.043975
+        ],
+        "corrected": [
+          0.045773,
+          0.045903,
+          0.046426,
+          0.046096,
+          0.045873
+        ],
+        "baseline": [
+          0.045663,
+          0.045391,
+          0.046942,
+          0.044996,
+          0.045039
+        ]
+      },
+      "medians": {
+        "candidate": 0.045661,
+        "contributor": 0.04611,
+        "corrected": 0.045903,
+        "baseline": 0.045391
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "ending",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.104299,
+          0.103595,
+          0.104072,
+          0.104215,
+          0.104848
+        ],
+        "contributor": [
+          0.106057,
+          0.1052,
+          0.105326,
+          0.105964,
+          0.106063
+        ],
+        "corrected": [
+          0.103844,
+          0.104055,
+          0.104713,
+          0.103644,
+          0.104621
+        ],
+        "baseline": [
+          0.102925,
+          0.104079,
+          0.102851,
+          0.104151,
+          0.103768
+        ]
+      },
+      "medians": {
+        "candidate": 0.104215,
+        "contributor": 0.105964,
+        "corrected": 0.104055,
+        "baseline": 0.103768
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "ending",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.05299,
+          0.051847,
+          0.052614,
+          0.05275,
+          0.05204
+        ],
+        "contributor": [
+          0.053119,
+          0.053264,
+          0.053369,
+          0.053441,
+          0.052561
+        ],
+        "corrected": [
+          0.052707,
+          0.052665,
+          0.053078,
+          0.052759,
+          0.052597
+        ],
+        "baseline": [
+          0.052106,
+          0.052201,
+          0.05208,
+          0.052772,
+          0.050709
+        ]
+      },
+      "medians": {
+        "candidate": 0.052614,
+        "contributor": 0.053264,
+        "corrected": 0.052707,
+        "baseline": 0.052106
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_rook",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.117704,
+          0.117684,
+          0.118216,
+          0.117641,
+          0.117463
+        ],
+        "contributor": [
+          0.12422,
+          0.123829,
+          0.123904,
+          0.123447,
+          0.124214
+        ],
+        "corrected": [
+          0.120168,
+          0.125814,
+          0.119876,
+          0.120937,
+          0.120542
+        ]
+      },
+      "medians": {
+        "candidate": 0.117684,
+        "contributor": 0.123904,
+        "corrected": 0.120542
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_rook",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.060855,
+          0.061546,
+          0.058878,
+          0.059747,
+          0.061029
+        ],
+        "contributor": [
+          0.061848,
+          0.061641,
+          0.063728,
+          0.062143,
+          0.062165
+        ],
+        "corrected": [
+          0.0611,
+          0.064067,
+          0.063369,
+          0.061392,
+          0.060683
+        ]
+      },
+      "medians": {
+        "candidate": 0.060855,
+        "contributor": 0.062143,
+        "corrected": 0.061392
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_rook",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.131944,
+          0.131796,
+          0.132615,
+          0.132188,
+          0.132119
+        ],
+        "contributor": [
+          0.138538,
+          0.13803,
+          0.138198,
+          0.139069,
+          0.138404
+        ],
+        "corrected": [
+          0.134451,
+          0.135803,
+          0.134349,
+          0.135191,
+          0.135518
+        ]
+      },
+      "medians": {
+        "candidate": 0.132119,
+        "contributor": 0.138404,
+        "corrected": 0.135191
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_rook",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.068711,
+          0.066442,
+          0.066217,
+          0.067831,
+          0.066672
+        ],
+        "contributor": [
+          0.070407,
+          0.068163,
+          0.067031,
+          0.070934,
+          0.069547
+        ],
+        "corrected": [
+          0.067788,
+          0.068082,
+          0.066154,
+          0.068539,
+          0.069767
+        ]
+      },
+      "medians": {
+        "candidate": 0.066672,
+        "contributor": 0.069547,
+        "corrected": 0.068082
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_pawn_end",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.12135,
+          0.121016,
+          0.121388,
+          0.120977,
+          0.122037
+        ],
+        "contributor": [
+          0.126675,
+          0.126923,
+          0.126877,
+          0.126763,
+          0.127273
+        ],
+        "corrected": [
+          0.12343,
+          0.12327,
+          0.122805,
+          0.123362,
+          0.123159
+        ]
+      },
+      "medians": {
+        "candidate": 0.12135,
+        "contributor": 0.126877,
+        "corrected": 0.12327
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_pawn_end",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.062601,
+          0.062923,
+          0.061657,
+          0.06046,
+          0.060849
+        ],
+        "contributor": [
+          0.063901,
+          0.06333,
+          0.066358,
+          0.06294,
+          0.061632
+        ],
+        "corrected": [
+          0.062842,
+          0.06396,
+          0.063294,
+          0.063156,
+          0.062064
+        ]
+      },
+      "medians": {
+        "candidate": 0.061657,
+        "contributor": 0.06333,
+        "corrected": 0.063156
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_pawn_end",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.136231,
+          0.134246,
+          0.134469,
+          0.134819,
+          0.134323
+        ],
+        "contributor": [
+          0.142264,
+          0.141868,
+          0.140451,
+          0.142583,
+          0.141543
+        ],
+        "corrected": [
+          0.138616,
+          0.13735,
+          0.137288,
+          0.138092,
+          0.136536
+        ]
+      },
+      "medians": {
+        "candidate": 0.134469,
+        "contributor": 0.141868,
+        "corrected": 0.13735
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_pawn_end",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.066385,
+          0.068407,
+          0.067427,
+          0.069511,
+          0.068956
+        ],
+        "contributor": [
+          0.06676,
+          0.070229,
+          0.069909,
+          0.070136,
+          0.071321
+        ],
+        "corrected": [
+          0.069518,
+          0.069062,
+          0.070969,
+          0.069572,
+          0.071533
+        ]
+      },
+      "medians": {
+        "candidate": 0.068407,
+        "contributor": 0.070136,
+        "corrected": 0.069572
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_backward",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          679,
+          "f60ea95934d2c3e4ceeb43eddb4dd59a2a9dd13a7b60a289f1cd5c69e9a1301e",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          621,
+          "7c0f3bf2dadce8e8af1a56a70acf17dab56d31feb486b9e068479a29eb25b0b4",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          679,
+          "f60ea95934d2c3e4ceeb43eddb4dd59a2a9dd13a7b60a289f1cd5c69e9a1301e",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.130232,
+          0.130758,
+          0.13096,
+          0.129522,
+          0.130152
+        ],
+        "contributor": [
+          0.251679,
+          0.252058,
+          0.251088,
+          0.251762,
+          0.251369
+        ],
+        "corrected": [
+          0.133285,
+          0.134092,
+          0.133753,
+          0.1339,
+          0.133853
+        ]
+      },
+      "medians": {
+        "candidate": 0.130232,
+        "contributor": 0.251679,
+        "corrected": 0.133853
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_backward",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          679,
+          "f60ea95934d2c3e4ceeb43eddb4dd59a2a9dd13a7b60a289f1cd5c69e9a1301e",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          621,
+          "7c0f3bf2dadce8e8af1a56a70acf17dab56d31feb486b9e068479a29eb25b0b4",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          679,
+          "f60ea95934d2c3e4ceeb43eddb4dd59a2a9dd13a7b60a289f1cd5c69e9a1301e",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.064643,
+          0.064594,
+          0.066019,
+          0.066779,
+          0.064123
+        ],
+        "contributor": [
+          0.12677,
+          0.12374,
+          0.124604,
+          0.12331,
+          0.124318
+        ],
+        "corrected": [
+          0.067574,
+          0.066557,
+          0.065793,
+          0.068293,
+          0.067788
+        ]
+      },
+      "medians": {
+        "candidate": 0.064643,
+        "contributor": 0.124318,
+        "corrected": 0.067574
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_backward",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          679,
+          "f60ea95934d2c3e4ceeb43eddb4dd59a2a9dd13a7b60a289f1cd5c69e9a1301e",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          621,
+          "7c0f3bf2dadce8e8af1a56a70acf17dab56d31feb486b9e068479a29eb25b0b4",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          679,
+          "f60ea95934d2c3e4ceeb43eddb4dd59a2a9dd13a7b60a289f1cd5c69e9a1301e",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.144212,
+          0.143174,
+          0.143118,
+          0.14369,
+          0.144114
+        ],
+        "contributor": [
+          0.266041,
+          0.266876,
+          0.265136,
+          0.265943,
+          0.265759
+        ],
+        "corrected": [
+          0.146656,
+          0.147504,
+          0.146539,
+          0.147268,
+          0.147361
+        ]
+      },
+      "medians": {
+        "candidate": 0.14369,
+        "contributor": 0.265943,
+        "corrected": 0.147268
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_backward",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          679,
+          "f60ea95934d2c3e4ceeb43eddb4dd59a2a9dd13a7b60a289f1cd5c69e9a1301e",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          621,
+          "7c0f3bf2dadce8e8af1a56a70acf17dab56d31feb486b9e068479a29eb25b0b4",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          679,
+          "f60ea95934d2c3e4ceeb43eddb4dd59a2a9dd13a7b60a289f1cd5c69e9a1301e",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.071407,
+          0.071436,
+          0.071039,
+          0.071546,
+          0.070888
+        ],
+        "contributor": [
+          0.135247,
+          0.135245,
+          0.130578,
+          0.131357,
+          0.131412
+        ],
+        "corrected": [
+          0.072796,
+          0.072522,
+          0.072545,
+          0.073314,
+          0.07318
+        ]
+      },
+      "medians": {
+        "candidate": 0.071407,
+        "contributor": 0.131412,
+        "corrected": 0.072796
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_passed",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.109583,
+          0.109243,
+          0.1095,
+          0.109824,
+          0.110488
+        ],
+        "contributor": [
+          0.215162,
+          0.216026,
+          0.214922,
+          0.21532,
+          0.215778
+        ],
+        "corrected": [
+          0.232053,
+          0.232892,
+          0.232018,
+          0.231344,
+          0.23117
+        ]
+      },
+      "medians": {
+        "candidate": 0.109583,
+        "contributor": 0.21532,
+        "corrected": 0.232018
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_passed",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.057722,
+          0.059012,
+          0.059014,
+          0.058989,
+          0.057624
+        ],
+        "contributor": [
+          0.107991,
+          0.109379,
+          0.109701,
+          0.106844,
+          0.109067
+        ],
+        "corrected": [
+          0.118159,
+          0.116002,
+          0.118035,
+          0.117734,
+          0.117406
+        ]
+      },
+      "medians": {
+        "candidate": 0.058989,
+        "contributor": 0.109067,
+        "corrected": 0.117734
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_passed",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.124741,
+          0.123295,
+          0.12352,
+          0.122966,
+          0.123542
+        ],
+        "contributor": [
+          0.229733,
+          0.229501,
+          0.231022,
+          0.230536,
+          0.229992
+        ],
+        "corrected": [
+          0.247607,
+          0.247983,
+          0.24792,
+          0.24712,
+          0.248138
+        ]
+      },
+      "medians": {
+        "candidate": 0.12352,
+        "contributor": 0.229992,
+        "corrected": 0.24792
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_passed",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.06448,
+          0.064515,
+          0.066964,
+          0.063592,
+          0.065902
+        ],
+        "contributor": [
+          0.11421,
+          0.113889,
+          0.114352,
+          0.11314,
+          0.11343
+        ],
+        "corrected": [
+          0.123614,
+          0.124693,
+          0.122509,
+          0.12502,
+          0.123619
+        ]
+      },
+      "medians": {
+        "candidate": 0.064515,
+        "contributor": 0.113889,
+        "corrected": 0.123619
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_difference",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.112908,
+          0.11304,
+          0.112637,
+          0.112612,
+          0.113153
+        ],
+        "contributor": [
+          0.118177,
+          0.118491,
+          0.117688,
+          0.118239,
+          0.117578
+        ],
+        "corrected": [
+          0.116271,
+          0.116266,
+          0.116063,
+          0.117769,
+          0.116267
+        ]
+      },
+      "medians": {
+        "candidate": 0.112908,
+        "contributor": 0.118177,
+        "corrected": 0.116267
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_difference",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.057426,
+          0.05652,
+          0.056722,
+          0.057779,
+          0.058456
+        ],
+        "contributor": [
+          0.060312,
+          0.060463,
+          0.059313,
+          0.060539,
+          0.059702
+        ],
+        "corrected": [
+          0.059976,
+          0.058137,
+          0.05901,
+          0.061452,
+          0.059143
+        ]
+      },
+      "medians": {
+        "candidate": 0.057426,
+        "contributor": 0.060312,
+        "corrected": 0.059143
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_difference",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.126902,
+          0.126589,
+          0.127225,
+          0.126871,
+          0.12749
+        ],
+        "contributor": [
+          0.132404,
+          0.131518,
+          0.133016,
+          0.132092,
+          0.131631
+        ],
+        "corrected": [
+          0.130747,
+          0.130837,
+          0.130292,
+          0.131183,
+          0.13064
+        ]
+      },
+      "medians": {
+        "candidate": 0.126902,
+        "contributor": 0.132092,
+        "corrected": 0.130747
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_difference",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.064995,
+          0.063717,
+          0.064728,
+          0.064976,
+          0.064684
+        ],
+        "contributor": [
+          0.067018,
+          0.065489,
+          0.065633,
+          0.067942,
+          0.066357
+        ],
+        "corrected": [
+          0.065102,
+          0.066657,
+          0.06698,
+          0.067307,
+          0.066838
+        ]
+      },
+      "medians": {
+        "candidate": 0.064728,
+        "contributor": 0.066357,
+        "corrected": 0.066838
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_total",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.095254,
+          0.094603,
+          0.095138,
+          0.094421,
+          0.095806
+        ],
+        "contributor": [
+          0.100277,
+          0.100675,
+          0.100642,
+          0.100696,
+          0.100939
+        ],
+        "corrected": [
+          0.098269,
+          0.098717,
+          0.098339,
+          0.098389,
+          0.098315
+        ]
+      },
+      "medians": {
+        "candidate": 0.095138,
+        "contributor": 0.100675,
+        "corrected": 0.098339
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_total",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.049928,
+          0.050084,
+          0.050122,
+          0.049559,
+          0.049931
+        ],
+        "contributor": [
+          0.051529,
+          0.053414,
+          0.052179,
+          0.054515,
+          0.053528
+        ],
+        "corrected": [
+          0.050499,
+          0.050533,
+          0.051705,
+          0.051614,
+          0.050977
+        ]
+      },
+      "medians": {
+        "candidate": 0.049931,
+        "contributor": 0.053414,
+        "corrected": 0.050977
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_total",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.1095,
+          0.109359,
+          0.108999,
+          0.109653,
+          0.10991
+        ],
+        "contributor": [
+          0.115132,
+          0.115484,
+          0.114758,
+          0.115202,
+          0.115437
+        ],
+        "corrected": [
+          0.112541,
+          0.113098,
+          0.112194,
+          0.11347,
+          0.112879
+        ]
+      },
+      "medians": {
+        "candidate": 0.1095,
+        "contributor": 0.115202,
+        "corrected": 0.112879
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_total",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.057828,
+          0.056077,
+          0.057696,
+          0.055134,
+          0.057035
+        ],
+        "contributor": [
+          0.059836,
+          0.061546,
+          0.058355,
+          0.060529,
+          0.060669
+        ],
+        "corrected": [
+          0.058932,
+          0.059379,
+          0.05921,
+          0.056481,
+          0.059719
+        ]
+      },
+      "medians": {
+        "candidate": 0.057035,
+        "contributor": 0.060529,
+        "corrected": 0.05921
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_combined",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.128081,
+          0.128462,
+          0.12705,
+          0.126917,
+          0.127432
+        ],
+        "contributor": [
+          0.129491,
+          0.130149,
+          0.129328,
+          0.129725,
+          0.129272
+        ],
+        "corrected": [
+          0.124397,
+          0.124938,
+          0.124553,
+          0.125689,
+          0.124492
+        ]
+      },
+      "medians": {
+        "candidate": 0.127432,
+        "contributor": 0.129491,
+        "corrected": 0.124553
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_combined",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.063838,
+          0.064736,
+          0.063219,
+          0.066917,
+          0.066029
+        ],
+        "contributor": [
+          0.065644,
+          0.064897,
+          0.067671,
+          0.06663,
+          0.067357
+        ],
+        "corrected": [
+          0.066572,
+          0.063937,
+          0.064613,
+          0.06355,
+          0.062919
+        ]
+      },
+      "medians": {
+        "candidate": 0.064736,
+        "contributor": 0.06663,
+        "corrected": 0.063937
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_combined",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.141588,
+          0.141198,
+          0.141924,
+          0.141206,
+          0.141579
+        ],
+        "contributor": [
+          0.144003,
+          0.144131,
+          0.144495,
+          0.143731,
+          0.144364
+        ],
+        "corrected": [
+          0.139267,
+          0.139795,
+          0.139607,
+          0.139527,
+          0.139512
+        ]
+      },
+      "medians": {
+        "candidate": 0.141579,
+        "contributor": 0.144131,
+        "corrected": 0.139527
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_combined",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.071162,
+          0.070681,
+          0.073372,
+          0.071232,
+          0.071989
+        ],
+        "contributor": [
+          0.071453,
+          0.072103,
+          0.06839,
+          0.075433,
+          0.072303
+        ],
+        "corrected": [
+          0.073732,
+          0.071726,
+          0.073973,
+          0.071701,
+          0.071692
+        ]
+      },
+      "medians": {
+        "candidate": 0.071232,
+        "contributor": 0.072103,
+        "corrected": 0.071726
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_early",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.004978,
+          0.004943,
+          0.00493,
+          0.004873,
+          0.004929
+        ],
+        "contributor": [
+          0.004998,
+          0.004944,
+          0.004981,
+          0.004938,
+          0.005261
+        ],
+        "corrected": [
+          0.005037,
+          0.005152,
+          0.004981,
+          0.004954,
+          0.004961
+        ]
+      },
+      "medians": {
+        "candidate": 0.00493,
+        "contributor": 0.004981,
+        "corrected": 0.004981
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_early",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.002912,
+          0.003019,
+          0.002924,
+          0.002916,
+          0.00298
+        ],
+        "contributor": [
+          0.002976,
+          0.003081,
+          0.002952,
+          0.002972,
+          0.003079
+        ],
+        "corrected": [
+          0.00424,
+          0.002987,
+          0.003008,
+          0.004531,
+          0.002966
+        ]
+      },
+      "medians": {
+        "candidate": 0.002924,
+        "contributor": 0.002976,
+        "corrected": 0.003008
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_early",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.017389,
+          0.017194,
+          0.017226,
+          0.017221,
+          0.017188
+        ],
+        "contributor": [
+          0.017272,
+          0.017325,
+          0.017311,
+          0.017342,
+          0.017294
+        ],
+        "corrected": [
+          0.017499,
+          0.017917,
+          0.017526,
+          0.017554,
+          0.017544
+        ]
+      },
+      "medians": {
+        "candidate": 0.017221,
+        "contributor": 0.017311,
+        "corrected": 0.017544
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_early",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.011696,
+          0.011412,
+          0.011686,
+          0.011428,
+          0.011582
+        ],
+        "contributor": [
+          0.011637,
+          0.011632,
+          0.01181,
+          0.011722,
+          0.011912
+        ],
+        "corrected": [
+          0.011759,
+          0.011727,
+          0.011736,
+          0.011755,
+          0.011759
+        ]
+      },
+      "medians": {
+        "candidate": 0.011582,
+        "contributor": 0.011722,
+        "corrected": 0.011755
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_symmetry",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.022913,
+          0.022714,
+          0.023053,
+          0.022855,
+          0.023036
+        ],
+        "contributor": [
+          0.02382,
+          0.023855,
+          0.023865,
+          0.023965,
+          0.023895
+        ],
+        "corrected": [
+          0.023427,
+          0.023754,
+          0.023605,
+          0.023805,
+          0.023546
+        ]
+      },
+      "medians": {
+        "candidate": 0.022913,
+        "contributor": 0.023865,
+        "corrected": 0.023605
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_symmetry",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.01257,
+          0.012288,
+          0.012402,
+          0.012404,
+          0.012445
+        ],
+        "contributor": [
+          0.012908,
+          0.01267,
+          0.012838,
+          0.012795,
+          0.012803
+        ],
+        "corrected": [
+          0.012589,
+          0.012828,
+          0.012762,
+          0.012731,
+          0.01276
+        ]
+      },
+      "medians": {
+        "candidate": 0.012404,
+        "contributor": 0.012803,
+        "corrected": 0.01276
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_symmetry",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.035399,
+          0.035417,
+          0.035424,
+          0.03538,
+          0.035751
+        ],
+        "contributor": [
+          0.036795,
+          0.036324,
+          0.036421,
+          0.036438,
+          0.036514
+        ],
+        "corrected": [
+          0.036346,
+          0.03666,
+          0.036504,
+          0.036424,
+          0.036349
+        ]
+      },
+      "medians": {
+        "candidate": 0.035417,
+        "contributor": 0.036438,
+        "corrected": 0.036424
+      }
+    },
+    {
+      "format": "cbh",
+      "case": "material_symmetry",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.019887,
+          0.019774,
+          0.019993,
+          0.019864,
+          0.020099
+        ],
+        "contributor": [
+          0.02044,
+          0.020406,
+          0.020405,
+          0.020528,
+          0.02043
+        ],
+        "corrected": [
+          0.020432,
+          0.020416,
+          0.020384,
+          0.02021,
+          0.020264
+        ]
+      },
+      "medians": {
+        "candidate": 0.019887,
+        "contributor": 0.02043,
+        "corrected": 0.020384
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_start",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.00355,
+          0.003664,
+          0.003349,
+          0.003306,
+          0.003344
+        ],
+        "contributor": [
+          0.003619,
+          0.003445,
+          0.003283,
+          0.003324,
+          0.00329
+        ],
+        "corrected": [
+          0.003463,
+          0.003374,
+          0.003407,
+          0.003345,
+          0.003387
+        ],
+        "baseline": [
+          0.00338,
+          0.003306,
+          0.003498,
+          0.003345,
+          0.003367
+        ]
+      },
+      "medians": {
+        "candidate": 0.003349,
+        "contributor": 0.003324,
+        "corrected": 0.003387,
+        "baseline": 0.003367
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_start",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.001884,
+          0.001896,
+          0.001849,
+          0.001921,
+          0.00183
+        ],
+        "contributor": [
+          0.001987,
+          0.001895,
+          0.002443,
+          0.001944,
+          0.001947
+        ],
+        "corrected": [
+          0.001973,
+          0.001906,
+          0.001955,
+          0.001932,
+          0.001912
+        ],
+        "baseline": [
+          0.001889,
+          0.001924,
+          0.001902,
+          0.00196,
+          0.001931
+        ]
+      },
+      "medians": {
+        "candidate": 0.001884,
+        "contributor": 0.001947,
+        "corrected": 0.001932,
+        "baseline": 0.001924
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_start",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.004923,
+          0.005415,
+          0.004755,
+          0.004818,
+          0.004827
+        ],
+        "contributor": [
+          0.005077,
+          0.004954,
+          0.004912,
+          0.004884,
+          0.004946
+        ],
+        "corrected": [
+          0.004883,
+          0.004869,
+          0.005404,
+          0.004854,
+          0.005101
+        ],
+        "baseline": [
+          0.00498,
+          0.004767,
+          0.00483,
+          0.00513,
+          0.004986
+        ]
+      },
+      "medians": {
+        "candidate": 0.004827,
+        "contributor": 0.004946,
+        "corrected": 0.004883,
+        "baseline": 0.00498
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_start",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          25000,
+          "5765312cabaaa3c36f756065f0008c98c233bfa78de2ed9684a9f1e5cb8ac96a",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.003009,
+          0.003166,
+          0.003076,
+          0.003003,
+          0.003034
+        ],
+        "contributor": [
+          0.003146,
+          0.003042,
+          0.004177,
+          0.003146,
+          0.003072
+        ],
+        "corrected": [
+          0.003045,
+          0.00415,
+          0.003009,
+          0.003116,
+          0.00303
+        ],
+        "baseline": [
+          0.004169,
+          0.003072,
+          0.00301,
+          0.003119,
+          0.002983
+        ]
+      },
+      "medians": {
+        "candidate": 0.003034,
+        "contributor": 0.003146,
+        "corrected": 0.003045,
+        "baseline": 0.003072
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_rare",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.077268,
+          0.07677,
+          0.077164,
+          0.076665,
+          0.077383
+        ],
+        "contributor": [
+          0.085231,
+          0.084966,
+          0.085108,
+          0.085094,
+          0.085055
+        ],
+        "corrected": [
+          0.080538,
+          0.080264,
+          0.080208,
+          0.080351,
+          0.081084
+        ],
+        "baseline": [
+          0.076155,
+          0.077311,
+          0.076397,
+          0.076976,
+          0.076417
+        ]
+      },
+      "medians": {
+        "candidate": 0.077164,
+        "contributor": 0.085094,
+        "corrected": 0.080351,
+        "baseline": 0.076417
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_rare",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.041791,
+          0.041609,
+          0.041091,
+          0.041157,
+          0.041181
+        ],
+        "contributor": [
+          0.04556,
+          0.045331,
+          0.045451,
+          0.045664,
+          0.046201
+        ],
+        "corrected": [
+          0.042677,
+          0.044616,
+          0.042663,
+          0.042769,
+          0.043117
+        ],
+        "baseline": [
+          0.041663,
+          0.043125,
+          0.041361,
+          0.04123,
+          0.041603
+        ]
+      },
+      "medians": {
+        "candidate": 0.041181,
+        "contributor": 0.04556,
+        "corrected": 0.042769,
+        "baseline": 0.041603
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_rare",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.081003,
+          0.07933,
+          0.081011,
+          0.079444,
+          0.080563
+        ],
+        "contributor": [
+          0.088404,
+          0.090491,
+          0.088232,
+          0.088533,
+          0.088726
+        ],
+        "corrected": [
+          0.083925,
+          0.083448,
+          0.083602,
+          0.084653,
+          0.084452
+        ],
+        "baseline": [
+          0.07985,
+          0.079882,
+          0.078946,
+          0.081163,
+          0.079337
+        ]
+      },
+      "medians": {
+        "candidate": 0.080563,
+        "contributor": 0.088533,
+        "corrected": 0.083925,
+        "baseline": 0.07985
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_rare",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          546,
+          "43d1b783299aa7d69393bc1b62711bd46583402faf553b5d9fccf1b851881c36",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.039835,
+          0.042283,
+          0.042698,
+          0.042014,
+          0.042626
+        ],
+        "contributor": [
+          0.04613,
+          0.044579,
+          0.046614,
+          0.047035,
+          0.046979
+        ],
+        "corrected": [
+          0.043748,
+          0.04398,
+          0.04592,
+          0.044555,
+          0.043642
+        ],
+        "baseline": [
+          0.045387,
+          0.042664,
+          0.042808,
+          0.042864,
+          0.042646
+        ]
+      },
+      "medians": {
+        "candidate": 0.042283,
+        "contributor": 0.046614,
+        "corrected": 0.04398,
+        "baseline": 0.042808
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_window",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.033671,
+          0.033058,
+          0.033453,
+          0.033218,
+          0.033502
+        ],
+        "contributor": [
+          0.036268,
+          0.036094,
+          0.036279,
+          0.036209,
+          0.036528
+        ],
+        "corrected": [
+          0.034676,
+          0.034866,
+          0.03475,
+          0.035167,
+          0.034663
+        ],
+        "baseline": [
+          0.032911,
+          0.03325,
+          0.032876,
+          0.033231,
+          0.032796
+        ]
+      },
+      "medians": {
+        "candidate": 0.033453,
+        "contributor": 0.036268,
+        "corrected": 0.03475,
+        "baseline": 0.032911
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_window",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.017202,
+          0.017303,
+          0.017678,
+          0.017484,
+          0.017655
+        ],
+        "contributor": [
+          0.018792,
+          0.018614,
+          0.018739,
+          0.018897,
+          0.019055
+        ],
+        "corrected": [
+          0.018432,
+          0.018398,
+          0.018555,
+          0.018469,
+          0.018235
+        ],
+        "baseline": [
+          0.017345,
+          0.017569,
+          0.017578,
+          0.0175,
+          0.017448
+        ]
+      },
+      "medians": {
+        "candidate": 0.017484,
+        "contributor": 0.018792,
+        "corrected": 0.018432,
+        "baseline": 0.0175
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_window",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.036132,
+          0.035434,
+          0.036241,
+          0.035346,
+          0.036167
+        ],
+        "contributor": [
+          0.038954,
+          0.038642,
+          0.038607,
+          0.038656,
+          0.038387
+        ],
+        "corrected": [
+          0.038659,
+          0.037754,
+          0.03784,
+          0.037491,
+          0.037299
+        ],
+        "baseline": [
+          0.035671,
+          0.035746,
+          0.035032,
+          0.035491,
+          0.034837
+        ]
+      },
+      "medians": {
+        "candidate": 0.036132,
+        "contributor": 0.038642,
+        "corrected": 0.037754,
+        "baseline": 0.035491
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_window",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          16523,
+          "1a14724c904b424d1364fe67a4a92e4e1beb0958aec6a9684f3fcbd6249ba878",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.018616,
+          0.018665,
+          0.018808,
+          0.018376,
+          0.018592
+        ],
+        "contributor": [
+          0.019814,
+          0.019716,
+          0.020228,
+          0.020025,
+          0.019763
+        ],
+        "corrected": [
+          0.01934,
+          0.020088,
+          0.01913,
+          0.019104,
+          0.019109
+        ],
+        "baseline": [
+          0.018742,
+          0.018533,
+          0.018345,
+          0.018587,
+          0.018401
+        ]
+      },
+      "medians": {
+        "candidate": 0.018616,
+        "contributor": 0.019814,
+        "corrected": 0.01913,
+        "baseline": 0.018533
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_mirrors_length",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.105665,
+          0.105293,
+          0.10577,
+          0.105074,
+          0.105602
+        ],
+        "contributor": [
+          0.110799,
+          0.110178,
+          0.112058,
+          0.110902,
+          0.111283
+        ],
+        "corrected": [
+          0.108062,
+          0.10778,
+          0.10753,
+          0.107542,
+          0.108299
+        ],
+        "baseline": [
+          0.102946,
+          0.103861,
+          0.103075,
+          0.103984,
+          0.102907
+        ]
+      },
+      "medians": {
+        "candidate": 0.105602,
+        "contributor": 0.110902,
+        "corrected": 0.10778,
+        "baseline": 0.103075
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_mirrors_length",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.055415,
+          0.055493,
+          0.055807,
+          0.056666,
+          0.050348
+        ],
+        "contributor": [
+          0.057179,
+          0.05736,
+          0.057493,
+          0.057359,
+          0.056592
+        ],
+        "corrected": [
+          0.057446,
+          0.056566,
+          0.056041,
+          0.057007,
+          0.055869
+        ],
+        "baseline": [
+          0.056293,
+          0.055905,
+          0.054217,
+          0.057479,
+          0.055512
+        ]
+      },
+      "medians": {
+        "candidate": 0.055493,
+        "contributor": 0.057359,
+        "corrected": 0.056566,
+        "baseline": 0.055905
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_mirrors_length",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.108159,
+          0.107642,
+          0.110694,
+          0.107789,
+          0.108683
+        ],
+        "contributor": [
+          0.114649,
+          0.115541,
+          0.115779,
+          0.113738,
+          0.114115
+        ],
+        "corrected": [
+          0.111156,
+          0.11226,
+          0.111038,
+          0.112927,
+          0.113359
+        ],
+        "baseline": [
+          0.107217,
+          0.108817,
+          0.107559,
+          0.109474,
+          0.108238
+        ]
+      },
+      "medians": {
+        "candidate": 0.108159,
+        "contributor": 0.114649,
+        "corrected": 0.11226,
+        "baseline": 0.108238
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_mirrors_length",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          65,
+          "ed89c450fb6a7875669009c704ad1db9d6b9382102afc5ad508e3901510d79e9",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.056233,
+          0.055866,
+          0.056264,
+          0.056857,
+          0.058542
+        ],
+        "contributor": [
+          0.058688,
+          0.057753,
+          0.060247,
+          0.057249,
+          0.054122
+        ],
+        "corrected": [
+          0.058716,
+          0.057839,
+          0.058448,
+          0.058865,
+          0.058476
+        ],
+        "baseline": [
+          0.054623,
+          0.055155,
+          0.055127,
+          0.056157,
+          0.057303
+        ]
+      },
+      "medians": {
+        "candidate": 0.056264,
+        "contributor": 0.057753,
+        "corrected": 0.058476,
+        "baseline": 0.055155
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_combined",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "contributor": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "corrected": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "baseline": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.001062,
+          0.000968,
+          0.000977,
+          0.000948,
+          0.000996
+        ],
+        "contributor": [
+          0.001027,
+          0.000991,
+          0.000956,
+          0.00095,
+          0.000978
+        ],
+        "corrected": [
+          0.000982,
+          0.000959,
+          0.000916,
+          0.000944,
+          0.000927
+        ],
+        "baseline": [
+          0.001029,
+          0.000914,
+          0.000965,
+          0.000955,
+          0.000976
+        ]
+      },
+      "medians": {
+        "candidate": 0.000977,
+        "contributor": 0.000978,
+        "corrected": 0.000944,
+        "baseline": 0.000965
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_combined",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "contributor": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "corrected": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "baseline": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.001063,
+          0.000755,
+          0.000734,
+          0.000751,
+          0.000729
+        ],
+        "contributor": [
+          0.000792,
+          0.000775,
+          0.000755,
+          0.000789,
+          0.000744
+        ],
+        "corrected": [
+          0.000846,
+          0.000789,
+          0.000764,
+          0.000772,
+          0.000817
+        ],
+        "baseline": [
+          0.000786,
+          0.000774,
+          0.000757,
+          0.000803,
+          0.000775
+        ]
+      },
+      "medians": {
+        "candidate": 0.000751,
+        "contributor": 0.000775,
+        "corrected": 0.000789,
+        "baseline": 0.000775
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_combined",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "contributor": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "corrected": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "baseline": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.002515,
+          0.002527,
+          0.00248,
+          0.002436,
+          0.002497
+        ],
+        "contributor": [
+          0.002486,
+          0.002881,
+          0.002426,
+          0.002745,
+          0.002448
+        ],
+        "corrected": [
+          0.002509,
+          0.002506,
+          0.0024,
+          0.002474,
+          0.002464
+        ],
+        "baseline": [
+          0.00266,
+          0.00248,
+          0.002444,
+          0.002525,
+          0.002421
+        ]
+      },
+      "medians": {
+        "candidate": 0.002497,
+        "contributor": 0.002486,
+        "corrected": 0.002474,
+        "baseline": 0.00248
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_combined",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "contributor": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "corrected": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ],
+        "baseline": [
+          258,
+          "2e079ccae50dc1e9b41cae6153c4389e3b2f69ca3a682c443d8eea4c494ddef7",
+          25000,
+          279,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.001689,
+          0.001698,
+          0.001631,
+          0.001655,
+          0.001574
+        ],
+        "contributor": [
+          0.001749,
+          0.00158,
+          0.001696,
+          0.001672,
+          0.001737
+        ],
+        "corrected": [
+          0.002545,
+          0.001743,
+          0.001654,
+          0.001724,
+          0.001748
+        ],
+        "baseline": [
+          0.001665,
+          0.001642,
+          0.001979,
+          0.001649,
+          0.001663
+        ]
+      },
+      "medians": {
+        "candidate": 0.001655,
+        "contributor": 0.001696,
+        "corrected": 0.001743,
+        "baseline": 0.001663
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_ending",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.083551,
+          0.082668,
+          0.083293,
+          0.082907,
+          0.083013
+        ],
+        "contributor": [
+          0.087083,
+          0.087543,
+          0.089767,
+          0.088275,
+          0.088062
+        ],
+        "corrected": [
+          0.084624,
+          0.084805,
+          0.084872,
+          0.084328,
+          0.084203
+        ],
+        "baseline": [
+          0.083553,
+          0.093154,
+          0.08443,
+          0.084334,
+          0.083344
+        ]
+      },
+      "medians": {
+        "candidate": 0.083013,
+        "contributor": 0.088062,
+        "corrected": 0.084624,
+        "baseline": 0.084334
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_ending",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.041263,
+          0.041792,
+          0.041901,
+          0.041745,
+          0.041889
+        ],
+        "contributor": [
+          0.044142,
+          0.043517,
+          0.043219,
+          0.043555,
+          0.043089
+        ],
+        "corrected": [
+          0.042889,
+          0.042898,
+          0.042769,
+          0.043406,
+          0.042327
+        ],
+        "baseline": [
+          0.041723,
+          0.041689,
+          0.042391,
+          0.041942,
+          0.041044
+        ]
+      },
+      "medians": {
+        "candidate": 0.041792,
+        "contributor": 0.043517,
+        "corrected": 0.042889,
+        "baseline": 0.041723
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_ending",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.085562,
+          0.084452,
+          0.085678,
+          0.084962,
+          0.086483
+        ],
+        "contributor": [
+          0.090535,
+          0.089909,
+          0.089534,
+          0.090695,
+          0.090122
+        ],
+        "corrected": [
+          0.087194,
+          0.086935,
+          0.08718,
+          0.087007,
+          0.087045
+        ],
+        "baseline": [
+          0.085221,
+          0.085198,
+          0.084668,
+          0.085482,
+          0.084259
+        ]
+      },
+      "medians": {
+        "candidate": 0.085562,
+        "contributor": 0.090122,
+        "corrected": 0.087045,
+        "baseline": 0.085198
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "position_ending",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.042957,
+          0.043062,
+          0.042962,
+          0.044791,
+          0.042327
+        ],
+        "contributor": [
+          0.044646,
+          0.042758,
+          0.04536,
+          0.045622,
+          0.044377
+        ],
+        "corrected": [
+          0.043763,
+          0.044207,
+          0.044867,
+          0.04418,
+          0.043432
+        ],
+        "baseline": [
+          0.042421,
+          0.043199,
+          0.043556,
+          0.042835,
+          0.042684
+        ]
+      },
+      "medians": {
+        "candidate": 0.042962,
+        "contributor": 0.044646,
+        "corrected": 0.04418,
+        "baseline": 0.042835
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "metadata",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "contributor": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "corrected": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "baseline": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.000429,
+          0.000436,
+          0.00042,
+          0.000647,
+          0.000396
+        ],
+        "contributor": [
+          0.000384,
+          0.000383,
+          0.000384,
+          0.000681,
+          0.000397
+        ],
+        "corrected": [
+          0.000387,
+          0.000393,
+          0.000393,
+          0.00038,
+          0.000406
+        ],
+        "baseline": [
+          0.000471,
+          0.000441,
+          0.000448,
+          0.000398,
+          0.0004
+        ]
+      },
+      "medians": {
+        "candidate": 0.000429,
+        "contributor": 0.000384,
+        "corrected": 0.000393,
+        "baseline": 0.000441
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "metadata",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "contributor": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "corrected": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "baseline": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.000366,
+          0.000379,
+          0.000369,
+          0.000356,
+          0.000361
+        ],
+        "contributor": [
+          0.000435,
+          0.00034,
+          0.000354,
+          0.000571,
+          0.000363
+        ],
+        "corrected": [
+          0.000372,
+          0.000357,
+          0.000365,
+          0.000351,
+          0.000362
+        ],
+        "baseline": [
+          0.000407,
+          0.000366,
+          0.000356,
+          0.000402,
+          0.000344
+        ]
+      },
+      "medians": {
+        "candidate": 0.000366,
+        "contributor": 0.000363,
+        "corrected": 0.000362,
+        "baseline": 0.000366
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "metadata",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "contributor": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "corrected": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "baseline": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.001671,
+          0.001474,
+          0.00146,
+          0.00163,
+          0.001447
+        ],
+        "contributor": [
+          0.001484,
+          0.001451,
+          0.001453,
+          0.001436,
+          0.001442
+        ],
+        "corrected": [
+          0.001439,
+          0.001643,
+          0.00148,
+          0.001435,
+          0.001455
+        ],
+        "baseline": [
+          0.001483,
+          0.001469,
+          0.001464,
+          0.001461,
+          0.001455
+        ]
+      },
+      "medians": {
+        "candidate": 0.001474,
+        "contributor": 0.001451,
+        "corrected": 0.001455,
+        "baseline": 0.001464
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "metadata",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "contributor": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "corrected": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ],
+        "baseline": [
+          279,
+          "d0011d84dcc6d9d8c17998eae8db20c1870ff89e973b7f3b83af3660b410f017",
+          25000,
+          0,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.001177,
+          0.001176,
+          0.001264,
+          0.00128,
+          0.001305
+        ],
+        "contributor": [
+          0.001179,
+          0.001185,
+          0.001329,
+          0.001218,
+          0.00125
+        ],
+        "corrected": [
+          0.001262,
+          0.001147,
+          0.001231,
+          0.001303,
+          0.001278
+        ],
+        "baseline": [
+          0.001258,
+          0.001193,
+          0.001306,
+          0.001202,
+          0.001229
+        ]
+      },
+      "medians": {
+        "candidate": 0.001264,
+        "contributor": 0.001218,
+        "corrected": 0.001262,
+        "baseline": 0.001229
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "ending",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.082444,
+          0.082283,
+          0.082781,
+          0.081475,
+          0.082281
+        ],
+        "contributor": [
+          0.081577,
+          0.080863,
+          0.08136,
+          0.080911,
+          0.081603
+        ],
+        "corrected": [
+          0.080321,
+          0.079643,
+          0.08033,
+          0.080628,
+          0.080304
+        ],
+        "baseline": [
+          0.080146,
+          0.08097,
+          0.080434,
+          0.080867,
+          0.081492
+        ]
+      },
+      "medians": {
+        "candidate": 0.082283,
+        "contributor": 0.08136,
+        "corrected": 0.080321,
+        "baseline": 0.080867
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "ending",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.041622,
+          0.041652,
+          0.040956,
+          0.040834,
+          0.04126
+        ],
+        "contributor": [
+          0.041141,
+          0.040936,
+          0.040621,
+          0.040883,
+          0.039832
+        ],
+        "corrected": [
+          0.040955,
+          0.0406,
+          0.040731,
+          0.04007,
+          0.040134
+        ],
+        "baseline": [
+          0.040735,
+          0.040692,
+          0.041675,
+          0.040316,
+          0.040433
+        ]
+      },
+      "medians": {
+        "candidate": 0.04126,
+        "contributor": 0.040883,
+        "corrected": 0.0406,
+        "baseline": 0.040692
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "ending",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.085239,
+          0.083758,
+          0.08519,
+          0.084808,
+          0.084718
+        ],
+        "contributor": [
+          0.083293,
+          0.083331,
+          0.083522,
+          0.085023,
+          0.084911
+        ],
+        "corrected": [
+          0.082668,
+          0.082945,
+          0.082482,
+          0.082475,
+          0.082969
+        ],
+        "baseline": [
+          0.082297,
+          0.083317,
+          0.082196,
+          0.08372,
+          0.0842
+        ]
+      },
+      "medians": {
+        "candidate": 0.084808,
+        "contributor": 0.083522,
+        "corrected": 0.082668,
+        "baseline": 0.083317
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "ending",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ],
+        "baseline": [
+          6205,
+          "9b2839ceb90690d7e9ede262731bb14954036282743d3c2f79ab3c3317757ec5",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.04319,
+          0.042761,
+          0.042565,
+          0.042474,
+          0.042098
+        ],
+        "contributor": [
+          0.04235,
+          0.041955,
+          0.042972,
+          0.04158,
+          0.038326
+        ],
+        "corrected": [
+          0.041044,
+          0.041917,
+          0.039548,
+          0.041529,
+          0.041458
+        ],
+        "baseline": [
+          0.042103,
+          0.043054,
+          0.042044,
+          0.041689,
+          0.040986
+        ]
+      },
+      "medians": {
+        "candidate": 0.042565,
+        "contributor": 0.041955,
+        "corrected": 0.041458,
+        "baseline": 0.042044
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_rook",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.114367,
+          0.112144,
+          0.113034,
+          0.111978,
+          0.111624
+        ],
+        "contributor": [
+          0.11617,
+          0.11589,
+          0.11571,
+          0.116196,
+          0.116789
+        ],
+        "corrected": [
+          0.115473,
+          0.114485,
+          0.114064,
+          0.113957,
+          0.113542
+        ]
+      },
+      "medians": {
+        "candidate": 0.112144,
+        "contributor": 0.11617,
+        "corrected": 0.114064
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_rook",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.057506,
+          0.056978,
+          0.057707,
+          0.05733,
+          0.056027
+        ],
+        "contributor": [
+          0.058346,
+          0.059429,
+          0.05904,
+          0.059485,
+          0.058905
+        ],
+        "corrected": [
+          0.06047,
+          0.058118,
+          0.060057,
+          0.059311,
+          0.058505
+        ]
+      },
+      "medians": {
+        "candidate": 0.05733,
+        "contributor": 0.05904,
+        "corrected": 0.059311
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_rook",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.115063,
+          0.113353,
+          0.115668,
+          0.114371,
+          0.115381
+        ],
+        "contributor": [
+          0.119145,
+          0.118993,
+          0.119094,
+          0.119158,
+          0.119753
+        ],
+        "corrected": [
+          0.116192,
+          0.117084,
+          0.116462,
+          0.117627,
+          0.116207
+        ]
+      },
+      "medians": {
+        "candidate": 0.115063,
+        "contributor": 0.119145,
+        "corrected": 0.116462
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_rook",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1519,
+          "39db153781b722106dbffd3c4ef8a2d84feeb3ac39ae712bfa10cfaa6f47feff",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.057871,
+          0.058489,
+          0.05847,
+          0.058315,
+          0.059015
+        ],
+        "contributor": [
+          0.06035,
+          0.061859,
+          0.061478,
+          0.06017,
+          0.060194
+        ],
+        "corrected": [
+          0.059752,
+          0.060907,
+          0.06136,
+          0.061197,
+          0.059499
+        ]
+      },
+      "medians": {
+        "candidate": 0.05847,
+        "contributor": 0.06035,
+        "corrected": 0.060907
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_pawn_end",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.114178,
+          0.113278,
+          0.113995,
+          0.113521,
+          0.113688
+        ],
+        "contributor": [
+          0.118174,
+          0.117779,
+          0.118215,
+          0.118728,
+          0.118057
+        ],
+        "corrected": [
+          0.115896,
+          0.116445,
+          0.115625,
+          0.116697,
+          0.115604
+        ]
+      },
+      "medians": {
+        "candidate": 0.113688,
+        "contributor": 0.118174,
+        "corrected": 0.115896
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_pawn_end",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.057406,
+          0.056992,
+          0.055484,
+          0.05871,
+          0.057041
+        ],
+        "contributor": [
+          0.059726,
+          0.060132,
+          0.059881,
+          0.05965,
+          0.060111
+        ],
+        "corrected": [
+          0.059146,
+          0.060069,
+          0.05918,
+          0.05988,
+          0.059779
+        ]
+      },
+      "medians": {
+        "candidate": 0.057041,
+        "contributor": 0.059881,
+        "corrected": 0.059779
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_pawn_end",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.117513,
+          0.116177,
+          0.1186,
+          0.117452,
+          0.117818
+        ],
+        "contributor": [
+          0.121793,
+          0.122466,
+          0.123167,
+          0.122246,
+          0.121812
+        ],
+        "corrected": [
+          0.118492,
+          0.120279,
+          0.119158,
+          0.120401,
+          0.119364
+        ]
+      },
+      "medians": {
+        "candidate": 0.117513,
+        "contributor": 0.122246,
+        "corrected": 0.119364
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_pawn_end",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1202,
+          "4cb4ee87f0e4c17c79cf579c250afb62bc7136e328714a65c01d9f5feed44e4a",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.059272,
+          0.059618,
+          0.058713,
+          0.058399,
+          0.059939
+        ],
+        "contributor": [
+          0.061253,
+          0.060703,
+          0.060902,
+          0.060469,
+          0.060937
+        ],
+        "corrected": [
+          0.060077,
+          0.060235,
+          0.060514,
+          0.059573,
+          0.06023
+        ]
+      },
+      "medians": {
+        "candidate": 0.059272,
+        "contributor": 0.060902,
+        "corrected": 0.06023
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_backward",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          679,
+          "f60ea95934d2c3e4ceeb43eddb4dd59a2a9dd13a7b60a289f1cd5c69e9a1301e",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          621,
+          "7c0f3bf2dadce8e8af1a56a70acf17dab56d31feb486b9e068479a29eb25b0b4",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          679,
+          "f60ea95934d2c3e4ceeb43eddb4dd59a2a9dd13a7b60a289f1cd5c69e9a1301e",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.124122,
+          0.12376,
+          0.124335,
+          0.124091,
+          0.1237
+        ],
+        "contributor": [
+          0.2526,
+          0.256163,
+          0.25633,
+          0.253528,
+          0.25248
+        ],
+        "corrected": [
+          0.128006,
+          0.130308,
+          0.127488,
+          0.127549,
+          0.126865
+        ]
+      },
+      "medians": {
+        "candidate": 0.124091,
+        "contributor": 0.253528,
+        "corrected": 0.127549
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_backward",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          679,
+          "f60ea95934d2c3e4ceeb43eddb4dd59a2a9dd13a7b60a289f1cd5c69e9a1301e",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          621,
+          "7c0f3bf2dadce8e8af1a56a70acf17dab56d31feb486b9e068479a29eb25b0b4",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          679,
+          "f60ea95934d2c3e4ceeb43eddb4dd59a2a9dd13a7b60a289f1cd5c69e9a1301e",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.062056,
+          0.062147,
+          0.060515,
+          0.060338,
+          0.061807
+        ],
+        "contributor": [
+          0.126072,
+          0.125317,
+          0.123936,
+          0.123485,
+          0.12364
+        ],
+        "corrected": [
+          0.063498,
+          0.065268,
+          0.062947,
+          0.064723,
+          0.063546
+        ]
+      },
+      "medians": {
+        "candidate": 0.061807,
+        "contributor": 0.123936,
+        "corrected": 0.063546
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_backward",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          679,
+          "f60ea95934d2c3e4ceeb43eddb4dd59a2a9dd13a7b60a289f1cd5c69e9a1301e",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          621,
+          "7c0f3bf2dadce8e8af1a56a70acf17dab56d31feb486b9e068479a29eb25b0b4",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          679,
+          "f60ea95934d2c3e4ceeb43eddb4dd59a2a9dd13a7b60a289f1cd5c69e9a1301e",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.127636,
+          0.12566,
+          0.12766,
+          0.126799,
+          0.12732
+        ],
+        "contributor": [
+          0.257157,
+          0.256583,
+          0.25699,
+          0.255274,
+          0.256409
+        ],
+        "corrected": [
+          0.129737,
+          0.130752,
+          0.12942,
+          0.130138,
+          0.129814
+        ]
+      },
+      "medians": {
+        "candidate": 0.12732,
+        "contributor": 0.256583,
+        "corrected": 0.129814
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_backward",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          679,
+          "f60ea95934d2c3e4ceeb43eddb4dd59a2a9dd13a7b60a289f1cd5c69e9a1301e",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          621,
+          "7c0f3bf2dadce8e8af1a56a70acf17dab56d31feb486b9e068479a29eb25b0b4",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          679,
+          "f60ea95934d2c3e4ceeb43eddb4dd59a2a9dd13a7b60a289f1cd5c69e9a1301e",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.06212,
+          0.060859,
+          0.061983,
+          0.062011,
+          0.063493
+        ],
+        "contributor": [
+          0.125357,
+          0.123787,
+          0.130919,
+          0.124786,
+          0.125796
+        ],
+        "corrected": [
+          0.065539,
+          0.064041,
+          0.065926,
+          0.065758,
+          0.064076
+        ]
+      },
+      "medians": {
+        "candidate": 0.062011,
+        "contributor": 0.125357,
+        "corrected": 0.065539
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_passed",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.112163,
+          0.11215,
+          0.111611,
+          0.111398,
+          0.111894
+        ],
+        "contributor": [
+          0.217761,
+          0.21806,
+          0.216904,
+          0.2187,
+          0.218557
+        ],
+        "corrected": [
+          0.235798,
+          0.236494,
+          0.236337,
+          0.237133,
+          0.236939
+        ]
+      },
+      "medians": {
+        "candidate": 0.111894,
+        "contributor": 0.21806,
+        "corrected": 0.236494
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_passed",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.056714,
+          0.057294,
+          0.05701,
+          0.057204,
+          0.056906
+        ],
+        "contributor": [
+          0.10581,
+          0.108266,
+          0.107243,
+          0.107855,
+          0.106816
+        ],
+        "corrected": [
+          0.117158,
+          0.122555,
+          0.117194,
+          0.115842,
+          0.115578
+        ]
+      },
+      "medians": {
+        "candidate": 0.05701,
+        "contributor": 0.107243,
+        "corrected": 0.117158
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_passed",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.117407,
+          0.114801,
+          0.114764,
+          0.113992,
+          0.116626
+        ],
+        "contributor": [
+          0.221643,
+          0.220794,
+          0.220128,
+          0.219559,
+          0.220346
+        ],
+        "corrected": [
+          0.237899,
+          0.240466,
+          0.238371,
+          0.241458,
+          0.239647
+        ]
+      },
+      "medians": {
+        "candidate": 0.114801,
+        "contributor": 0.220346,
+        "corrected": 0.239647
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_passed",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          10429,
+          "b3c7d0c81eebb97e36794f5dc9f13c49b7c2d897026d711e2881dd6643885480",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.058166,
+          0.058266,
+          0.057019,
+          0.057826,
+          0.056742
+        ],
+        "contributor": [
+          0.109325,
+          0.109624,
+          0.107059,
+          0.107671,
+          0.1083
+        ],
+        "corrected": [
+          0.116748,
+          0.123133,
+          0.116633,
+          0.118055,
+          0.118036
+        ]
+      },
+      "medians": {
+        "candidate": 0.057826,
+        "contributor": 0.1083,
+        "corrected": 0.118036
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_difference",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.106269,
+          0.106806,
+          0.106748,
+          0.106634,
+          0.106899
+        ],
+        "contributor": [
+          0.111662,
+          0.113441,
+          0.11249,
+          0.113649,
+          0.112909
+        ],
+        "corrected": [
+          0.111139,
+          0.11171,
+          0.11176,
+          0.111596,
+          0.111878
+        ]
+      },
+      "medians": {
+        "candidate": 0.106748,
+        "contributor": 0.112909,
+        "corrected": 0.11171
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_difference",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.052915,
+          0.048589,
+          0.052804,
+          0.05295,
+          0.053317
+        ],
+        "contributor": [
+          0.056879,
+          0.056612,
+          0.056846,
+          0.055599,
+          0.05661
+        ],
+        "corrected": [
+          0.056334,
+          0.055873,
+          0.056309,
+          0.055197,
+          0.055235
+        ]
+      },
+      "medians": {
+        "candidate": 0.052915,
+        "contributor": 0.056612,
+        "corrected": 0.055873
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_difference",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.108937,
+          0.108392,
+          0.109634,
+          0.108328,
+          0.110039
+        ],
+        "contributor": [
+          0.115643,
+          0.115588,
+          0.115954,
+          0.115893,
+          0.115898
+        ],
+        "corrected": [
+          0.113911,
+          0.11567,
+          0.114051,
+          0.114968,
+          0.114765
+        ]
+      },
+      "medians": {
+        "candidate": 0.108937,
+        "contributor": 0.115893,
+        "corrected": 0.114765
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_difference",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          5266,
+          "4acc5eee791c49e29e884b7f2932c70fda0c022f3975cc9f0b809d845519a7c8",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.055186,
+          0.053432,
+          0.054191,
+          0.054129,
+          0.054315
+        ],
+        "contributor": [
+          0.057839,
+          0.057475,
+          0.058638,
+          0.057643,
+          0.057237
+        ],
+        "corrected": [
+          0.055219,
+          0.056961,
+          0.058603,
+          0.057395,
+          0.058471
+        ]
+      },
+      "medians": {
+        "candidate": 0.054191,
+        "contributor": 0.057643,
+        "corrected": 0.057395
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_total",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.087682,
+          0.087084,
+          0.087098,
+          0.086986,
+          0.087593
+        ],
+        "contributor": [
+          0.094313,
+          0.094762,
+          0.094758,
+          0.09459,
+          0.094745
+        ],
+        "corrected": [
+          0.090556,
+          0.09125,
+          0.090553,
+          0.090832,
+          0.090185
+        ]
+      },
+      "medians": {
+        "candidate": 0.087098,
+        "contributor": 0.094745,
+        "corrected": 0.090556
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_total",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.045701,
+          0.045324,
+          0.044811,
+          0.045323,
+          0.044914
+        ],
+        "contributor": [
+          0.049146,
+          0.048914,
+          0.048395,
+          0.048573,
+          0.048969
+        ],
+        "corrected": [
+          0.046672,
+          0.047662,
+          0.047605,
+          0.045866,
+          0.047035
+        ]
+      },
+      "medians": {
+        "candidate": 0.045323,
+        "contributor": 0.048914,
+        "corrected": 0.047035
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_total",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.090951,
+          0.089416,
+          0.09105,
+          0.089661,
+          0.090175
+        ],
+        "contributor": [
+          0.098325,
+          0.097548,
+          0.097354,
+          0.096741,
+          0.096817
+        ],
+        "corrected": [
+          0.093409,
+          0.094118,
+          0.093786,
+          0.093995,
+          0.09297
+        ]
+      },
+      "medians": {
+        "candidate": 0.090175,
+        "contributor": 0.097354,
+        "corrected": 0.093786
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_total",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          4821,
+          "93c80d2b867dbc460125be7ec4a11c62cebe08dbffb651faec16c7a600b9420e",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.046091,
+          0.043182,
+          0.046054,
+          0.045828,
+          0.045839
+        ],
+        "contributor": [
+          0.051423,
+          0.04969,
+          0.049644,
+          0.049513,
+          0.049488
+        ],
+        "corrected": [
+          0.04863,
+          0.048152,
+          0.048257,
+          0.04899,
+          0.048122
+        ]
+      },
+      "medians": {
+        "candidate": 0.045839,
+        "contributor": 0.049644,
+        "corrected": 0.048257
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_combined",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.119443,
+          0.118961,
+          0.120306,
+          0.118901,
+          0.118613
+        ],
+        "contributor": [
+          0.121711,
+          0.121979,
+          0.122236,
+          0.122539,
+          0.121702
+        ],
+        "corrected": [
+          0.119012,
+          0.118856,
+          0.119629,
+          0.118708,
+          0.119239
+        ]
+      },
+      "medians": {
+        "candidate": 0.118961,
+        "contributor": 0.121979,
+        "corrected": 0.119012
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_combined",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.06048,
+          0.05944,
+          0.061615,
+          0.058706,
+          0.060511
+        ],
+        "contributor": [
+          0.060834,
+          0.060612,
+          0.061135,
+          0.061834,
+          0.062634
+        ],
+        "corrected": [
+          0.061267,
+          0.060417,
+          0.06006,
+          0.060763,
+          0.062198
+        ]
+      },
+      "medians": {
+        "candidate": 0.06048,
+        "contributor": 0.061135,
+        "corrected": 0.060763
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_combined",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.121763,
+          0.121585,
+          0.121528,
+          0.120764,
+          0.122084
+        ],
+        "contributor": [
+          0.125369,
+          0.126985,
+          0.124478,
+          0.124461,
+          0.124703
+        ],
+        "corrected": [
+          0.121042,
+          0.122177,
+          0.120621,
+          0.122374,
+          0.120767
+        ]
+      },
+      "medians": {
+        "candidate": 0.121585,
+        "contributor": 0.124703,
+        "corrected": 0.121042
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_combined",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          1378,
+          "811b31a43f8153039508cf72e1fe0fdd6b25038f86620c95568978db771d7ee1",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.061025,
+          0.061488,
+          0.061659,
+          0.06218,
+          0.061528
+        ],
+        "contributor": [
+          0.062384,
+          0.062455,
+          0.062117,
+          0.061953,
+          0.061739
+        ],
+        "corrected": [
+          0.063427,
+          0.063572,
+          0.06295,
+          0.060741,
+          0.05979
+        ]
+      },
+      "medians": {
+        "candidate": 0.061528,
+        "contributor": 0.062117,
+        "corrected": 0.06295
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_early",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.00679,
+          0.006803,
+          0.006742,
+          0.006682,
+          0.006735
+        ],
+        "contributor": [
+          0.006837,
+          0.006829,
+          0.006823,
+          0.006794,
+          0.006772
+        ],
+        "corrected": [
+          0.006752,
+          0.006725,
+          0.006737,
+          0.006731,
+          0.006692
+        ]
+      },
+      "medians": {
+        "candidate": 0.006742,
+        "contributor": 0.006823,
+        "corrected": 0.006731
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_early",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.003755,
+          0.003721,
+          0.003872,
+          0.003764,
+          0.003876
+        ],
+        "contributor": [
+          0.00388,
+          0.003998,
+          0.003769,
+          0.003919,
+          0.003912
+        ],
+        "corrected": [
+          0.003818,
+          0.003918,
+          0.003939,
+          0.003881,
+          0.003838
+        ]
+      },
+      "medians": {
+        "candidate": 0.003764,
+        "contributor": 0.003912,
+        "corrected": 0.003881
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_early",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.008115,
+          0.008082,
+          0.008303,
+          0.008168,
+          0.008258
+        ],
+        "contributor": [
+          0.008345,
+          0.008202,
+          0.008562,
+          0.008266,
+          0.008549
+        ],
+        "corrected": [
+          0.00826,
+          0.008174,
+          0.008471,
+          0.008307,
+          0.008266
+        ]
+      },
+      "medians": {
+        "candidate": 0.008168,
+        "contributor": 0.008345,
+        "corrected": 0.008266
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_early",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          0,
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.00458,
+          0.004569,
+          0.004491,
+          0.00456,
+          0.004577
+        ],
+        "contributor": [
+          0.004701,
+          0.004715,
+          0.004615,
+          0.004662,
+          0.004591
+        ],
+        "corrected": [
+          0.004685,
+          0.004609,
+          0.004583,
+          0.004656,
+          0.004645
+        ]
+      },
+      "medians": {
+        "candidate": 0.004569,
+        "contributor": 0.004662,
+        "corrected": 0.004645
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_symmetry",
+      "mode": "mapped",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.025129,
+          0.02496,
+          0.025366,
+          0.0249,
+          0.026001
+        ],
+        "contributor": [
+          0.025101,
+          0.025238,
+          0.025725,
+          0.025199,
+          0.025189
+        ],
+        "corrected": [
+          0.025413,
+          0.025045,
+          0.024873,
+          0.025897,
+          0.025623
+        ]
+      },
+      "medians": {
+        "candidate": 0.025129,
+        "contributor": 0.025199,
+        "corrected": 0.025413
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_symmetry",
+      "mode": "mapped",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.01282,
+          0.012647,
+          0.01279,
+          0.012652,
+          0.012661
+        ],
+        "contributor": [
+          0.012858,
+          0.012744,
+          0.01272,
+          0.012775,
+          0.012831
+        ],
+        "corrected": [
+          0.013154,
+          0.012807,
+          0.012798,
+          0.01279,
+          0.012838
+        ]
+      },
+      "medians": {
+        "candidate": 0.012661,
+        "contributor": 0.012775,
+        "corrected": 0.012807
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_symmetry",
+      "mode": "positioned",
+      "threads": 1,
+      "signatures": {
+        "candidate": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.027558,
+          0.027041,
+          0.02813,
+          0.02749,
+          0.028127
+        ],
+        "contributor": [
+          0.027628,
+          0.027799,
+          0.028561,
+          0.027392,
+          0.027949
+        ],
+        "corrected": [
+          0.027158,
+          0.02803,
+          0.027367,
+          0.027769,
+          0.026848
+        ]
+      },
+      "medians": {
+        "candidate": 0.027558,
+        "contributor": 0.027799,
+        "corrected": 0.027367
+      }
+    },
+    {
+      "format": "2cbh",
+      "case": "material_symmetry",
+      "mode": "positioned",
+      "threads": 4,
+      "signatures": {
+        "candidate": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ],
+        "contributor": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ],
+        "corrected": [
+          22435,
+          "cfc8cf510192b30b1ee43a16f0b592d1d9bea5d3f66e2fe013a713e1a4bd133f",
+          25000,
+          25000,
+          0
+        ]
+      },
+      "samples": {
+        "candidate": [
+          0.013876,
+          0.013637,
+          0.013821,
+          0.013563,
+          0.013844
+        ],
+        "contributor": [
+          0.013921,
+          0.01406,
+          0.014045,
+          0.014694,
+          0.013987
+        ],
+        "corrected": [
+          0.013852,
+          0.014067,
+          0.013739,
+          0.013942,
+          0.013735
+        ]
+      },
+      "medians": {
+        "candidate": 0.013821,
+        "contributor": 0.014045,
+        "corrected": 0.013852
+      }
+    }
+  ]
+}

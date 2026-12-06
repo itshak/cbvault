@@ -34,13 +34,20 @@ def main():
     p.add_argument("--corrected", type=Path, help="Previously qualified corrected implementation")
     p.add_argument("--tier", choices=["smoke", "rich", "standard"], required=True)
     p.add_argument("--repetitions", type=int, default=5)
+    p.add_argument("--scale-screen", action="store_true",
+                   help="Bound the million-game screen to mapped I/O, four workers and representative workloads")
     a = p.parse_args()
     manifest = json.loads(Path(__file__).with_name("native-manifest.json").read_text())["tiers"][a.tier]
     cases = {**{"position_" + k: v for k, v in POSITION_CASES.items()},
              "metadata": ["--elo", "2200-", "--elo-mode", "both"],
              "ending": ["--result", "mate"],
              **{"material_" + k: v for k, v in MATERIAL.items()}}
-    report = {"tier": a.tier, "archive_sha256": manifest["sha256"], "passed": False, "rows": []}
+    if a.scale_screen:
+        names = ("position_rare", "position_window", "metadata", "ending", "material_rook",
+                 "material_backward", "material_passed", "material_difference", "material_total", "material_combined")
+        cases = {name: cases[name] for name in names}
+    report = {"tier": a.tier, "archive_sha256": manifest["sha256"], "scale_screen": a.scale_screen,
+              "passed": False, "rows": []}
     cross = {}
     try:
         for ext in ("cbh", "2cbh"):
@@ -48,8 +55,8 @@ def main():
             records = manifest["slots"][ext] - (ext == "2cbh")
             for name, args in cases.items():
                 expected = {}
-                for mode in ("mapped", "positioned"):
-                    for threads in (1, 4):
+                for mode in (("mapped",) if a.scale_screen else ("mapped", "positioned")):
+                    for threads in ((4,) if a.scale_screen else (1, 4)):
                         arms = {"candidate": a.candidate, "contributor": a.contributor}
                         if a.corrected is not None:
                             arms["corrected"] = a.corrected

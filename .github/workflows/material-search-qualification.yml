@@ -10,11 +10,11 @@ concurrency:
 jobs:
   paired:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        tier: [smoke, rich]
+        tier: [smoke, rich, standard]
     env:
       TIER: ${{ matrix.tier }}
     steps:
@@ -58,7 +58,9 @@ jobs:
         run: |
           mkdir -p benchmark-report
           { rustc --version; uname -a; lscpu; git rev-parse HEAD; } > benchmark-report/environment.txt
-          python3 scripts/bench-corpus/material-bench.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --baseline "$RUNNER_TEMP/baseline-target/release/cbvault" --contributor "$RUNNER_TEMP/contributor-target/release/cbvault" --candidate "$RUNNER_TEMP/candidate-target/release/cbvault" --corrected "$RUNNER_TEMP/corrected-target/release/cbvault" --report benchmark-report/material.json
+          extra=()
+          if [[ "$TIER" == standard ]]; then extra=(--scale-screen --repetitions 3); fi
+          python3 scripts/bench-corpus/material-bench.py "${extra[@]}" --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --baseline "$RUNNER_TEMP/baseline-target/release/cbvault" --contributor "$RUNNER_TEMP/contributor-target/release/cbvault" --candidate "$RUNNER_TEMP/candidate-target/release/cbvault" --corrected "$RUNNER_TEMP/corrected-target/release/cbvault" --report benchmark-report/material.json
       - name: Independent python-chess material oracle
         run: |
           python3 -m venv "$RUNNER_TEMP/audit-venv"
@@ -69,7 +71,9 @@ jobs:
             cli="$RUNNER_TEMP/candidate-target/release/cbvault"
             "$cli" pgn "$db" "$RUNNER_TEMP/audit-$ext.pgn" --from 1 --to 512 --threads 1
             "$RUNNER_TEMP/audit-venv/bin/python" scripts/bench-corpus/material-oracle.py --pgn "$RUNNER_TEMP/audit-$ext.pgn" --cli "$cli" --db "$db" --first-id 1 --expected-games 512 --report "benchmark-report/oracle-$ext.json"
-            "$RUNNER_TEMP/audit-venv/bin/python" scripts/bench-corpus/material-oracle.py --cli "$cli" --contributor "$RUNNER_TEMP/contributor-target/release/cbvault" --db "$db" --report "benchmark-report/backward-delta-$ext.json"
+            if [[ "$TIER" != standard ]]; then
+              "$RUNNER_TEMP/audit-venv/bin/python" scripts/bench-corpus/material-oracle.py --cli "$cli" --contributor "$RUNNER_TEMP/contributor-target/release/cbvault" --db "$db" --report "benchmark-report/backward-delta-$ext.json"
+            fi
           done
       - uses: actions/upload-artifact@v4
         if: always()
