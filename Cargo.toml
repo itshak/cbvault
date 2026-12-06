@@ -16,7 +16,7 @@ homepage = "https://github.com/itshak/cbvault"
 readme = "README.md"
 
 [workspace.dependencies]
-gigachess = "0.3.1"
+gigachess = { git = "https://github.com/itshak/gigachess-rs.git", rev = "0a4f6a461cea802c2d94444778c90dada3414506" }
 cbvault-format = { version = "0.4.0", path = "crates/cbvault-format" }
 cbvault-chess = { version = "0.4.0", path = "crates/cbvault-chess" }
 cbvault = { version = "0.4.0", path = "crates/cbvault" }

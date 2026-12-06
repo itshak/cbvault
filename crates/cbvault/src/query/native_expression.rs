@@ -66,6 +66,10 @@ pub struct MetadataCapabilities {
     twocbh: bool,
 }
 impl q::Capabilities for MetadataCapabilities {
+    fn annotation_inventory(&self) -> q::annotation::Inventory {
+        q::annotation::Inventory::NativeSource
+    }
+
     fn annotation(&self, p: &q::annotation::Predicate) -> bool {
         use q::annotation::{Criterion, Kind, Scope};
         matches!(p.scope, Scope::Any | Scope::Record | Scope::MainlineMove | Scope::VariationMove)
