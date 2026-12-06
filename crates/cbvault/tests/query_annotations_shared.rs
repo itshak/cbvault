@@ -98,10 +98,24 @@ fn annotation_membership_and_borrowed_evidence_both_native_formats() {
                 s.page(&q::Query::new(atom(Scope::Initial, Criterion::Any)), &q::PageRequest::new(1).unwrap(), c),
                 Err(NativeQueryError::Contract(q::QueryError::Unsupported(_)))
             ));
-            let query = q::Query::new(atom(Scope::Any, Criterion::Any));
+            use q::{Capabilities, annotation::Inventory};
+            assert_eq!(s.capabilities().annotation_inventory(), Inventory::NativeSource);
+            let query =
+                q::Query::new(atom(Scope::Any, Criterion::Any)).with_annotation_inventory(Inventory::NativeSource);
+            assert!(matches!(
+                s.page(
+                    &query.clone().with_annotation_inventory(Inventory::StoredLogical),
+                    &q::PageRequest::new(1).unwrap(),
+                    c
+                ),
+                Err(NativeQueryError::Contract(q::QueryError::Unsupported("required annotation inventory")))
+            ));
             let p = s.page(&query, &q::PageRequest::new(1).unwrap().with_total(), c).unwrap();
             assert_eq!(p.exact_total, Some(2));
             let wire = p.next.unwrap().encode().unwrap();
+            assert!(
+                q::Cursor::decode(&wire, s.snapshot(), &q::Query::new(atom(Scope::Any, Criterion::Any)), None).is_err()
+            );
             let cursor = q::Cursor::decode(&wire, s.snapshot(), &query, None).unwrap();
             assert_eq!(
                 s.page(&query, &q::PageRequest::new(1).unwrap().after(cursor), c).unwrap().ids,
