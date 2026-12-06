@@ -285,12 +285,51 @@ impl<'db> MetadataSession<'db> {
         request: &q::PageRequest,
         cancel: q::Cancellation<'_>,
     ) -> Result<q::ExplorerPage> {
+        self.opening_mode(query, target, request, cancel, q::ExplorerOutput::Combined)
+    }
+    pub fn opening_statistics(
+        &self,
+        query: &q::Query,
+        target: &q::ExactPosition,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<q::OpeningStatistics> {
+        let selection = query.clone().with_sort(q::Sort::Id);
+        Ok(self
+            .opening_mode(&selection, target, &q::PageRequest::new(1)?, cancel, q::ExplorerOutput::Statistics)?
+            .into_statistics(&selection, target))
+    }
+    pub fn opening_rows(
+        &self,
+        query: &q::Query,
+        target: &q::ExactPosition,
+        request: &q::PageRequest,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<q::OpeningRows> {
+        Ok(self.opening_mode(query, target, request, cancel, q::ExplorerOutput::Rows)?.into_rows())
+    }
+    fn opening_mode(
+        &self,
+        query: &q::Query,
+        target: &q::ExactPosition,
+        request: &q::PageRequest,
+        cancel: q::Cancellation<'_>,
+        output: q::ExplorerOutput,
+    ) -> Result<q::ExplorerPage> {
         cancel.check()?;
-        let mut collector = q::ExplorerCollector::new(self.snapshot, query, target, request, &self.capabilities())?;
+        let mut collector =
+            q::ExplorerCollector::new_mode(self.snapshot, query, target, request, &self.capabilities(), output)?;
+        let first_id = if let Some(after) = collector.ordered_resume_after() {
+            if after.0 >= u64::from(self.db.records()) {
+                return Ok(collector.finish());
+            }
+            u32::try_from(after.0 + 1).map_err(|_| q::QueryError::ResourceLimit)?
+        } else {
+            1
+        };
         let mut values = HeaderValues::new(self.db, query, cancel)?;
         let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
         let cancelled = || cancel.check().is_err();
-        for (first, last) in ranges_sized(self.db, 1, 0, 4096) {
+        for (first, last) in ranges_sized(self.db, first_id, 0, 4096) {
             let mut error = None;
             let (_, complete) =
                 visit_query_records(self.db, first, last, &Eligible(query.eligibility()), cancelled, |h| {
@@ -308,7 +347,7 @@ impl<'db> MetadataSession<'db> {
                         Ok(())
                     });
                     match result {
-                        Ok(()) => true,
+                        Ok(()) => !collector.ordered_id_complete(),
                         Err(e) => {
                             error = Some(e);
                             false
@@ -319,6 +358,9 @@ impl<'db> MetadataSession<'db> {
                 return Err(e);
             }
             cancel.check()?;
+            if collector.ordered_id_complete() {
+                break;
+            }
             if !complete {
                 return Err(q::QueryError::Backend.into());
             }
