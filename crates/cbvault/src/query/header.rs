@@ -42,6 +42,7 @@ pub(crate) struct Compiled {
     results: ResultSet,
     pub(crate) endings: Endings,
     pub(crate) position: Option<Pattern>,
+    pub(crate) material: Option<super::material_page::MaterialPlan>,
     pub(crate) text_records: bool,
     pub(crate) record_scope: RecordScope,
     any_text: Option<AnyIds>,
@@ -169,6 +170,7 @@ impl Compiled {
             results: query.results,
             endings: query.endings,
             position: query.position.as_ref().map(Pattern::new),
+            material: None,
             text_records: query.text_records,
             record_scope: query.record_scope,
             any_text,
@@ -179,7 +181,7 @@ impl Compiled {
 
     /// Whether the games the header stage keeps are replayed.
     pub(crate) fn replays(&self) -> bool {
-        self.endings.is_set() || self.position.is_some()
+        self.endings.is_set() || self.position.is_some() || self.material.is_some()
     }
 
     /// An empty required entity set makes a match impossible even with
@@ -214,6 +216,7 @@ impl Compiled {
             || !self.results.is_any()
             || self.endings.is_set()
             || self.position.is_some()
+            || self.material.is_some()
             || self.text_records
             || self.record_scope != RecordScope::Games
             || self.any_text.is_some()
@@ -244,6 +247,7 @@ impl Compiled {
             || !self.results.is_any()
             || self.endings.is_set()
             || self.position.is_some()
+            || self.material.is_some()
             || self.text_records
             || self.record_scope != RecordScope::Games
             || self.any_text.is_some()

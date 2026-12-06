@@ -1,7 +1,9 @@
 //! The replay stage: a game's main line, replayed once, against the final
-//! position (mate, stalemate, check) and the "Position" page's fragment.
+//! position (mate, stalemate, check), the "Position" page's fragment and the
+//! "Material" page.
 
 use super::Endings;
+use super::material_page::{MaterialPlan, MaterialTracker};
 use super::position::{MoveNumbering, Pattern, Tracker};
 use crate::bridge::{GameHeaderRef, search::SelectedReplay};
 use cbvault_chess::decode::MoveSink;
@@ -41,50 +43,178 @@ impl MoveSink for FinalBoard<'_> {
     }
 }
 
-/// The sink of a query with a position fragment: every main-line position
-/// through the [`Tracker`], and the final board when endings are wanted too.
-struct MainLine<'a> {
+/// Static page sets let the compiler specialize the common replay traversal
+/// for a single tracker, without testing optional material/position pages on
+/// every ply. Combined queries still replay each game only once.
+trait Pages {
+    fn numbering(&self) -> MoveNumbering;
+    fn start(&mut self, board: &Board, number: u16);
+    fn advance(&mut self, board: &Board, number: u16, next: u16, main: bool);
+    fn run(&self) -> u16;
+    fn restore(&mut self, run: u16);
+    fn mainline_ended(&mut self);
+    fn matched(&self) -> bool;
+    fn stop(&self, variations: bool, main: bool, endings: bool) -> bool;
+}
+
+impl Pages for Tracker<'_> {
+    #[inline]
+    fn numbering(&self) -> MoveNumbering {
+        Tracker::numbering(self)
+    }
+    #[inline]
+    fn start(&mut self, board: &Board, number: u16) {
+        Tracker::start(self, board, number);
+    }
+    #[inline]
+    fn advance(&mut self, board: &Board, number: u16, next: u16, _: bool) {
+        self.position(board, number);
+        self.passed(next);
+    }
+    #[inline]
+    fn run(&self) -> u16 {
+        Tracker::run(self)
+    }
+    #[inline]
+    fn restore(&mut self, run: u16) {
+        self.restore_branch(run);
+    }
+    #[inline]
+    fn mainline_ended(&mut self) {}
+    #[inline]
+    fn matched(&self) -> bool {
+        Tracker::matched(self)
+    }
+    #[inline]
+    fn stop(&self, variations: bool, main: bool, endings: bool) -> bool {
+        if variations {
+            self.matched() && (!endings || !main)
+        } else {
+            !main || self.decided() && (!self.matched() || !endings)
+        }
+    }
+}
+
+impl Pages for MaterialTracker<'_> {
+    fn numbering(&self) -> MoveNumbering {
+        MaterialTracker::numbering(self)
+    }
+    fn start(&mut self, board: &Board, number: u16) {
+        self.position(board, number);
+    }
+    fn advance(&mut self, board: &Board, number: u16, next: u16, _: bool) {
+        self.position(board, number);
+        self.passed(next);
+    }
+    fn run(&self) -> u16 {
+        0
+    }
+    fn restore(&mut self, _: u16) {}
+    fn mainline_ended(&mut self) {}
+    fn matched(&self) -> bool {
+        MaterialTracker::matched(self)
+    }
+    fn stop(&self, _: bool, main: bool, endings: bool) -> bool {
+        !main || self.decided() && (!self.matched() || !endings)
+    }
+}
+
+struct Combined<'a> {
+    position: Tracker<'a>,
+    material: MaterialTracker<'a>,
+    failed: bool,
+    matched: bool,
+}
+impl Combined<'_> {
+    #[inline]
+    fn settle(&mut self) {
+        self.failed = self.failed
+            || self.position.decided() && !self.position.matched()
+            || self.material.decided() && !self.material.matched();
+        self.matched = self.position.matched() && self.material.matched();
+    }
+}
+impl Pages for Combined<'_> {
+    #[inline]
+    fn numbering(&self) -> MoveNumbering {
+        self.position.numbering()
+    }
+    #[inline]
+    fn start(&mut self, board: &Board, number: u16) {
+        self.position.start(board, number);
+        self.material.position(board, number);
+        self.settle();
+    }
+    #[inline]
+    fn advance(&mut self, board: &Board, number: u16, next: u16, main: bool) {
+        self.position.position(board, number);
+        self.position.passed(next);
+        if main {
+            self.material.position(board, number);
+            self.material.passed(next);
+        }
+        self.settle();
+    }
+    #[inline]
+    fn run(&self) -> u16 {
+        self.position.run()
+    }
+    #[inline]
+    fn restore(&mut self, run: u16) {
+        self.position.restore_branch(run);
+    }
+    #[inline]
+    fn mainline_ended(&mut self) {
+        // No variation can rescue an unsatisfied mainline-only predicate.
+        self.failed |= !self.material.matched();
+    }
+    #[inline]
+    fn matched(&self) -> bool {
+        self.matched
+    }
+    #[inline]
+    fn stop(&self, variations: bool, main: bool, endings: bool) -> bool {
+        if variations {
+            self.failed || self.matched && (!endings || !main)
+        } else {
+            !main || self.failed || self.matched && !endings
+        }
+    }
+}
+
+/// Common replay and variation traversal, statically specialized by page set.
+struct MainLine<'a, P> {
     cancelled: Option<&'a (dyn Fn() -> bool + Sync)>,
     stopped: std::cell::Cell<bool>,
-    /// Whether the last move reported belongs to the main line.
     main: bool,
-    /// Whether variations are also searched for the position fragment.
     include_variations: bool,
-    /// The number of the last move reported.
     move_number: u16,
-    /// The fullmove number of the next move to be played on the current line.
-    ///
-    /// Tracked directly rather than read from `board.fullmove_number()` because
-    /// `gigachess` increments `fullmove` on White null moves, whereas standard
-    /// chess and PGN only advance the move number after Black moves.
+    /// Standard fullmove labels advance only after Black, including null moves.
     next_move: u16,
-    /// Branch-local `(next_move, persistence_run)` captured right before the
-    /// last move played, pushed onto `branch_stack` if `branch()` fires.
     pre_move_next_move: u16,
     pre_move_run: u16,
     branch_stack: Vec<(u16, u16)>,
-    /// Whether the final main-line position is needed.
     endings: bool,
     last: Option<Board>,
-    position: Tracker<'a>,
+    pages: P,
 }
 
-impl MainLine<'_> {
+impl<P: Pages> MainLine<'_, P> {
     fn start(&mut self, board: &Board) -> bool {
-        self.next_move = match self.position.numbering() {
+        self.next_move = match self.pages.numbering() {
             MoveNumbering::Fen => board.fullmove_number(),
             MoveNumbering::Relative => 1,
         };
-        self.position.start(board, self.next_move);
+        self.pages.start(board, self.next_move);
         self.stopped()
     }
 }
 
-impl MoveSink for MainLine<'_> {
+impl<P: Pages> MoveSink for MainLine<'_, P> {
     fn play(&mut self, _: &Board, _: u16, main: bool) {
         self.main = main;
         self.pre_move_next_move = self.next_move;
-        self.pre_move_run = self.position.run();
+        self.pre_move_run = self.pages.run();
         self.move_number = self.next_move;
     }
     fn played(&mut self, board: &Board) {
@@ -92,14 +222,10 @@ impl MoveSink for MainLine<'_> {
             if self.main && self.endings {
                 self.last = Some(*board);
             }
-            let after_white = board.turn() == gigachess::Color::Black;
-            if !after_white {
+            if board.turn() != gigachess::Color::Black {
                 self.next_move = self.next_move.saturating_add(1);
             }
-            self.position.position(board, self.move_number);
-            // The next move is past "Last": on mainline-only searches, no
-            // further counted position can follow.
-            self.position.passed(self.next_move);
+            self.pages.advance(board, self.move_number, self.next_move, self.main);
         }
     }
     fn branch(&mut self) {
@@ -108,30 +234,21 @@ impl MoveSink for MainLine<'_> {
         }
     }
     fn resume(&mut self) {
-        // The main line (or current variation) has ended; a pending variation
-        // takes over from its branch point.
+        if self.main {
+            self.pages.mainline_ended();
+        }
         self.main = false;
         if self.include_variations
             && let Some((saved_next_move, saved_run)) = self.branch_stack.pop()
         {
             self.next_move = saved_next_move;
-            self.position.restore_branch(saved_run);
+            self.pages.restore(saved_run);
         }
     }
     fn stopped(&self) -> bool {
         let stop = self.stopped.get() || self.cancelled.is_some_and(|f| f());
         self.stopped.set(stop);
-        let t = &self.position;
-        if self.include_variations {
-            // Stop once the fragment matched and either no ending is required
-            // or the main line has already finished (so `self.last` is final).
-            stop || (t.matched() && (!self.endings || !self.main))
-        } else {
-            // The main line is reported first: once a variation starts, it is over.
-            // A fragment that failed fails the game; one that matched is enough
-            // unless the final position is still needed.
-            stop || !self.main || t.decided() && (!t.matched() || !self.endings)
-        }
+        stop || self.pages.stop(self.include_variations, self.main, self.endings)
     }
     fn wants_checkers(&self) -> bool {
         self.endings
@@ -141,18 +258,40 @@ impl MoveSink for MainLine<'_> {
     }
 }
 
-/// Replays `header`'s main line once and tests the wanted endings and the
-/// position fragment. `Ok(None)` when the game cannot be replayed.
+/// Replays `header`'s main line once and tests the wanted endings, the
+/// position fragment and the material. `Ok(None)` when the game cannot be
+/// replayed.
 pub(crate) fn matches_replay(
     replay: &mut SelectedReplay<'_>,
     header: GameHeaderRef<'_>,
     cancelled: Option<&(dyn Fn() -> bool + Sync)>,
     wanted: Endings,
     pattern: Option<&Pattern>,
+    material: Option<&MaterialPlan>,
 ) -> Result<Option<bool>, super::QueryError> {
-    let Some(pattern) = pattern else {
-        return final_board_matches(replay, header, cancelled, wanted);
-    };
+    match (pattern, material) {
+        (None, None) => final_board_matches(replay, header, cancelled, wanted),
+        (Some(p), None) => replay_pages(replay, header, cancelled, wanted, p.include_variations(), Tracker::new(p)),
+        (None, Some(m)) => replay_pages(replay, header, cancelled, wanted, false, MaterialTracker::new(m)),
+        (Some(p), Some(m)) => replay_pages(
+            replay,
+            header,
+            cancelled,
+            wanted,
+            p.include_variations(),
+            Combined { position: Tracker::new(p), material: MaterialTracker::new(m), failed: false, matched: false },
+        ),
+    }
+}
+
+fn replay_pages<P: Pages>(
+    replay: &mut SelectedReplay<'_>,
+    header: GameHeaderRef<'_>,
+    cancelled: Option<&(dyn Fn() -> bool + Sync)>,
+    wanted: Endings,
+    include_variations: bool,
+    pages: P,
+) -> Result<Option<bool>, super::QueryError> {
     let is_cancelled = || cancelled.is_some_and(|f| f());
     if is_cancelled() {
         return Err(super::QueryError::Cancelled);
@@ -161,7 +300,7 @@ pub(crate) fn matches_replay(
         cancelled,
         stopped: std::cell::Cell::new(false),
         main: true,
-        include_variations: pattern.include_variations(),
+        include_variations,
         move_number: 0,
         next_move: 0,
         pre_move_next_move: 0,
@@ -169,7 +308,7 @@ pub(crate) fn matches_replay(
         branch_stack: Vec::new(),
         endings: wanted.is_set(),
         last: None,
-        position: Tracker::new(pattern),
+        pages,
     };
     let initial = replay.walk_with_start(header, &mut sink, MainLine::start);
     if sink.stopped.get() || is_cancelled() {
@@ -178,7 +317,7 @@ pub(crate) fn matches_replay(
     let Ok(initial) = initial else {
         return Ok(None);
     };
-    if !sink.position.matched() {
+    if !sink.pages.matched() {
         return Ok(Some(false));
     }
     if !wanted.is_set() {

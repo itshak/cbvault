@@ -150,6 +150,24 @@ impl<'db> QueryPlan<'db> {
         Ok(Self { db, compiled: Compiled::new_until(db, query, cancelled, None)? })
     }
 
+    /// Compile the legacy dialog plus a separate canonical Material page.
+    /// Position and Material are independent record-level existential criteria.
+    pub fn new_with_material(
+        db: &'db Database,
+        query: &GameDataQuery,
+        material: &super::MaterialPage,
+    ) -> QueryResult<Self> {
+        if query.text_records {
+            return Err(QueryError::Invalid("a guiding text has no material"));
+        }
+        if query.position.as_ref().is_some_and(|p| p.numbering != material.numbering) {
+            return Err(QueryError::Invalid("Position and Material need the same move numbering"));
+        }
+        let mut plan = Self::new(db, query)?;
+        plan.compiled.material = Some(super::material_page::MaterialPlan::new(material)?);
+        Ok(plan)
+    }
+
     /// A native resolved filter augments the portable query without copying it.
     pub fn new_with_filter(
         db: &'db Database,
@@ -266,6 +284,7 @@ impl<'db> QueryPlan<'db> {
         let mut out = Found::default();
         let endings = self.compiled.endings;
         let pattern = self.compiled.position.as_ref();
+        let material = self.compiled.material.as_ref();
         let replays = self.compiled.replays();
         if self.compiled.rejects_all() {
             if let Some(cancelled) = cancel {
@@ -285,7 +304,7 @@ impl<'db> QueryPlan<'db> {
                 visit_matching_records(self.db, first, last, &self.compiled, |header| {
                     let id = header.id();
                     out.replayed += 1;
-                    match ending::matches_replay(&mut replay, header, None, endings, pattern) {
+                    match ending::matches_replay(&mut replay, header, None, endings, pattern, material) {
                         Ok(Some(true)) => visit(id),
                         Ok(Some(false)) => {}
                         Ok(None) => out.failed += 1,
@@ -326,7 +345,7 @@ impl<'db> QueryPlan<'db> {
                     return false;
                 }
                 out.replayed += 1;
-                match ending::matches_replay(&mut replay, header, cancel, endings, pattern) {
+                match ending::matches_replay(&mut replay, header, cancel, endings, pattern, material) {
                     Ok(Some(true)) => visit(id),
                     Ok(Some(false)) => {}
                     Ok(None) => out.failed += 1,

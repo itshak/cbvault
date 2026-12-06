@@ -27,6 +27,8 @@
 
 mod ending;
 mod header;
+mod material_page;
+mod material_parse;
 pub(crate) mod names;
 mod occurrence;
 mod position;
@@ -40,6 +42,8 @@ use crate::bridge::Database;
 pub use chessdb_core_poc::parse::{ParseError, parse_fragment, parse_range};
 pub use chessdb_core_poc::{GameId, OccurrenceRef, ReadSearch};
 pub use ending::Ending;
+pub use material_page::{Count, MaterialCondition, MaterialPage, PawnFlags, SideMaterial};
+pub use material_parse::{parse_material_side, parse_pawn_flags};
 pub use occurrence::{OccurrenceOptions, visit_position_occurrences};
 pub use position::{Fragment, Man, MoveNumbering, PositionQuery};
 pub use scan::{

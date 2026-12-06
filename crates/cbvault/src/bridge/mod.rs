@@ -38,6 +38,7 @@
 //! namebase tree itself because the format crate's reader addresses entities by
 //! id only — see the private `namebase` module.
 
+mod annotation_view;
 mod convert;
 mod namebase;
 pub(crate) mod search;
@@ -52,6 +53,7 @@ mod real;
 #[cfg(test)]
 mod tests;
 
+pub use annotation_view::{AnnotationAttachment, AnnotationFact, AnnotationRead, ResolvedAnnotationMove};
 pub use convert::{ConvertStats, DEFAULT_BATCH, convert_parallel, for_each_game, for_each_range};
 pub use namebase::{Entities, Name};
 pub use search::{
