@@ -66,6 +66,30 @@ pub struct MetadataCapabilities {
     twocbh: bool,
 }
 impl q::Capabilities for MetadataCapabilities {
+    fn annotation(&self, p: &q::annotation::Predicate) -> bool {
+        use q::annotation::{Criterion, Kind, Scope};
+        matches!(p.scope, Scope::Any | Scope::Record)
+            && match &p.criterion {
+                Criterion::Any | Criterion::Text { .. } | Criterion::Symbol(_) => true,
+                Criterion::Kind(k) => matches!(
+                    k,
+                    Kind::Text
+                        | Kind::Symbol
+                        | Kind::ColoredSquare
+                        | Kind::ColoredArrow
+                        | Kind::Training
+                        | Kind::Multimedia
+                        | Kind::PawnStructure
+                        | Kind::PiecePath
+                        | Kind::CriticalPosition
+                        | Kind::Medal
+                        | Kind::Clock
+                        | Kind::Evaluation
+                ),
+                _ => false,
+            }
+    }
+
     fn field(&self, f: q::Field) -> bool {
         // A classic header stores a capped move count, not exact plies.
         // Do not label that value as shared MainlinePlies.
@@ -179,7 +203,7 @@ impl<'db> MetadataSession<'db> {
                 return Ok(q::MeasuredPage {
                     page: collector.finish(),
                     diagnostics: q::ExecutionDiagnostics {
-                        header_only: !plan.needs_replay(),
+                        header_only: !plan.needs_replay() && !query.references_annotations(),
                         resumed_id_scan: true,
                         ..Default::default()
                     },
@@ -223,7 +247,10 @@ impl<'db> MetadataSession<'db> {
     ) -> Result<q::ExecutionDiagnostics> {
         cancel.check()?;
         let plan = q::ReplayPlan::new(query, &self.capabilities(), true)?;
-        let mut diagnostics = q::ExecutionDiagnostics { header_only: !plan.needs_replay(), ..Default::default() };
+        let mut diagnostics = q::ExecutionDiagnostics {
+            header_only: !plan.needs_replay() && !query.references_annotations(),
+            ..Default::default()
+        };
         let material = plan.material_existence();
         let mut values = HeaderValues::new(self.db, query, cancel)?;
         let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
@@ -252,7 +279,7 @@ impl<'db> MetadataSession<'db> {
                                 }
                             } else {
                                 state.reset();
-                                (state.finish(view, scratch)?.0 == q::Truth::Yes, true)
+                                (state.finish(view, scratch)?.0 == q::Truth::Yes, !query.references_annotations())
                             };
                             if header_only {
                                 if matches {
@@ -433,7 +460,10 @@ impl<'db> MetadataSession<'db> {
         })
     }
 }
-struct HeaderValues<'db> {
+struct HeaderValues<'db, 'c> {
+    db: &'db Database,
+    cancel: q::Cancellation<'c>,
+    annotation_scratch: std::cell::RefCell<Vec<u8>>,
     players: Option<&'db FoldedTable>,
     tournaments: Option<&'db FoldedTable>,
     annotators: Option<&'db FoldedTable>,
@@ -445,12 +475,15 @@ struct HeaderValues<'db> {
     annotator: String,
     scratch: String,
 }
-impl<'db> HeaderValues<'db> {
-    fn new(db: &'db Database, query: &q::Query, cancel: q::Cancellation<'_>) -> Result<Self> {
+impl<'db, 'c> HeaderValues<'db, 'c> {
+    fn new(db: &'db Database, query: &q::Query, cancel: q::Cancellation<'c>) -> Result<Self> {
         let mut flags = Fields::default();
         flags.visit(query.expression());
         let cancelled = || cancel.check().is_err();
         Ok(Self {
+            db,
+            cancel,
+            annotation_scratch: std::cell::RefCell::new(Vec::new()),
             players: if flags.players { Some(names::cached(db, Table::Player, &cancelled)?) } else { None },
             tournaments: if flags.tournaments { Some(names::cached(db, Table::Tournament, &cancelled)?) } else { None },
             annotators: if query.references(q::Field::Text(q::TextField::Annotator)) {
@@ -494,6 +527,9 @@ impl<'db> HeaderValues<'db> {
         let (r, s) = h.round();
         let round = round_text(r, s, &mut round);
         let view = View {
+            db: self.db,
+            cancel: self.cancel,
+            annotation_scratch: &self.annotation_scratch,
             header: h,
             white: w,
             black: b,
@@ -858,7 +894,76 @@ fn tournament(table: Option<&FoldedTable>, id: i64, twocbh: bool) -> (q::Fact<&s
         None => (absent(id, twocbh), absent(id, twocbh)),
     }
 }
+fn annotation_error(e: Error) -> q::QueryError {
+    match e {
+        Error::Io { .. } => q::QueryError::Backend,
+        _ => q::QueryError::Undecodable("native annotation record"),
+    }
+}
+fn observe_annotation(
+    scan: &mut q::annotation::Scan<'_>,
+    position: i32,
+    annotation: cbvault_format::game::annotations::Annotation<'_>,
+    format: &str,
+    offset: u64,
+    scratch: &mut String,
+    cancel: q::Cancellation<'_>,
+) -> std::result::Result<(), q::QueryError> {
+    use cbvault_format::game::annotations::{Annotation as A, Kind as K, decode};
+    use q::annotation::{AnnotationRef, Attachment, Kind, NativeProvenance, Value};
+    let attachment = match position {
+        -1 => Attachment::Record,
+        0.. => Attachment::UnresolvedMove,
+        _ => return Err(q::QueryError::Undecodable("annotation attachment")),
+    };
+    let mut observe = |value, code| {
+        scan.observe(
+            AnnotationRef { attachment, value, provenance: Some(NativeProvenance { format, code, offset }) },
+            scratch,
+            cancel,
+        )
+    };
+    match annotation {
+        A::Text { before, text, .. } => {
+            let decoded;
+            let t = if let Ok(t) = std::str::from_utf8(text) {
+                t
+            } else {
+                decoded = decode(text);
+                &decoded
+            };
+            observe(Value::Text(t), if before { 0x82 } else { 2 })?;
+        }
+        A::Symbols { on_move, on_position, prefix } => {
+            // A stored symbols item exists even when every slot is zero.
+            // Only nonzero NAGs can satisfy a concrete symbol predicate.
+            let nags = [u16::from(on_move), u16::from(on_position), u16::from(prefix)];
+            observe(Value::Symbols(&nags), 3)?;
+        }
+        A::Squares(_) => observe(Value::Kind(Kind::ColoredSquare), 4)?,
+        A::Arrows(_) => observe(Value::Kind(Kind::ColoredArrow), 5)?,
+        A::Other { code, .. } => observe(
+            match K::of(code) {
+                K::Training => Value::Kind(Kind::Training),
+                K::Sound | K::Picture | K::Video | K::VideoStreamTime => Value::Kind(Kind::Multimedia),
+                K::PawnStructure => Value::Kind(Kind::PawnStructure),
+                K::PiecePath => Value::Kind(Kind::PiecePath),
+                K::CriticalPosition => Value::Kind(Kind::CriticalPosition),
+                K::Medal => Value::Kind(Kind::Medal),
+                K::ClockWhite | K::ClockBlack | K::TimeSpent => Value::Kind(Kind::Clock),
+                K::ComputerEvaluation | K::Evaluations => Value::Kind(Kind::Evaluation),
+                K::Other(_) => Value::Opaque,
+                _ => Value::OtherKnown,
+            },
+            code,
+        )?,
+    }
+    Ok(())
+}
 struct View<'a> {
+    db: &'a Database,
+    cancel: q::Cancellation<'a>,
+    annotation_scratch: &'a std::cell::RefCell<Vec<u8>>,
     header: GameHeaderRef<'a>,
     white: q::Fact<&'a str>,
     black: q::Fact<&'a str>,
@@ -871,6 +976,62 @@ struct View<'a> {
     round: &'a str,
 }
 impl q::MetadataView for View<'_> {
+    fn annotation(
+        &self,
+        p: &q::annotation::Compiled,
+        scratch: &mut String,
+    ) -> std::result::Result<q::Truth, q::QueryError> {
+        self.cancel.check()?;
+        let mut scan = p.scan();
+        let offset = self.db.annotation_offset(&self.header).map_err(annotation_error)?;
+        if offset == 0 {
+            return Ok(scan.finish(true));
+        }
+        let mut bytes = self.annotation_scratch.borrow_mut();
+        if let Some(h) = self.header.as_classic() {
+            let anns = self
+                .db
+                .annotations()
+                .map_err(annotation_error)?
+                .of_ref(&h, self.db.wide(), &mut bytes)
+                .map_err(annotation_error)?;
+            for item in anns.iter() {
+                let item = item.map_err(annotation_error)?;
+                observe_annotation(
+                    &mut scan,
+                    item.position,
+                    item.annotation,
+                    "CBH",
+                    u64::from(item.offset),
+                    scratch,
+                    self.cancel,
+                )?;
+            }
+        } else {
+            let segment = self
+                .db
+                .annotations_segment()
+                .map_err(annotation_error)?
+                .ok_or(q::QueryError::Undecodable("referenced annotation member missing"))?;
+            let frame = segment.record_into(offset, &mut bytes).map_err(annotation_error)?;
+            let anns = cbvault_format::twocbh::Annotations::from_record(frame.record());
+            for item in anns.iter_items() {
+                let item = item.map_err(annotation_error)?;
+                observe_annotation(
+                    &mut scan,
+                    item.position,
+                    item.annotation,
+                    "2CBH",
+                    u64::from(item.offset),
+                    scratch,
+                    self.cancel,
+                )?;
+            }
+        }
+        self.cancel.check()?;
+        Ok(scan.finish(true))
+    }
+
     fn text(&self, f: q::TextField) -> q::Fact<&str> {
         match f {
             q::TextField::White => self.white,

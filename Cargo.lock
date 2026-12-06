@@ -101,7 +101,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 [[package]]
 name = "chessdb-core-poc"
 version = "0.0.0"
-source = "git+https://github.com/itshak/plybyte.git?rev=a8226404199d97de4160e0cd15ee8588090c18eb#a8226404199d97de4160e0cd15ee8588090c18eb"
+source = "git+https://github.com/itshak/plybyte.git?rev=d4333ca261fd544b9b9598fa549dc1a13280bcee#d4333ca261fd544b9b9598fa549dc1a13280bcee"
 dependencies = [
  "gigachess",
  "unicode-normalization",
