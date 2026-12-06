@@ -17,5 +17,5 @@
 - [x] 2.4a Exact public backward-pawn delta witnesses and optimized-vs-corrected parity.
 - [x] 2.4b Million-game scale screen and extended independent material oracle.
 - [x] 2.5 Private independent membership oracle and ChessBase discrepancy accounting for 97128f5 (owner-supplied local agent acceptance summary; sampled underpromotion/backward witnesses documented).
-- [ ] 2.5a Final optimized private membership and paired performance equivalence against accepted correction.
+- [x] 2.5a Final optimized private membership and paired performance equivalence against accepted correction (252ea14, owner-supplied final local receipt; 12/12 parity, 82/82 oracle, 72/72 paired configurations).
 - [ ] 2.6 Owner approval of API and release integration (separate from qualification).

@@ -9,7 +9,7 @@
 - Public CI: https://github.com/itshak/cbvault/actions/runs/47604137390 (success).
 - Three-tier public native qualification: https://github.com/itshak/cbvault/actions/runs/47604137379 (all jobs successful).
 - Semantic and native extraction contract: docs/material-search-acceptance.md.
-- Status: independent private correctness accepted for 97128f5, all public qualification passed for optimized code; final optimized private equivalence/performance gate pending. No merge or release approval.
+- Status: independent private correctness accepted for 97128f5, all public qualification passed for optimized code; final optimized private equivalence/performance gate passed (see final receipt below). No merge or release approval.
 
 ## Public scale qualification
 
@@ -90,7 +90,7 @@ commercial-classifier proof. No licensed game contents are included.
   Public optimized data demonstrate the proposed fix; private measurement
   remains required. Full raw sample/p95 and hashes stay with local agent.
 
-## Final gate and release choice
+## Historical final-gate assignment (now completed)
 
 The designated local agent should reuse its existing reports and exact
 private ID mappings, adding only the optimized 252ea14 build (or ddc46ac
@@ -114,3 +114,88 @@ minor release is possible if unified API development takes longer;
 owner must approve version, merge and publication. Do not use private
 dataset contents in public CI or change other agents' worktrees.
 
+
+
+## Final optimized licensed acceptance — 2026-12-06
+
+The owner supplied the designated independent local agent's consolidated
+acceptance report for 252ea14d50392a7daf08a700238a60d17b584730. Verdict:
+ACCEPTED. This closes the optimized private technical gate. The accepted
+Rust source remains exactly 252ea14; no new implementation change is
+introduced by this evidence update.
+
+- Licensed Mega Database 2026 (native 2CBH): 11743083 physical records,
+  11740854 games, 406 analysis, 1823 text, no deleted records.
+- Release binary SHA-256 for optimized arm:
+  59b9d4ca40b041f0b71d9d41bf29e9830707f1413b77d3e605cf77b20d868d2f.
+- Full-database parity: all 12 reproduction checks (six predicates x
+  Games/All playable scope), identical ordered membership and replay
+  diagnostics to accepted 97128f5, zero reported replay failures.
+- Independent Mega oracle: 82/82 (41 queries x two I/O modes), 1239
+  explicitly mapped records. Synthetic oracle: 22/22 each native format;
+  bug contrast 4/4; extended special-move/temporal/scope checks 16/16;
+  invalid/unsupported 14/14.
+- All 72 paired configurations have identical ordered membership and
+  replay diagnostics to 97128f5, and 0.4.0 where applicable.
+- Read-only integrity: agent verified member sizes and timestamps
+  unchanged. This is a metadata integrity check, not a full bytewise
+  hash comparison of every licensed member.
+- ChessBase discrepancies retain the previously documented explanations;
+  no new discrepancies due to optimization. The agent reports zero
+  unexplained discrepancies and zero confirmed implementation defects.
+  Sampled witnesses remain sampled evidence, not exhaustive commercial
+  classifier equivalence.
+
+Local measurements: Apple M1 Max, SSD, three alternating measured runs,
+internal search time. Representative median seconds:
+
+| Workload | IO/workers | 97128f5 | 252ea14 |
+|---|---|---:|---:|
+| Passed length 3 | mapped/4 | 26.544 | 12.438 |
+| Passed length 3 | mapped/10 | 13.977 | 7.433 |
+| Passed length 3 | positioned/4 | 27.222 | 13.501 |
+| Passed length 3 | positioned/10 | 14.539 | 7.361 |
+| Rook ending | positioned/10 | 7.378 | 7.097 |
+| Pawn ending | positioned/10 | 7.948 | 7.652 |
+| Difference ignore colors | positioned/10 | 6.460 | 6.127 |
+| Backward pawn ending | mapped/10 | 9.549 | 9.466 |
+| Bh7 moves 1–40 | positioned/10 | 6.396 | 5.737 |
+
+Passed length3 has exact 5439269 matches, 1.88–2.13x speedup over
+97128f5 in the four measured configurations. Bh7 moves1–40 is faster
+than 0.4.0 in all six configurations, though mapped/10 is slightly slower
+than 97128f5. Positioned peak RSS 5.6–88.2 MB; mapped 2.15–5.38 GB,
+per agent report. Median ratio of optimized/corrected per-configuration
+medians across all 72 configurations = 0.9781 (2.19% lower; unweighted,
+not an overall application speedup).
+
+Retained residuals: recalculating from the 72 report rows, combined
+material+position mapped/10 is 8.531 vs 7.974 s (+7.0%); Bh7 Elo2700
+mapped/10 is .097 vs .091 s (+6.6%) against corrected. Against 0.4.0,
+metadata positioned/4 is .107 vs .099 s (+8.1%, 8 ms absolute),
+Bh7 Elo2700 positioned/10 .116 vs .103 s (+12.6%, 13 ms absolute).
+Other timing differences are not zero; the isolated combined mapped/10
+regression has an opposite-direction positioned/10 improvement
+(9.112 vs 9.741 s). Three samples are insufficient to establish a
+population p95 or confidently attribute the differences to scheduling.
+No systematic regression identified; retain these cases for convergence
+A/B, not a reason to reopen the accepted implementation absent new
+reproducible evidence.
+
+Evidence provenance: owner-supplied final local report, including 72
+individual timing rows; maintainer checked row count and ratios. The
+public record intentionally contains aggregate results only, not
+licensed records or raw ID dumps. The raw report uses SHA-256 prefixes
+in membership tables; full ordered hashes are reported as verified by
+the local agent, not independently recomputed here.
+
+## Decision
+
+Independent PR #16 technical acceptance is complete. The owner has not
+authorized integration into main, package publication, API freeze or
+production migrations. Contributor future-roadmap response remains
+pending, not a correctness blocker. P0/P3 may adopt the exact semantic
+reference 252ea14 in isolated native convergence work; maintain shared
+contract/implementation boundaries in docs/material-search-acceptance.md.
+The standalone release fallback remains available on explicit owner
+approval. No new general research phase is required.
