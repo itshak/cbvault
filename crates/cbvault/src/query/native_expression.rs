@@ -299,6 +299,23 @@ impl<'db> MetadataSession<'db> {
             .opening_mode(&selection, target, &q::PageRequest::new(1)?, cancel, q::ExplorerOutput::Statistics)?
             .into_statistics(&selection, target))
     }
+    /// Exact explorer membership count, without rankings or score aggregation.
+    pub fn opening_count(
+        &self,
+        query: &q::Query,
+        target: &q::ExactPosition,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<u64> {
+        let selection = query.clone().with_sort(q::Sort::Id);
+        Ok(self.opening_mode(&selection, target, &q::PageRequest::count_only(), cancel, q::ExplorerOutput::Rows)?.total)
+    }
+    /// Exact query membership count, without ranking or collecting witnesses.
+    pub fn count(&self, query: &q::Query, cancel: q::Cancellation<'_>) -> Result<u64> {
+        let selection = query.clone().with_sort(q::Sort::Id);
+        self.page(&selection, &q::PageRequest::count_only(), cancel)?
+            .exact_total
+            .ok_or_else(|| q::QueryError::Backend.into())
+    }
     /// Bounded ranked first-occurrence rows with an optional exact total.
     pub fn opening_rows(
         &self,
