@@ -626,12 +626,16 @@ fn shared_expression_native_header_pages() {
             session.page(&query, &q::PageRequest::new(1).unwrap().with_total(), q::Cancellation::default()).unwrap();
         assert_eq!(p.ids, vec![cbvault::query::GameId(3)]);
         assert_eq!(p.exact_total, Some(2));
-        let req = q::PageRequest::new(1).unwrap().after(p.next.unwrap()).with_total();
+        assert_eq!(session.count(&query, q::Cancellation::default()).unwrap(), 2);
+        let wire = p.next.unwrap().encode().unwrap();
+        let cursor = q::Cursor::decode(&wire, session.snapshot(), &query, None).unwrap();
+        let req = q::PageRequest::new(1).unwrap().after(cursor).with_total();
         assert_eq!(
             session.page(&query, &req, q::Cancellation::default()).unwrap().ids,
             vec![cbvault::query::GameId(4)]
         );
         let other = MetadataSession::new(&db).unwrap();
+        assert_eq!(q::Cursor::decode(&wire, other.snapshot(), &query, None), Err(q::QueryError::StaleCursor));
         assert!(matches!(
             other.page(&query, &req, q::Cancellation::default()),
             Err(NativeQueryError::Contract(q::QueryError::StaleCursor))
@@ -872,10 +876,25 @@ fn shared_explorer_native_scores_ratings_terminal_and_cursor() {
         assert_eq!(quiet.rating_count, [3, 4]);
         let mate = &page.continuations[&Some(f3.word())];
         assert_eq!((mate.count, mate.black_wins, mate.rating_count), (1, 1, [0, 0]));
-        let next_req = q::PageRequest::new(1).unwrap().after(page.page.next.clone().unwrap());
+        let stats = session.opening_statistics(&query, &target, cancel).unwrap();
+        assert_eq!(stats.continuations, page.continuations);
+        assert_eq!(stats.total, page.total);
+        assert!(stats.matches(session.snapshot(), &query.clone().with_sort(q::Sort::DateDescending), &target));
+        assert_eq!(session.opening_count(&query, &target, cancel).unwrap(), page.total);
+        let rows = session.opening_rows(&query, &target, &req, cancel).unwrap();
+        assert_eq!(rows.rows, page.rows);
+        assert_eq!(rows.page, page.page);
+        let wire = page.page.next.clone().unwrap().encode().unwrap();
+        let cursor = q::Cursor::decode(&wire, session.snapshot(), &query, Some(&target)).unwrap();
+        let next_req = q::PageRequest::new(1).unwrap().after(cursor);
         let second = session.opening_page(&query, &target, &next_req, cancel).unwrap();
         assert_eq!(second.page.ids, vec![cbvault::query::GameId(1)]);
         assert_eq!(second.continuations, page.continuations);
+        let rows = session.opening_rows(&query, &target, &next_req, cancel).unwrap();
+        assert_eq!(rows.rows, second.rows);
+        assert_eq!(rows.page, second.page);
+        assert!(rows.page.exact_total.is_none());
+
         assert!(matches!(
             session.opening_page(&query, &terminal, &next_req, cancel),
             Err(NativeQueryError::Contract(q::QueryError::CursorQueryMismatch))
