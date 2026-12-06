@@ -219,6 +219,57 @@ impl<'db> MetadataSession<'db> {
         cancel.check()?;
         Ok(q::MeasuredPage { page: collector.finish(), diagnostics })
     }
+    /// Exact first-mainline continuation statistics and a bounded ranked
+    /// record page. Uses native headers and the selected replay decoder;
+    /// no annotated game, variation tree or persistent aggregate cache.
+    pub fn opening_page(
+        &self,
+        query: &q::Query,
+        target: &q::ExactPosition,
+        request: &q::PageRequest,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<q::ExplorerPage> {
+        cancel.check()?;
+        let mut collector = q::ExplorerCollector::new(self.snapshot, query, target, request, &self.capabilities())?;
+        let mut values = HeaderValues::new(self.db, query, cancel)?;
+        let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
+        let cancelled = || cancel.check().is_err();
+        for (first, last) in ranges_sized(self.db, 1, 0, 4096) {
+            let mut error = None;
+            let (_, complete) =
+                visit_query_records(self.db, first, last, &Eligible(query.eligibility()), cancelled, |h| {
+                    let result = values.with_view(h, |view, scratch| {
+                        cancel.check()?;
+                        if collector.matches_header(view, scratch)? {
+                            let mut sink = OpeningSink { target, cancel, last: None, found: None, done: false };
+                            replay.walk_with_start(view.header, &mut sink, OpeningSink::start)?;
+                            cancel.check()?;
+                            sink.terminal();
+                            if let Some(next) = sink.found {
+                                collector.push(GameId(u64::from(view.header.id())), next, view)?;
+                            }
+                        }
+                        Ok(())
+                    });
+                    match result {
+                        Ok(()) => true,
+                        Err(e) => {
+                            error = Some(e);
+                            false
+                        }
+                    }
+                })?;
+            if let Some(e) = error {
+                return Err(e);
+            }
+            cancel.check()?;
+            if !complete {
+                return Err(q::QueryError::Backend.into());
+            }
+        }
+        cancel.check()?;
+        Ok(collector.finish())
+    }
     /// Evaluate one eligible native record and return witnesses attributed
     /// to individual positive existential clauses. None means nonmembership,
     /// Some(empty) means membership without a positive witness.
@@ -327,6 +378,50 @@ use chessdb_core_poc::{GameId, OccurrenceRef};
 use gigachess::Board;
 /// Native decoder feeds the shared evaluator at each pre-move endpoint.
 /// The terminal endpoint is emitted on resume/end, including empty lines.
+// The outer Option distinguishes no occurrence from a terminal occurrence.
+struct OpeningSink<'a, 'c> {
+    target: &'a q::ExactPosition,
+    cancel: q::Cancellation<'c>,
+    last: Option<Board>,
+    found: Option<Option<u16>>,
+    done: bool,
+}
+impl OpeningSink<'_, '_> {
+    fn start(&mut self, b: &Board) -> bool {
+        self.last = Some(*b);
+        self.stopped()
+    }
+    fn terminal(&mut self) {
+        if !self.done && self.found.is_none() && self.last.as_ref().is_some_and(|b| self.target.holds(b)) {
+            self.found = Some(None);
+        }
+    }
+}
+impl MoveSink for OpeningSink<'_, '_> {
+    fn play(&mut self, b: &Board, mv: u16, _: bool) {
+        if self.target.holds(b) {
+            self.found = Some(Some(mv));
+        }
+    }
+    fn played(&mut self, b: &Board) {
+        self.last = Some(*b);
+    }
+    fn branch(&mut self) {}
+    fn resume(&mut self) {
+        self.terminal();
+        self.done = true;
+    }
+    fn stopped(&self) -> bool {
+        self.done || self.found.is_some() || self.cancel.check().is_err()
+    }
+    fn wants_checkers(&self) -> bool {
+        true
+    }
+    fn wants_variation_caches(&self) -> bool {
+        false
+    }
+}
+
 struct Branch {
     path: Vec<u32>,
     base: u32,
