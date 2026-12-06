@@ -1,0 +1,250 @@
+{
+  "rook": {
+    "matches": 25,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.002902
+  },
+  "pawn_end": {
+    "matches": 23,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.002652
+  },
+  "backward": {
+    "matches": 19,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.002748
+  },
+  "passed": {
+    "matches": 219,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.002481
+  },
+  "difference": {
+    "matches": 100,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.002452
+  },
+  "total": {
+    "matches": 95,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.002016
+  },
+  "combined": {
+    "matches": 21,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.002644
+  },
+  "early": {
+    "matches": 0,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.000296
+  },
+  "symmetry": {
+    "matches": 458,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.000672
+  },
+  "doubled": {
+    "matches": 324,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.00158
+  },
+  "connected": {
+    "matches": 512,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 9.4e-05
+  },
+  "isolated": {
+    "matches": 372,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.001701
+  },
+  "black_backward": {
+    "matches": 347,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.001676
+  },
+  "opposite_bishops": {
+    "matches": 110,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.002429
+  },
+  "even_bishops": {
+    "matches": 213,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.001973
+  },
+  "good_bishop": {
+    "matches": 461,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.000977
+  },
+  "bad_bishop": {
+    "matches": 458,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.000981
+  },
+  "both_bishops": {
+    "matches": 450,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.000994
+  },
+  "one_wing": {
+    "matches": 54,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.002696
+  },
+  "not_symmetric": {
+    "matches": 497,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.000763
+  },
+  "total_swapped": {
+    "matches": 256,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.001984
+  },
+  "relative": {
+    "matches": 504,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.000278
+  },
+  "range_inclusive": {
+    "matches": 240,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.002154
+  },
+  "absolute_swapped": {
+    "matches": 102,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.002527
+  },
+  "difference_signed": {
+    "matches": 87,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.002189
+  },
+  "open_ranges": {
+    "matches": 191,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.002122
+  },
+  "not_doubled": {
+    "matches": 315,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.001827
+  },
+  "not_passed": {
+    "matches": 271,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.001942
+  },
+  "not_connected": {
+    "matches": 95,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.002548
+  },
+  "not_isolated": {
+    "matches": 186,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.002205
+  },
+  "not_backward": {
+    "matches": 270,
+    "records": 512,
+    "replayed": 512,
+    "failed": 0,
+    "complete": true,
+    "seconds": 0.001939
+  }
+}

@@ -1,0 +1,360 @@
+{
+  "original": 621,
+  "corrected": 679,
+  "added": 58,
+  "removed": 0,
+  "original_sha256": "7c0f3bf2dadce8e8af1a56a70acf17dab56d31feb486b9e068479a29eb25b0b4",
+  "corrected_sha256": "f60ea95934d2c3e4ceeb43eddb4dd59a2a9dd13a7b60a289f1cd5c69e9a1301e",
+  "added_sha256": "d04aef3c5f94c94b6a8c4bed7f862da8d125086f3e7ad73cb7ee073574bf7f0e",
+  "removed_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "witnesses": [
+    {
+      "id": 423,
+      "first_ply": 104,
+      "last_ply": 104,
+      "fen": "8/7p/8/2k5/2P3p1/1p6/1P2K2P/8 w - - 0 53"
+    },
+    {
+      "id": 517,
+      "first_ply": 77,
+      "last_ply": 77,
+      "fen": "5k2/1p4p1/p6p/2P5/8/1P6/P6P/6K1 b - - 0 39"
+    },
+    {
+      "id": 663,
+      "first_ply": 99,
+      "last_ply": 99,
+      "fen": "8/8/p3p1k1/1p2P3/1P5p/4K2P/P7/8 b - - 0 50"
+    },
+    {
+      "id": 894,
+      "first_ply": 66,
+      "last_ply": 66,
+      "fen": "8/8/p1p1k3/p3Pp1p/1PPK1P1P/8/8/8 w - - 0 34"
+    },
+    {
+      "id": 935,
+      "first_ply": 74,
+      "last_ply": 74,
+      "fen": "8/k7/p7/2p1p3/3pP3/3P3P/1PP5/2K5 w - - 0 38"
+    },
+    {
+      "id": 1300,
+      "first_ply": 79,
+      "last_ply": 79,
+      "fen": "8/8/2k1p3/2p1p1p1/2K1P1Pp/3P3P/2P5/8 b - - 0 40"
+    },
+    {
+      "id": 1508,
+      "first_ply": 73,
+      "last_ply": 73,
+      "fen": "5k2/5p1p/6p1/pK2p3/4P1P1/1P5P/8/8 b - - 0 37"
+    },
+    {
+      "id": 1775,
+      "first_ply": 104,
+      "last_ply": 104,
+      "fen": "8/2k4P/pp6/6p1/P1PpK1P1/8/8/8 w - - 0 53"
+    },
+    {
+      "id": 2569,
+      "first_ply": 101,
+      "last_ply": 101,
+      "fen": "8/8/p2p4/3Pk3/P1P5/8/5K2/8 b - - 0 51"
+    },
+    {
+      "id": 2724,
+      "first_ply": 70,
+      "last_ply": 70,
+      "fen": "8/7p/4ppp1/pp1k4/3P2P1/PP1K1P2/6P1/8 w - - 0 36"
+    },
+    {
+      "id": 2729,
+      "first_ply": 108,
+      "last_ply": 108,
+      "fen": "8/pp5k/2p4p/3K4/3P3P/8/8/8 w - - 0 55"
+    },
+    {
+      "id": 3442,
+      "first_ply": 78,
+      "last_ply": 78,
+      "fen": "8/pp6/2pk4/3pp2p/8/1PPK2PP/P7/8 w - - 0 40"
+    },
+    {
+      "id": 3555,
+      "first_ply": 70,
+      "last_ply": 70,
+      "fen": "8/6pp/p4p2/1p6/2pP1k2/P4P2/5KPP/8 w - - 0 36"
+    },
+    {
+      "id": 3757,
+      "first_ply": 93,
+      "last_ply": 93,
+      "fen": "6k1/6P1/4PK2/p6p/1p5P/2P5/P1P5/8 b - - 0 47"
+    },
+    {
+      "id": 4482,
+      "first_ply": 72,
+      "last_ply": 72,
+      "fen": "8/2p5/1p6/p4k1p/3Kp3/1P2P1PP/P1P5/8 w - - 0 37"
+    },
+    {
+      "id": 5309,
+      "first_ply": 80,
+      "last_ply": 80,
+      "fen": "8/p3k2p/6p1/2p2p2/P1P5/1P4PP/6K1/8 w - - 0 41"
+    },
+    {
+      "id": 6013,
+      "first_ply": 78,
+      "last_ply": 78,
+      "fen": "8/p3kp2/1p4p1/2p4p/2P2P2/1P3KP1/P7/8 w - - 0 40"
+    },
+    {
+      "id": 7147,
+      "first_ply": 63,
+      "last_ply": 63,
+      "fen": "8/pp6/2pp1k1p/3P1p2/2P2KPP/3P4/P7/8 b - - 0 32"
+    },
+    {
+      "id": 7467,
+      "first_ply": 96,
+      "last_ply": 96,
+      "fen": "8/8/2p2p2/1p3P1p/3Pk1pP/4P3/5K2/8 w - - 0 49"
+    },
+    {
+      "id": 7822,
+      "first_ply": 74,
+      "last_ply": 74,
+      "fen": "5k2/8/p3pp1p/1p4p1/4p1P1/1P2P2P/1P2KP2/8 w - - 0 38"
+    },
+    {
+      "id": 9017,
+      "first_ply": 67,
+      "last_ply": 67,
+      "fen": "8/5k1p/p5p1/Pp6/1PpP1P2/5K1P/6P1/8 b - - 0 34"
+    },
+    {
+      "id": 9973,
+      "first_ply": 99,
+      "last_ply": 99,
+      "fen": "8/p5pk/5p2/8/3PK1p1/1P4P1/P4P1P/8 b - - 0 50"
+    },
+    {
+      "id": 11150,
+      "first_ply": 83,
+      "last_ply": 83,
+      "fen": "6k1/1p6/p1p4K/3p4/1P1P4/8/1P6/8 b - - 0 42"
+    },
+    {
+      "id": 11506,
+      "first_ply": 84,
+      "last_ply": 84,
+      "fen": "8/8/p1p5/7p/PPP5/3Pk2P/6K1/8 w - - 0 43"
+    },
+    {
+      "id": 11735,
+      "first_ply": 103,
+      "last_ply": 103,
+      "fen": "5K2/pkp5/3pP3/3P4/8/8/P1P5/8 b - - 0 52"
+    },
+    {
+      "id": 11957,
+      "first_ply": 59,
+      "last_ply": 59,
+      "fen": "8/1p4p1/pkp1p2p/4P3/P4P1P/8/P5P1/6K1 b - - 0 30"
+    },
+    {
+      "id": 12530,
+      "first_ply": 72,
+      "last_ply": 72,
+      "fen": "8/1p5p/p4kp1/3P1p2/1P3P2/P4P1P/6K1/8 w - - 0 37"
+    },
+    {
+      "id": 13080,
+      "first_ply": 66,
+      "last_ply": 66,
+      "fen": "8/p5k1/1p2p2p/8/2P2PPP/1P6/P7/6K1 w - - 0 34"
+    },
+    {
+      "id": 13115,
+      "first_ply": 57,
+      "last_ply": 57,
+      "fen": "8/1p2kp1p/p5pP/3Pp1P1/8/1P6/P1PK4/8 b - - 0 29"
+    },
+    {
+      "id": 13414,
+      "first_ply": 60,
+      "last_ply": 60,
+      "fen": "8/4k3/5p1p/1pp1p3/8/1P2P3/1P3PPP/6K1 w - - 0 31"
+    },
+    {
+      "id": 13679,
+      "first_ply": 91,
+      "last_ply": 91,
+      "fen": "8/8/2k2pp1/2P4P/2K2P1P/8/8/8 b - - 0 46"
+    },
+    {
+      "id": 15239,
+      "first_ply": 77,
+      "last_ply": 77,
+      "fen": "8/8/pp1p1k1p/2pP1Pp1/2P1K3/PP3P2/8/8 b - - 0 39"
+    },
+    {
+      "id": 15282,
+      "first_ply": 79,
+      "last_ply": 79,
+      "fen": "8/p5pp/2p3p1/2P1k3/3P2P1/4K3/7P/8 b - - 0 40"
+    },
+    {
+      "id": 15289,
+      "first_ply": 76,
+      "last_ply": 76,
+      "fen": "8/p2k1P2/8/1pp1p2P/4p3/2PP4/PP6/2K5 w - - 0 39"
+    },
+    {
+      "id": 15381,
+      "first_ply": 83,
+      "last_ply": 83,
+      "fen": "8/p1k3P1/1pp5/3p2p1/1P1P2P1/P1P2K2/7p/8 b - - 0 42"
+    },
+    {
+      "id": 15754,
+      "first_ply": 98,
+      "last_ply": 98,
+      "fen": "8/8/P1k5/2P2p1p/1K4p1/5PPP/8/8 w - - 0 50"
+    },
+    {
+      "id": 15819,
+      "first_ply": 69,
+      "last_ply": 69,
+      "fen": "2k5/1pp1p3/p6P/P2P4/2p1K3/8/6P1/8 b - - 0 35"
+    },
+    {
+      "id": 16055,
+      "first_ply": 78,
+      "last_ply": 78,
+      "fen": "8/pp2k3/7p/3pK1p1/8/P1P3P1/1P5P/8 w - - 0 40"
+    },
+    {
+      "id": 17011,
+      "first_ply": 75,
+      "last_ply": 75,
+      "fen": "8/7p/8/pp6/2pkp1P1/2P4P/P2K4/8 b - - 0 38"
+    },
+    {
+      "id": 17084,
+      "first_ply": 109,
+      "last_ply": 109,
+      "fen": "8/8/3k4/2pPp3/2K5/5P2/6PP/8 b - - 0 55"
+    },
+    {
+      "id": 17934,
+      "first_ply": 91,
+      "last_ply": 91,
+      "fen": "8/Pkp4p/6p1/2pp4/1P4P1/2P4P/K7/8 b - - 0 46"
+    },
+    {
+      "id": 18330,
+      "first_ply": 66,
+      "last_ply": 66,
+      "fen": "8/pp6/7p/4k3/5ppP/1PPK2P1/P4P2/8 w - - 0 34"
+    },
+    {
+      "id": 18444,
+      "first_ply": 61,
+      "last_ply": 61,
+      "fen": "8/p1p5/1k2p2p/1Pp3p1/8/P5P1/5PP1/3K4 b - - 0 31"
+    },
+    {
+      "id": 19342,
+      "first_ply": 83,
+      "last_ply": 83,
+      "fen": "8/k6p/3p4/P1pP1p2/1pK2Pp1/1P4P1/6P1/8 b - - 0 42"
+    },
+    {
+      "id": 19345,
+      "first_ply": 96,
+      "last_ply": 96,
+      "fen": "8/8/2Pk3p/7K/6p1/8/5P1P/8 w - - 0 49"
+    },
+    {
+      "id": 19355,
+      "first_ply": 80,
+      "last_ply": 80,
+      "fen": "8/8/p1K5/P6k/1p1p3P/1P6/2PP4/8 w - - 0 41"
+    },
+    {
+      "id": 20199,
+      "first_ply": 87,
+      "last_ply": 87,
+      "fen": "8/p2k1p2/1p4p1/1P2P3/7p/3K4/8/8 b - - 0 44"
+    },
+    {
+      "id": 20949,
+      "first_ply": 73,
+      "last_ply": 73,
+      "fen": "8/1p6/p4p1p/6p1/Pk4P1/1P5P/2K2P2/8 b - - 0 37"
+    },
+    {
+      "id": 22198,
+      "first_ply": 91,
+      "last_ply": 91,
+      "fen": "8/p5k1/1p3p1p/3P1Pp1/3P2P1/1P4PK/P7/8 b - - 0 46"
+    },
+    {
+      "id": 22227,
+      "first_ply": 53,
+      "last_ply": 53,
+      "fen": "6k1/2p2p1p/6p1/6P1/3PpP2/1p2P3/7P/4K3 b - - 0 27"
+    },
+    {
+      "id": 22914,
+      "first_ply": 81,
+      "last_ply": 81,
+      "fen": "8/p1K4p/6p1/4pp2/8/5P1P/8/k7 b - - 0 41"
+    },
+    {
+      "id": 23206,
+      "first_ply": 76,
+      "last_ply": 76,
+      "fen": "8/8/1k6/1P2p1pp/P3p3/4P2P/4K3/8 w - - 0 39"
+    },
+    {
+      "id": 23957,
+      "first_ply": 91,
+      "last_ply": 91,
+      "fen": "8/8/3k2p1/3p1pp1/3P2P1/2KP1P2/8/8 b - - 0 46"
+    },
+    {
+      "id": 24113,
+      "first_ply": 122,
+      "last_ply": 122,
+      "fen": "8/5k2/8/3p1p1p/3P3P/4P1P1/5K2/8 w - - 0 62"
+    },
+    {
+      "id": 24205,
+      "first_ply": 81,
+      "last_ply": 81,
+      "fen": "8/6k1/4p1pp/3p1pP1/1p1P1P1P/1P1KP3/8/8 b - - 0 41"
+    },
+    {
+      "id": 24207,
+      "first_ply": 74,
+      "last_ply": 74,
+      "fen": "6k1/6p1/4p2p/p2pP3/2p1p3/PP5P/2K3P1/8 w - - 0 38"
+    },
+    {
+      "id": 24512,
+      "first_ply": 93,
+      "last_ply": 93,
+      "fen": "8/8/4k3/4Pp1p/4pPp1/p3P1P1/3K4/8 b - - 0 47"
+    },
+    {
+      "id": 24651,
+      "first_ply": 101,
+      "last_ply": 101,
+      "fen": "8/8/8/6pp/1p5k/1P1K3P/8/8 b - - 0 51"
+    }
+  ]
+}

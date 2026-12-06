@@ -15,6 +15,7 @@
 - [x] 2.3 Cross-generation temporal/special-move, scope, cancellation and corruption regressions.
 - [x] 2.4 Public CI and paired native performance against 0.4.0 and contributor head; resolve measured position-only and passed-pawn regressions.
 - [x] 2.4a Exact public backward-pawn delta witnesses and optimized-vs-corrected parity.
-- [ ] 2.4b Million-game scale screen and extended independent material oracle.
-- [ ] 2.5 Private independent membership oracle and exact ChessBase discrepancy accounting.
+- [x] 2.4b Million-game scale screen and extended independent material oracle.
+- [x] 2.5 Private independent membership oracle and ChessBase discrepancy accounting for 97128f5 (owner-supplied local agent acceptance summary; sampled underpromotion/backward witnesses documented).
+- [ ] 2.5a Final optimized private membership and paired performance equivalence against accepted correction.
 - [ ] 2.6 Owner approval of API and release integration (separate from qualification).
