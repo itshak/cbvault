@@ -119,14 +119,14 @@ impl<'db> MetadataSession<'db> {
         MetadataCapabilities
     }
     /// Execute a validated query with bounded result storage. The initial
-    /// temporal slice supports mainline existential clauses; metadata-only
+    /// temporal slice supports mainline and variation-local clauses; metadata-only
     /// queries never open the move file.
     pub fn page(&self, query: &q::Query, request: &q::PageRequest, cancel: q::Cancellation<'_>) -> Result<q::Page> {
         cancel.check()?;
         if query.projection() != q::Projection::Ids {
             return Err(q::QueryError::Unsupported("use record_witnesses for evidence").into());
         }
-        let plan = q::ReplayPlan::new(query, &MetadataCapabilities, false)?;
+        let plan = q::ReplayPlan::new(query, &MetadataCapabilities, true)?;
         let mut collector = q::PageCollector::new(self.snapshot, query, request)?;
         let mut values = HeaderValues::new(self.db, query, cancel)?;
         let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
@@ -181,7 +181,7 @@ impl<'db> MetadataSession<'db> {
         cancel: q::Cancellation<'_>,
     ) -> Result<Option<Vec<q::Witness>>> {
         cancel.check()?;
-        let plan = q::ReplayPlan::new(query, &MetadataCapabilities, false)?;
+        let plan = q::ReplayPlan::new(query, &MetadataCapabilities, true)?;
         let native = u32::try_from(id).map_err(|_| q::QueryError::Invalid("record id outside native range"))?;
         let h = self.db.header_ref(native)?;
         if !Eligible(query.eligibility()).accepts(native, &h) {
@@ -246,13 +246,23 @@ use chessdb_core_poc::{GameId, OccurrenceRef};
 use gigachess::Board;
 /// Native decoder feeds the shared evaluator at each pre-move endpoint.
 /// The terminal endpoint is emitted on resume/end, including empty lines.
+struct Branch {
+    path: Vec<u32>,
+    base: u32,
+    prefix: Vec<q::Persistence>,
+}
 struct ReplaySink<'state, 'plan, 'cancel> {
     state: &'state mut q::ReplayState<'plan>,
     cancel: q::Cancellation<'cancel>,
     id: GameId,
     labels: Option<q::MoveLabels>,
     ply: u32,
+    base: u32,
+    path: Vec<u32>,
     last: Option<Board>,
+    pending: Vec<Branch>,
+    pre: Vec<q::Persistence>,
+    at_root: bool,
     done: bool,
     error: Option<q::QueryError>,
 }
@@ -262,33 +272,37 @@ impl ReplaySink<'_, '_, '_> {
         self.last = Some(*b);
         self.stopped()
     }
-    fn endpoint(&mut self, b: &Board, next: Option<u16>) {
+    fn endpoint(&mut self, b: Option<&Board>, next: Option<u16>) {
         if self.error.is_some() {
             return;
         }
-        let Some(labels) = self.labels else {
-            self.error = Some(q::QueryError::Backend);
-            return;
+        let endpoint = OccurrenceRef { game: self.id, variation: &self.path, ply: self.ply, next };
+        let result = if self.at_root {
+            self.at_root = false;
+            self.state.branch_root(endpoint)
+        } else {
+            match (b, self.labels) {
+                (Some(b), Some(labels)) => self.state.observe(b, labels, endpoint),
+                _ => Err(q::QueryError::Backend),
+            }
         };
-        if let Err(e) =
-            self.state.observe(b, labels, OccurrenceRef { game: self.id, variation: &[], ply: self.ply, next })
-        {
+        if let Err(e) = result {
             self.error = Some(e);
         }
     }
     fn terminal(&mut self) {
-        if !self.done
-            && !self.state.decided()
-            && let Some(b) = self.last
-        {
-            self.endpoint(&b, None);
+        if !self.done && !self.state.decided() {
+            let b = self.last;
+            self.endpoint(b.as_ref(), None);
         }
-        self.done = true;
     }
 }
 impl MoveSink for ReplaySink<'_, '_, '_> {
     fn play(&mut self, b: &Board, mv: u16, _: bool) {
-        self.endpoint(b, Some(mv));
+        self.endpoint(Some(b), Some(mv));
+        if self.state.needs_variations() {
+            self.state.save_prefix(&mut self.pre);
+        }
     }
     fn played(&mut self, b: &Board) {
         if let Some(n) = self.ply.checked_add(1) {
@@ -298,9 +312,53 @@ impl MoveSink for ReplaySink<'_, '_, '_> {
             self.error = Some(q::QueryError::ResourceLimit);
         }
     }
-    fn branch(&mut self) {}
+    fn branch(&mut self) {
+        if !self.state.needs_variations() {
+            return;
+        }
+        let Some(base) = self.ply.checked_sub(1) else {
+            self.error = Some(q::QueryError::Backend);
+            return;
+        };
+        let Some(local) = base.checked_sub(self.base) else {
+            self.error = Some(q::QueryError::Backend);
+            return;
+        };
+        let mut path = self.path.clone();
+        if local == 0 && !path.is_empty() {
+            let Some(n) = path.last_mut().and_then(|n| n.checked_add(1)) else {
+                self.error = Some(q::QueryError::ResourceLimit);
+                return;
+            };
+            *path.last_mut().expect("nonempty") = n;
+        } else {
+            if path.len() >= 256 {
+                self.error = Some(q::QueryError::ResourceLimit);
+                return;
+            }
+            path.extend([local, 0]);
+        }
+        self.pending.push(Branch { path, base, prefix: self.pre.clone() });
+    }
     fn resume(&mut self) {
         self.terminal();
+        if !self.state.needs_variations() {
+            self.done = true;
+            return;
+        }
+        let Some(branch) = self.pending.pop() else {
+            self.error = Some(q::QueryError::Backend);
+            return;
+        };
+        if let Err(e) = self.state.restore_prefix(&branch.prefix) {
+            self.error = Some(e);
+            return;
+        }
+        self.path = branch.path;
+        self.ply = branch.base;
+        self.base = branch.base;
+        self.last = None;
+        self.at_root = true;
     }
     fn stopped(&self) -> bool {
         self.done || self.error.is_some() || self.cancel.check().is_err() || self.state.decided()
@@ -309,6 +367,7 @@ impl MoveSink for ReplaySink<'_, '_, '_> {
         false
     }
 }
+
 fn replay_mainline(
     replay: &mut crate::bridge::search::SelectedReplay<'_>,
     h: GameHeaderRef<'_>,
@@ -321,7 +380,12 @@ fn replay_mainline(
         id: GameId(u64::from(h.id())),
         labels: None,
         ply: 0,
+        base: 0,
+        path: Vec::new(),
         last: None,
+        pending: Vec::new(),
+        pre: Vec::new(),
+        at_root: false,
         done: false,
         error: None,
     };
