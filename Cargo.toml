@@ -49,5 +49,3 @@ panic = "abort"
 
 
 # Unified development source: all dependants use the same Board identity.
-[patch.crates-io]
-gigachess = { git = "https://github.com/itshak/gigachess-rs.git", rev = "d7aa8387acf9ed6e838248e6b3607b377ce652af" }
