@@ -1918,6 +1918,18 @@ impl chessdb::read::ReadSession for NativeQuerySession<'_> {
     type Error = NativeQueryError;
     type Scratch = crate::logical::LogicalScratch;
     type Coverage = crate::logical::NativeCoverage;
+    fn profiles(&self) -> &[chessdb::profile::SupportedProfile] {
+        use chessdb::profile::{Profile as P, SupportedProfile as S};
+        const PROFILES: &[S] = &[
+            S::experimental(P::Read),
+            S::experimental(P::QueryPages),
+            S::experimental(P::QueryWitnesses),
+            S::experimental(P::QueryCount),
+            S::experimental(P::OpeningExplorer),
+            S::experimental(P::RecordStream),
+        ];
+        PROFILES
+    }
     fn driver(&self) -> chessdb::read::DriverDescriptor {
         chessdb::read::DriverDescriptor::new("io.github.itshak.cbvault", "CBVault")
     }
