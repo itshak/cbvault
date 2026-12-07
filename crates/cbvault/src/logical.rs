@@ -135,6 +135,11 @@ fn native_error(e: crate::query::NativeQueryError) -> Error {
         N::Logical(e) => e,
     }
 }
+impl From<crate::query::NativeQueryError> for Error {
+    fn from(e: crate::query::NativeQueryError) -> Self {
+        native_error(e)
+    }
+}
 fn line_at_mut<'a>(mut line: &'a mut Line, path: &[u32]) -> Option<&'a mut Line> {
     if !path.len().is_multiple_of(2) {
         return None;
