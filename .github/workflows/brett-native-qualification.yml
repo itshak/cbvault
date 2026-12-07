@@ -72,7 +72,8 @@ jobs:
           cp scripts/brett-qualification/brett_writer_probe.rs brett-src/examples/
           cargo +1.97.1 build --locked --release -p cbvault --example brett_qualification --manifest-path baseline-src/Cargo.toml --target-dir "$RUNNER_TEMP/base"
           cargo +1.97.1 build --locked --release -p cbvault --example brett_qualification --target-dir "$RUNNER_TEMP/head"
-          cargo +1.97.1 build --locked --release --example brett_worker --example brett_writer_probe --manifest-path brett-src/Cargo.toml --target-dir "$RUNNER_TEMP/brett"
+          cp -a brett-src "$RUNNER_TEMP/brett-src"
+          cargo +1.97.1 build --locked --release --example brett_worker --example brett_writer_probe --manifest-path "$RUNNER_TEMP/brett-src/Cargo.toml" --target-dir "$RUNNER_TEMP/brett"
       - name: Generated writer experiment and independent readback
         run: |
           "$RUNNER_TEMP/brett/release/examples/brett_writer_probe" "$RUNNER_TEMP/generated"
