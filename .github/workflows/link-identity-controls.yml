@@ -1,0 +1,82 @@
+name: Source-identical dependency and linker controls
+on:
+  push:
+    branches: [experiment/link-identity-controls]
+    paths: [".github/workflows/link-identity-controls.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [smoke, standard]
+        lto: ["fat", "thin", "off"]
+    env:
+      TIER: ${{ matrix.tier }}
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_RELEASE_LTO: ${{ matrix.lto }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.97.1 --profile minimal
+      - name: Verify corpus and baseline
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          { rustc +1.97.1 -vV; uname -a; lscpu; git rev-parse HEAD; } > evidence/environment.txt
+          baseline=42a131ad0b3471a8b52481f975e86214a5ba8dae
+          git fetch --no-tags --depth=1 origin "$baseline"
+          git worktree add --detach "$RUNNER_TEMP/base" "$baseline"
+          git -C "$RUNNER_TEMP/base" rev-parse HEAD >> evidence/environment.txt
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > evidence/member-hashes.json
+          python3 - <<'VERIFY'
+          import json,os
+          expected=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]["members"]
+          assert json.load(open("evidence/member-hashes.json"))==expected
+          VERIFY
+          rm "$RUNNER_TEMP/fixture.tar.zst"
+      - name: Build identical workload source in each revision
+        run: |
+          set -euo pipefail
+          cmp crates/cbvault/examples/native_workload.rs "$RUNNER_TEMP/base/crates/cbvault/examples/native_workload.rs"
+          cp crates/cbvault/examples/random_move_decode_probe.rs "$RUNNER_TEMP/base/crates/cbvault/examples/"
+          git worktree add --detach "$RUNNER_TEMP/rebuilt" 42a131ad0b3471a8b52481f975e86214a5ba8dae
+          cp crates/cbvault/examples/random_move_decode_probe.rs "$RUNNER_TEMP/rebuilt/crates/cbvault/examples/"
+          old=6e4628ffea5c26cba6695529c0ff9918a2c8d1ba
+          control=243a6729d7c89544aafba7678bdcb9f6afb8ac59
+          git clone --no-checkout https://github.com/itshak/chessdb.git "$RUNNER_TEMP/common"
+          git -C "$RUNNER_TEMP/common" fetch origin "$old" "$control"
+          git -C "$RUNNER_TEMP/common" diff --exit-code "$old" "$control"
+          git -C "$RUNNER_TEMP/common" rev-parse "$old^{tree}" "$control^{tree}" > evidence/common-tree-identities.txt
+          sed -i "s/$old/$control/g" "$RUNNER_TEMP/rebuilt/Cargo.toml" "$RUNNER_TEMP/rebuilt/Cargo.lock"
+          diff -r --exclude=.git --exclude=Cargo.toml --exclude=Cargo.lock "$RUNNER_TEMP/base" "$RUNNER_TEMP/rebuilt"
+          diff -u "$RUNNER_TEMP/base/Cargo.lock" "$RUNNER_TEMP/rebuilt/Cargo.lock" > evidence/control-lock-diff.txt || test "$?" = 1
+          for arm in base rebuilt head; do
+            work="$GITHUB_WORKSPACE"; [[ "$arm" != head ]] && work="$RUNNER_TEMP/$arm"
+            cp "$work/Cargo.lock" "evidence/$arm.lock"
+            mkdir "$RUNNER_TEMP/$arm-bin"
+            (cd "$work"; cargo +1.97.1 build --locked --release -p cbvault --example native_workload --example random_move_decode_probe --target-dir "$RUNNER_TEMP/build")
+            cp "$RUNNER_TEMP/build/release/examples/"{native_workload,random_move_decode_probe} "$RUNNER_TEMP/$arm-bin/"
+            nm -S --size-sort -C "$RUNNER_TEMP/$arm-bin/random_move_decode_probe" > "evidence/$arm-symbols.txt"
+            objdump -d -C "$RUNNER_TEMP/$arm-bin/random_move_decode_probe" | gzip > "evidence/$arm-assembly.txt.gz"
+            nm -S --size-sort -C "$RUNNER_TEMP/$arm-bin/native_workload" > "evidence/$arm-worker-symbols.txt"
+            objdump -d -C "$RUNNER_TEMP/$arm-bin/native_workload" | gzip > "evidence/$arm-worker-assembly.txt.gz"
+            sha256sum "$RUNNER_TEMP/$arm-bin/"* > "evidence/$arm-binary-hashes.txt"
+            rm -rf "$RUNNER_TEMP/build"
+          done
+      - name: Paired A/A and A/B metadata and native workloads
+        run: |
+          python3 scripts/bench-corpus/link-identity-pair.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --base "$RUNNER_TEMP/base-bin" --head "$RUNNER_TEMP/head-bin" --rebuilt "$RUNNER_TEMP/rebuilt-bin" --report evidence/report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: link-identity-${{ matrix.tier }}-${{ matrix.lto }}
+          path: evidence/
