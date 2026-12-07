@@ -91,6 +91,13 @@ jobs:
           expected=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]["members"]
           assert json.load(open("report/member-hashes.json")) == expected
           PY
+      - name: Experimental modern frame checksum correction (generated copies only)
+        id: frame-experiment
+        run: |
+          stem=$(python3 -c 'import json,os; print(json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]["stem"])')
+          python3 scripts/brett-qualification/frame_probe.py --generated "$RUNNER_TEMP/generated" --public-db "$RUNNER_TEMP/native/$stem.2cbh" --experimental-copy "$RUNNER_TEMP/generated-checksum-experiment" --report report/frame-probe.json
+          python3 scripts/brett-qualification/writer_check.py --worker "$RUNNER_TEMP/head/release/examples/brett_qualification" --fixtures "$RUNNER_TEMP/generated-checksum-experiment" --report report/writer-checksum-experiment.json
+        continue-on-error: true
       - name: Run paired differential measurements
         run: |
           read -r stem slots < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],max(m["slots"].values()))')
@@ -99,6 +106,9 @@ jobs:
             python3 scripts/brett-qualification/compare.py --database "$RUNNER_TEMP/native/$stem.$ext" --baseline "$RUNNER_TEMP/base/release/examples/brett_qualification" --candidate "$RUNNER_TEMP/head/release/examples/brett_qualification" --brett "$RUNNER_TEMP/brett/release/examples/brett_worker" --limit "$slots" --repetitions "$REPETITIONS" --public-ledger --report "report/$ext.json" || status=1
           done
           exit "$status"
+      - name: Preserve frame experiment failure status
+        if: always() && steps.frame-experiment.outcome == 'failure'
+        run: exit 1
       - name: Upload aggregate evidence only
         if: always()
         uses: actions/upload-artifact@v4
