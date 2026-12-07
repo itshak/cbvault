@@ -71,6 +71,9 @@ fn games() -> Vec<Game> {
 
 /// The classic database: the five games and a guiding text (record 6).
 fn classic_db(name: &str) -> cbvault_fixtures::TempDb {
+    classic_records(name, games())
+}
+fn classic_records(name: &str, records: Vec<Game>) -> cbvault_fixtures::TempDb {
     let board = Board::startpos();
     let quiet = classic::move_record(
         0,
@@ -94,7 +97,7 @@ fn classic_db(name: &str) -> cbvault_fixtures::TempDb {
     b.player("Carlsen", "Magnus");
     b.tournament("Wijk aan Zee", "NED");
     b.annotator("Kasparov");
-    for g in games() {
+    for g in records {
         let h = b.game(if g.mate { &mate } else { &quiet });
         h[0x09..0x0c].copy_from_slice(&g.white.to_be_bytes()[1..]);
         h[0x0c..0x0f].copy_from_slice(&g.black.to_be_bytes()[1..]);
@@ -115,6 +118,9 @@ fn classic_db(name: &str) -> cbvault_fixtures::TempDb {
 /// Wijk aan Zee a blitz one. Its annotator is a player, as in a real 2CBH
 /// set: Kasparov is player 4.
 fn twocbh_db(name: &str) -> cbvault_fixtures::TempDb {
+    twocbh_records(name, games())
+}
+fn twocbh_records(name: &str, records: Vec<Game>) -> cbvault_fixtures::TempDb {
     let temp = cbvault_fixtures::TempDb::create(name);
     let mut b = twocbh::Builder::new();
     for (last, first) in [("Morphy", "Paul"), ("Anderssen", "Adolf"), ("González", "José"), ("Carlsen", "Magnus")] {
@@ -127,7 +133,7 @@ fn twocbh_db(name: &str) -> cbvault_fixtures::TempDb {
     let quiet = b.moves(1, &twocbh::words(&mut board, "e2e4 e7e5"));
     let mut board = Board::startpos();
     let mate = b.moves(1, &twocbh::words(&mut board, "f2f3 e7e5 g2g4 d8h4"));
-    for g in games() {
+    for g in records {
         let rec = b.game(if g.mate { mate } else { quiet });
         twocbh::set_entities(rec, i64::from(g.white), i64::from(g.black), i64::from(g.tournament));
         let annotator = if g.annotator == 1 { kasparov } else { -1 };
@@ -1066,6 +1072,95 @@ fn canonical_parallel_range_retains_exact_totals_and_order() {
                     Err(NativeQueryError::Contract(q::QueryError::Cancelled))
                 ));
             }
+        }
+    }
+}
+
+#[test]
+fn native_date_page_matches_generic_membership_and_pagination() {
+    use q::{Expr, MetadataAtom as M, RecordAtom as R};
+    let a = classic_db("date-page-classic");
+    let b = twocbh_db("date-page-modern");
+    for fixture in [a, b] {
+        let db = Database::open(fixture.base()).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
+        let atom = Expr::atom(R::Metadata(M::Date("2025-2026".parse().unwrap())));
+        let direct = q::Query::new(atom.clone());
+        let fallback = q::Query::new(Expr::All(vec![atom, Expr::True]));
+        let cancel = q::Cancellation::default();
+        for query in [&direct, &fallback] {
+            let count = session.page_measured(query, &q::PageRequest::count_only(), cancel).unwrap();
+            assert_eq!(count.page.exact_total, Some(3));
+            assert!(count.page.ids.is_empty() && count.page.next.is_none());
+            assert_eq!(count.diagnostics.replayed_records, 0);
+            assert_eq!(count.diagnostics.eligible_headers, 5);
+            for limit in [1, 2, 3] {
+                for counted in [false, true] {
+                    let mut request = q::PageRequest::new(limit).unwrap();
+                    if counted {
+                        request = request.with_total();
+                    }
+                    let mut result = Vec::new();
+                    loop {
+                        let page = session.page(query, &request, cancel).unwrap();
+                        assert_eq!(page.exact_total, counted.then_some(3));
+                        result.extend(page.ids);
+                        let Some(next) = page.next else {
+                            break;
+                        };
+                        request = request.after(next);
+                    }
+                    assert_eq!(result, vec![chessdb::GameId(3), chessdb::GameId(4), chessdb::GameId(5)]);
+                }
+            }
+        }
+        let request = q::PageRequest::new(1).unwrap();
+        let first = session.page(&direct, &request, cancel).unwrap();
+        let after = request.after(first.next.unwrap());
+        assert!(matches!(
+            session.page(&fallback, &after, cancel),
+            Err(NativeQueryError::Contract(q::QueryError::CursorQueryMismatch))
+        ));
+        let other = NativeQuerySession::new(&db).unwrap();
+        assert!(matches!(
+            other.page(&direct, &after, cancel),
+            Err(NativeQueryError::Contract(q::QueryError::StaleCursor))
+        ));
+        assert!(matches!(
+            session.page(&direct, &after, q::Cancellation(Some(&|| true))),
+            Err(NativeQueryError::Contract(q::QueryError::Cancelled))
+        ));
+    }
+}
+
+#[test]
+fn native_date_page_preserves_missing_partial_and_corrupt_facts() {
+    use q::{Expr, MetadataAtom as M, RecordAtom as R};
+    let records = || {
+        let mut gs = games();
+        gs[0].date = (2024, 2, 29);
+        gs[1].date = (2024, 2, 0);
+        gs[2].date = (2024, 0, 0);
+        gs[3].date = (0, 0, 0);
+        gs[4].date = (2023, 2, 29); // impossible date
+        gs
+    };
+    let a = classic_records("date-errors-classic", records());
+    let b = twocbh_records("date-errors-modern", records());
+    for fixture in [a, b] {
+        let db = Database::open(fixture.base()).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
+        let atom = Expr::atom(R::Metadata(M::Date("2024.02".parse().unwrap())));
+        let direct = q::Query::new(atom.clone());
+        let fallback = q::Query::new(Expr::All(vec![atom, Expr::True]));
+        for query in [&direct, &fallback] {
+            let first = session.page(query, &q::PageRequest::new(1).unwrap(), q::Cancellation::default()).unwrap();
+            assert_eq!(first.ids, vec![chessdb::GameId(1)]);
+            assert!(first.next.is_some());
+            assert!(matches!(
+                session.page(query, &q::PageRequest::count_only(), q::Cancellation::default()),
+                Err(NativeQueryError::Contract(q::QueryError::Undecodable(_)))
+            ));
         }
     }
 }

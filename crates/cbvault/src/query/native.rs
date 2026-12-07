@@ -326,6 +326,14 @@ impl<'db> NativeQuerySession<'db> {
         if query.projection() != q::Projection::Ids {
             return Err(q::QueryError::Unsupported("use record_witnesses for evidence").into());
         }
+        // A narrow native specialization: exact indexed date membership in
+        // physical ID order. Other expressions/sorts retain the qualified path.
+        if query.sort() == q::Sort::Id
+            && query.eligibility() == q::Eligibility::Games
+            && let q::Expr::Atom(q::RecordAtom::Metadata(q::MetadataAtom::Date(range))) = query.expression()
+        {
+            return self.native_date_page(query, request, *range, cancel);
+        }
         let mut collector = q::PageCollector::new(self.snapshot, query, request)?;
         let resume = collector.ordered_resume_after();
         let first_id = if let Some(after) = resume {
@@ -347,6 +355,88 @@ impl<'db> NativeQuerySession<'db> {
         })?;
         diagnostics.resumed_id_scan = resume.is_some();
         Ok(q::MeasuredPage { page: collector.finish(), diagnostics })
+    }
+    fn native_date_page(
+        &self,
+        query: &q::Query,
+        request: &q::PageRequest,
+        range: q::DateRange,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<q::MeasuredPage> {
+        // Bind cursor/validate capabilities before touching any record.
+        let boundary = request.validated_boundary(self.snapshot, query, None)?;
+        Self::validate_scope(query)?;
+        q::validate_capabilities(query, &self.capabilities())?;
+        let plan = chessdb::metadata::CompiledDateRange::new(range)?;
+        let after = boundary.map(|k| k.id().0);
+        let resume = if request.wants_total() { None } else { after };
+        let first = resume.map_or(1, |id| id.saturating_add(1));
+        let last = self.db.records();
+        let mut d = new_diagnostics(true);
+        d.resumed_id_scan = resume.is_some();
+        let mut keys = Vec::with_capacity(request.limit());
+        let mut more = false;
+        if first <= u64::from(last) {
+            let cancelled = || cancel.check().is_err();
+            for (lo, hi) in ranges_sized(self.db, first as u32, last, 8192) {
+                let mut error = None;
+                let (_, complete) =
+                    visit_query_records(self.db, lo, hi, &Eligible(query.eligibility()), cancelled, |h| {
+                        let result = (|| -> Result<bool> {
+                            cancel.check()?;
+                            d.eligible_headers += 1;
+                            let date = h.played_date();
+                            let truth = plan.evaluate_parts(
+                                (date.year() != 0).then_some(date.year()),
+                                (date.month() != 0).then_some(date.month()),
+                                (date.day() != 0).then_some(date.day()),
+                            )?;
+                            if truth != q::Truth::Yes {
+                                d.header_rejected += 1;
+                                return Ok(true);
+                            }
+                            d.header_accepted += 1;
+                            d.matches += 1;
+                            let id = GameId(u64::from(h.id()));
+                            if !request.is_count_only() && after.is_none_or(|a| id.0 > a) {
+                                if keys.len() < request.limit() {
+                                    keys.push(q::Sort::Id.key(id, &ScalarFacts(h))?);
+                                } else {
+                                    more = true;
+                                }
+                            }
+                            Ok(!more || request.wants_total())
+                        })();
+                        match result {
+                            Ok(v) => v,
+                            Err(e) => {
+                                error = Some(e);
+                                false
+                            }
+                        }
+                    })?;
+                if let Some(e) = error {
+                    return Err(e);
+                }
+                cancel.check()?;
+                if more && !request.wants_total() {
+                    break;
+                }
+                if !complete {
+                    return Err(q::QueryError::Backend("native date scan").into());
+                }
+            }
+        }
+        cancel.check()?;
+        let page = request.finish_ordered(
+            self.snapshot,
+            query,
+            None,
+            &keys,
+            more,
+            request.wants_total().then_some(d.matches),
+        )?;
+        Ok(q::MeasuredPage { page, diagnostics: d })
     }
     /// Exact complete ascending ID membership. Unlike a page, this
     /// intentionally materializes all matching IDs, without occurrences.
