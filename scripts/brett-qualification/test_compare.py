@@ -28,7 +28,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(discrepancy(1, a, b, "tree")["different_move_paths"], [[1, 0]])
         self.assertEqual(discrepancy(1, a, b":e2e4,e7e5", "tree")["class"], "branch_paths")
 
-    @unittest.skipUnless(os.name == "posix" and Path("/usr/bin/time").exists(), "requires POSIX worker")
+    @unittest.skipUnless(os.name == "posix", "requires POSIX worker")
     def test_failed_operation_preserves_later_evidence(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

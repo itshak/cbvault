@@ -25,7 +25,7 @@ def run(exe, db, op, limit, out):
     t = time.perf_counter_ns()
     rss = out.with_suffix(".rss")
     cmd = [str(exe), str(db), op, str(limit)]
-    if os.name == "posix" and Path("/proc/self").exists():
+    if os.name == "posix" and Path("/proc/self").exists() and Path("/usr/bin/time").is_file():
         cmd = ["/usr/bin/time", "-f", "%M", "-o", str(rss)] + cmd
     with out.open("wb") as f:
         proc = subprocess.run(cmd, stdout=f, stderr=subprocess.PIPE, check=True)
