@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Same-machine paired A/A and A/B metadata/read measurements.
+The native worker supplies allocation counts for unchanged native workloads.
+The logical worker compares shared move/coverage signatures (full metadata
+parity is checked by the separate typed fixtures).
+"""
+import argparse
+import hashlib
+import json
+import pathlib
+import random
+import statistics
+from importlib.machinery import SourceFileLoader
+
+p = argparse.ArgumentParser()
+p.add_argument("--tier",required=True)
+p.add_argument("--fixtures",type=pathlib.Path,required=True)
+p.add_argument("--base",type=pathlib.Path,required=True)
+p.add_argument("--head",type=pathlib.Path,required=True)
+p.add_argument("--report",type=pathlib.Path,required=True)
+p.add_argument("--repetitions",type=int,default=30)
+a=p.parse_args()
+assert a.repetitions >= 5
+native=SourceFileLoader("native_bench",str(pathlib.Path(__file__).with_name("native-bench.py"))).load_module()
+manifest=json.loads(native.MANIFEST.read_text())["tiers"][a.tier]
+rng=random.Random(19471)
+arms={"A":a.base,"A2":a.base,"B":a.head}
+report={"tier":a.tier,"repetitions":a.repetitions,"cells":[]}
+def interval(x):
+    values=sorted(statistics.median(rng.choices(x,k=len(x))) for _ in range(3000))
+    return [values[75],values[2925]]
+for ext in ("cbh","2cbh"):
+    db=a.fixtures/(manifest["stem"]+"."+ext)
+    for op in ("headers","broad","selective","random-moves","random-pgn","logical-owned","metadata-score","metadata-date"):
+        for n in (1,4) if op in ("broad","selective") else (1,):
+            special=op.startswith("metadata-") or op=="logical-owned"
+            binary="metadata_projection_probe" if special else "native_workload"
+            reference=None
+            rows={k:[] for k in arms}
+            for i in range(-1,a.repetitions):
+                order=list(arms);rng.shuffle(order)
+                for k in order:
+                    cmd=[arms[k]/binary,db,manifest["games"],op]
+                    if not special:cmd.append(n)
+                    result,wall=native.checked_json(cmd)
+                    sig=tuple(result[f] for f in ("count","units","fingerprint"))
+                    if reference is None: reference=sig
+                    assert sig==reference,(ext,op,k,sig,reference)
+                    if not special:
+                        expected=manifest["workloads"][op]
+                        assert sig==tuple(expected[f] for f in ("count","units","fingerprint"))
+                    if i>=0: rows[k].append(dict(result,wall_seconds=wall))
+            statistics_by_arm={}
+            for k in arms:
+                ratio=[r["seconds"]/max(b["seconds"],1e-12) for b,r in zip(rows["A"],rows[k])]
+                statistics_by_arm[k]=dict(median_seconds=statistics.median(r["seconds"] for r in rows[k]),
+                    paired_ratio=statistics.median(ratio),ci95=interval(ratio),
+                    median_p95_ns=statistics.median(r["p95_ns"] for r in rows[k]),
+                    median_p99_ns=statistics.median(r["p99_ns"] for r in rows[k]))
+            if not special:
+                for k in ("A","B"):
+                    v,_=native.checked_json([arms[k]/binary,db,manifest["games"],op,n,"--alloc"])
+                    assert tuple(v[f] for f in ("count","units","fingerprint"))==reference
+                    statistics_by_arm[k]["allocation_calls"]=v["allocation_calls"]
+            report["cells"].append(dict(format=ext,op=op,threads=n,signature=reference,stats=statistics_by_arm,samples=rows))
+            a.report.parent.mkdir(parents=True,exist_ok=True)
+            a.report.write_text(json.dumps(report,indent=2)+"\n")
+            print(ext,op,n,statistics_by_arm,flush=True)
