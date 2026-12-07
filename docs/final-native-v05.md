@@ -2,7 +2,7 @@
 
 **Not a release candidate.** Started from corrected CBVault e98d8c5;
 ChessDB 0.2 development pin 06b34e0605ed675696d503db1a7aa21e497fbc6e;
-GigaChess development pin 12217a72a3b01edacddb2513dcebc4ffa0e34003.
+GigaChess 0.4.1 development pin d7aa8387acf9ed6e838248e6b3607b377ce652af (independently qualified; coordination approval pending).
 Both native backends use the same chess implementation. The owner has not
 authorized a merge or publication.
 
@@ -81,21 +81,29 @@ These are intermediate receipts, not exact-final-revision results.
 Windows checkout failed on the long GigaChess Git path; the next CI
 shortens Cargo home and enables Git long paths.
 
-Local package rehearsal: cargo package --list succeeded for all four
-publishable crates. cbvault-format 0.5.0 packaged and verified; a joint
-four-crate no-verify rehearsal packaged format and chess, then refused
-unpublished ChessDB 0.2. Standalone dependent packages also correctly
-refused unavailable sibling 0.5.0 registry versions. Full registry
-package and consumer rehearsal remains blocked; no packages uploaded.
+The four CBVault archives now contain the MIT license. The isolated
+development-upstream archive rehearsal built all six normalized packages
+with a locked staging graph and independently tested typed and CLI query
+consumers over both generated native formats. See
+[development package receipt](qualification/34cc994/README.md). Actual
+registry-only qualification remains blocked by unpublished upstream
+ChessDB 0.2.0 and GigaChess 0.4.1. Once published, replace the development
+Git pins with the exact versions, regenerate and verify the lock, then
+dispatch the read-only registry-rehearsal workflow on the exact candidate.
+It has no publication permissions.
 
-The publication workflow requires a manually dispatched version tag, an
-exact approved SHA, PUBLISH approval, protected crates-io environment,
-registry-only dependencies and completed consolidation tasks. Owner must
-configure required environment reviewers and Trusted Publishing for each
-crate. Publish order: cbvault-format, cbvault-chess, cbvault, cbvault-cli.
-Do not dispatch until P0 accepts exact source/dependency pins, public
-qualification and complete package rehearsal.
-
+The release workflow requires a manually dispatched version tag, exact
+approved SHA, PUBLISH approval, the protected crates-io environment,
+registry-only dependencies and completed consolidation tasks. The GitHub
+environment is configured with the owner as required reviewer, version-tag
+deployments only and no administrator bypass. The owner must register
+Trusted Publishing for each of the four crates (repository itshak/cbvault,
+workflow release.yml, environment crates-io). Publish order:
+cbvault-format, cbvault-chess, cbvault, cbvault-cli. All package archives
+are rehearsed before the OIDC token is requested; a different dry-run or
+already-published archive aborts publication.
+Do not dispatch publication until P0 and the owner accept the exact source,
+dependency pins, public qualification and registry package rehearsal.
 
 ## Public qualification evidence
 
@@ -104,9 +112,18 @@ corpora, with identical ordered membership/counts. Raw evidence and environment:
 [qualification/97fd219](qualification/97fd219/). Typed material median ratios
 (candidate / corrected baseline): 0.985 (25k) and 0.999 (100k); scoped mainline
 annotation ratios 0.759 and 0.941. Whole-word annotation 100k median ratio
-1.123 remains a performance investigation. These do not qualify the final
+1.123 was a performance investigation at that checkpoint. These do not qualify the final
 canonical API revision.
 
 The previous c83277a Windows ARM64 diagnostic isolated a CLI main-thread stack
 overflow in PGN export (0xc00000fd); the candidate reserves 8 MiB for the Windows
-MSVC executable and must pass the unmodified integration test.
+MSVC executable. The unmodified integration test passed on both Windows architectures at fdb778f and 6efc503.
+
+
+Canonical checkpoint [fdb778f](qualification/fdb778f/README.md) and scalar
+optimization [6efc503](qualification/6efc503/README.md) each passed all nine
+CI jobs and both public corpus tiers. Typed metadata and whole-word search
+improved substantially at 6efc503; 100k parallel CLI Position/combined latency
+remained 25%/29% above the paired baseline. The following mainline-only
+adapter uses the same shared ReplayState with less bookkeeping. Its exact
+public performance and platform qualification are still required.

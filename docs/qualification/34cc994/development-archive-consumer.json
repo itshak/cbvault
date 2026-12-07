@@ -1,0 +1,53 @@
+{
+  "version": "0.5.0",
+  "revision": null,
+  "mode": "development-upstream-archives",
+  "packages": [
+    {
+      "name": "cbvault-format",
+      "version": "0.5.0",
+      "source_sha": null,
+      "sha256": "8b61880e2713eb31c6c6a70f66db16990f34dd8554d96a90cb6196e3f45633b2",
+      "bytes": 196581
+    },
+    {
+      "name": "cbvault-chess",
+      "version": "0.5.0",
+      "source_sha": null,
+      "sha256": "03674864a0417cdc7ce943737b6132a7fe30745aa0df7827ced245bca3471f09",
+      "bytes": 50385
+    },
+    {
+      "name": "cbvault",
+      "version": "0.5.0",
+      "source_sha": null,
+      "sha256": "e005bcddc23cfe770a36abaea399d97b061dfec756db594ef3bf0b0e660133f4",
+      "bytes": 317006
+    },
+    {
+      "name": "cbvault-cli",
+      "version": "0.5.0",
+      "source_sha": null,
+      "sha256": "0afe5be19a1a60bc6baed37ca3a1e2c963832862cadb51127a3eabeaaaa70b6c",
+      "bytes": 30304
+    },
+    {
+      "name": "gigachess",
+      "version": "0.4.1",
+      "source_sha": null,
+      "sha256": "71114601226eb6d80902e94885a91ff9026ae2672261479ddace52fe31d18904",
+      "bytes": 911265
+    },
+    {
+      "name": "chessdb",
+      "version": "0.2.0",
+      "source_sha": null,
+      "sha256": "2d99626f48511443f915e2db4c4137c44a323446d5c3e34d1675bdd1f5070440",
+      "bytes": 73541
+    }
+  ],
+  "passed": true,
+  "consumer_lock_sha256": "c84d6866230607c2490b46a230256ef3e519acb2a2d32d5b02ea975048d4de72",
+  "cli_consumer_lock_sha256": "6f0650f141853529ebc859a5af194ccaa5d5701d831b1877aba6a5db12d133a8",
+  "fixture_membership": 125
+}

@@ -1,0 +1,55 @@
+name: Registry-only package rehearsal
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Exact commit containing registry-only dependency pins
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97.1'
+      - name: Verify exact source and registry-only dependencies
+        env:
+          REVISION: ${{ inputs.revision }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          python3 - <<'PY'
+          import pathlib, tomllib
+          for p in [pathlib.Path("Cargo.toml"), *pathlib.Path("crates").glob("*/Cargo.toml")]:
+              data = tomllib.loads(p.read_text())
+              assert not data.get("patch"), p
+              for section in ("dependencies", "dev-dependencies", "build-dependencies", "workspace"):
+                  if section == "workspace":
+                      deps = data.get(section, {}).get("dependencies", {})
+                  else:
+                      deps = data.get(section, {})
+                  assert all(not isinstance(v, dict) or "git" not in v for v in deps.values()), p
+          lock = tomllib.loads(pathlib.Path("Cargo.lock").read_text())
+          assert all(not x.get("source", "").startswith("git+") for x in lock["package"])
+          for name, version in [("gigachess", "0.4.1"), ("chessdb", "0.2.0")]:
+              entries = [x for x in lock["package"] if x["name"] == name]
+              assert len(entries) == 1 and entries[0]["version"] == version
+              assert entries[0]["source"].startswith("registry+") and entries[0]["checksum"]
+          PY
+      - name: Rehearse all four archives
+        run: |
+          set -euo pipefail
+          cargo package --locked --no-verify -p cbvault-format -p cbvault-chess -p cbvault -p cbvault-cli
+          python3 scripts/rehearse-release-packages.py --archives target/package --version 0.5.0 \
+            --revision "$(git rev-parse HEAD)" --report "$RUNNER_TEMP/package-qualification.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: registry-only-rehearsal
+          path: ${{ runner.temp }}/package-qualification.json
