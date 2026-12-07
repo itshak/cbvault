@@ -888,8 +888,8 @@ fn scoped_application_read_profile_preserves_native_coverage_and_snapshot() {
     use chessdb::{
         GameId,
         read::{
-            ClassifiedError, Consistency, ErrorKind, OpeningExplorer, ProjectionCoverage, ReadDatabase, ReadSession,
-            SearchCount,
+            ClassifiedError, Consistency, ErrorKind, OpeningCount, OpeningRows, OpeningStatistics, ProjectionCoverage,
+            ReadDatabase, ReadSession, SearchCount,
         },
         record::Cancel,
     };
@@ -909,12 +909,9 @@ fn scoped_application_read_profile_preserves_native_coverage_and_snapshot() {
             assert_eq!(r.coverage.summary().inventory(), q::annotation::Inventory::NativeSource);
             assert_eq!(s.read_record(GameId(0), &mut scratch).unwrap_err().kind(), ErrorKind::Missing);
             let target = q::ExactPosition::from_board(&Board::startpos());
-            assert_eq!(OpeningExplorer::opening_count(s, &query, &target)?, 3);
-            assert_eq!(OpeningExplorer::opening_statistics(s, &query, &target)?.total, 3);
-            assert_eq!(
-                OpeningExplorer::opening_rows(s, &query, &target, &q::PageRequest::new(1)?)?.page.ids,
-                [GameId(1)]
-            );
+            assert_eq!(OpeningCount::opening_count(s, &query, &target)?, 3);
+            assert_eq!(OpeningStatistics::opening_statistics(s, &query, &target)?.total, 3);
+            assert_eq!(OpeningRows::opening_rows(s, &query, &target, &q::PageRequest::new(1)?)?.page.ids, [GameId(1)]);
             Ok(p.next.unwrap())
         })
         .unwrap();

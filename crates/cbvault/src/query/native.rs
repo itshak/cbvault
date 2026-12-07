@@ -1814,8 +1814,22 @@ impl q::MetadataView for View<'_, '_> {
     fn score(&self) -> q::Fact<q::Score> {
         q::MetadataView::score(&ScalarFacts(self.header))
     }
-    fn time_control_flags(&self) -> q::Fact<u8> {
-        self.flags
+    fn time_controls(&self) -> q::Fact<q::TimeControls> {
+        use q::{Fact, TimeControl as T, TimeControls as Set};
+        match self.flags {
+            Fact::Value(flags) => {
+                let mut classes = None;
+                for (bit, class) in [(0x20, T::Blitz), (0x40, T::Rapid), (0x80, T::Correspondence)] {
+                    if flags & bit != 0 {
+                        classes = Some(classes.map_or(Set::single(class), |s: Set| s.union(Set::single(class))));
+                    }
+                }
+                Fact::Value(classes.unwrap_or(Set::single(T::Classical)))
+            }
+            Fact::Missing => Fact::Missing,
+            Fact::Undecodable => Fact::Undecodable,
+            Fact::Unsupported => Fact::Unsupported,
+        }
     }
     fn number(&self, f: q::NumberField) -> q::Fact<u32> {
         q::MetadataView::number(&ScalarFacts(self.header), f)
