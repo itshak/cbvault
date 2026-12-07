@@ -99,18 +99,40 @@ impl NativeCoverage {
         }
     }
 }
-/// A playable projection together with its mandatory coverage receipt.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct NativeRecord {
-    /// Canonical owned playable record.
-    pub record: records::PlayableRecord,
-    /// Mandatory coverage of the native projection.
-    pub coverage: NativeCoverage,
+impl chessdb::read::ProjectionCoverage for NativeCoverage {
+    fn summary(&self) -> chessdb::read::CoverageSummary {
+        chessdb::read::CoverageSummary::NativeSource {
+            observed: self.source_items,
+            text: self.text_items,
+            symbols: self.symbol_items,
+            omitted: self.unrepresented_items,
+            unresolved_attachments: self.unresolved_attachments,
+            relocated_text: self.record_text_relocated,
+            language_labels_omitted: self.language_labels_not_stored,
+            symbol_roles_omitted: self.symbol_roles_not_stored,
+            decoding_fallback: self.text_decoding_fallback,
+            metadata_incomplete: self.metadata_coverage_incomplete,
+        }
+    }
+}
+/// A canonical playable projection with the full native coverage receipt.
+pub type NativeRecord = chessdb::read::ReadRecord<NativeCoverage>;
+fn format_error(e: cbvault_format::error::Error) -> Error {
+    use cbvault_format::error::Error as F;
+    match e {
+        F::Io { .. } => Error::Io(e.to_string()),
+        F::MissingFile { .. } => Error::Unavailable(e.to_string()),
+        F::NoSuchGame { .. } => Error::NotFound,
+        F::WrongPassword { .. } => Error::Invalid(e.to_string()),
+        _ => Error::Corrupt(e.to_string()),
+    }
 }
 fn native_error(e: crate::query::NativeQueryError) -> Error {
+    use crate::query::NativeQueryError as N;
     match e {
-        crate::query::NativeQueryError::Contract(query::QueryError::Cancelled) => Error::Cancelled,
-        e => Error::Corrupt(e.to_string()),
+        N::Contract(e) => e.into(),
+        N::Database(e) => format_error(e),
+        N::Logical(e) => e,
     }
 }
 fn line_at_mut<'a>(mut line: &'a mut Line, path: &[u32]) -> Option<&'a mut Line> {
@@ -125,22 +147,34 @@ fn line_at_mut<'a>(mut line: &'a mut Line, path: &[u32]) -> Option<&'a mut Line>
 fn native_node(word: u16) -> Node {
     Node { word, annotation: Annotation { before: vec![], after: vec![], nags: vec![] }, alternatives: vec![] }
 }
+/// Reusable scratch independent of the source handle. A scratch value cannot
+/// accidentally redirect an operation to a different database.
+#[derive(Default)]
+pub struct LogicalScratch {
+    moves: crate::bridge::GameBuf,
+    annotations: Vec<u8>,
+}
 /// Reusable per-record reader; all native traversal and annotation
 /// attachment resolution occurs without PGN serialization or parsing.
 pub struct NativeRecordReader<'db> {
     db: &'db Database,
-    moves: crate::bridge::GameBuf,
-    annotations: Vec<u8>,
+    scratch: LogicalScratch,
 }
 impl<'db> NativeRecordReader<'db> {
     /// Create a reader with reusable per-record scratch buffers.
     pub fn new(db: &'db Database) -> Self {
-        Self { db, moves: crate::bridge::GameBuf::new(), annotations: Vec::new() }
+        Self { db, scratch: LogicalScratch::default() }
     }
     /// Decode one playable record and its coverage using the existing scratch.
     pub fn read(&mut self, id: GameId, cancel: &Cancel) -> Result<NativeRecord> {
+        self.scratch.read(self.db, id, cancel)
+    }
+}
+impl LogicalScratch {
+    pub(crate) fn read(&mut self, db: &Database, id: GameId, cancel: &Cancel) -> Result<NativeRecord> {
+        cancel.check()?;
         let id = u32::try_from(id).map_err(|_| Error::NotFound)?;
-        if id == 0 || id > self.db.records() {
+        if id == 0 || id > db.records() {
             return Err(Error::NotFound);
         }
         use crate::bridge::AnnotationAttachment;
@@ -150,14 +184,13 @@ impl<'db> NativeRecordReader<'db> {
         };
         use records::*;
         use std::collections::BTreeMap;
-        let db = self.db;
-        cancel.check()?;
-        let h = db.header_ref(id).map_err(|e| Error::Corrupt(e.to_string()))?;
+
+        let h = db.header_ref(id).map_err(format_error)?;
         let kind = record_kind(&h);
         if !matches!(kind, RecordKind::Game | RecordKind::Analysis) {
             return Err(Error::Invalid("native record is not playable".into()));
         }
-        let meta = db.metadata(id).map_err(|e| Error::Corrupt(e.to_string()))?;
+        let meta = db.metadata(id).map_err(format_error)?;
         let d = meta.played_date;
         let month = (d.month() != 0).then_some(d.month());
         let day = (d.day() != 0).then_some(d.day());
@@ -442,12 +475,12 @@ pub fn stream_playable_records(
     if scope == records::Eligibility::GuidingTexts {
         return Err(Error::Unsupported("guiding text has no playable body"));
     }
-    let db = Database::open(path).map_err(|e| Error::Io(e.to_string()))?;
+    let db = Database::open(path).map_err(format_error)?;
     let mut reader = NativeRecordReader::new(&db);
     let mut catalogue = NativeCatalogue::default();
     for id in 1..=db.records() {
         cancel.check()?;
-        let h = db.header_ref(id).map_err(|e| Error::Corrupt(e.to_string()))?;
+        let h = db.header_ref(id).map_err(format_error)?;
         let kind = record_kind(&h);
         catalogue.observe(kind);
         if scope.accepts(kind) {

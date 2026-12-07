@@ -27,6 +27,8 @@ pub enum NativeQueryError {
     Contract(q::QueryError),
     /// Underlying native reader failure, preserving native details.
     Database(Error),
+    /// Canonical owned-record or scoped read error.
+    Logical(chessdb::record::Error),
 }
 impl From<q::QueryError> for NativeQueryError {
     fn from(e: q::QueryError) -> Self {
@@ -38,11 +40,33 @@ impl From<Error> for NativeQueryError {
         Self::Database(e)
     }
 }
+impl From<chessdb::record::Error> for NativeQueryError {
+    fn from(e: chessdb::record::Error) -> Self {
+        Self::Logical(e)
+    }
+}
+impl chessdb::read::ClassifiedError for NativeQueryError {
+    fn kind(&self) -> chessdb::read::ErrorKind {
+        use chessdb::read::{ClassifiedError, ErrorKind as K};
+        match self {
+            Self::Contract(e) => ClassifiedError::kind(e),
+            Self::Logical(e) => ClassifiedError::kind(e),
+            Self::Database(e) => match e {
+                Error::Io { .. } => K::Io,
+                Error::MissingFile { .. } => K::Unavailable,
+                Error::Corrupt { .. } | Error::Truncated { .. } | Error::Move { .. } => K::Corrupt,
+                Error::WrongPassword { .. } => K::Invalid,
+                Error::NoSuchGame { .. } => K::Missing,
+            },
+        }
+    }
+}
 impl std::fmt::Display for NativeQueryError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Contract(e) => write!(f, "{e}"),
             Self::Database(e) => write!(f, "{e}"),
+            Self::Logical(e) => write!(f, "{e}"),
         }
     }
 }
@@ -51,6 +75,7 @@ impl std::error::Error for NativeQueryError {
         match self {
             Self::Contract(e) => Some(e),
             Self::Database(e) => Some(e),
+            Self::Logical(e) => Some(e),
         }
     }
 }
@@ -200,6 +225,7 @@ impl HeaderPredicate for Eligible {
 pub struct NativeQuerySession<'db> {
     db: &'db Database,
     snapshot: q::Snapshot,
+    scoped_cancel: Option<&'db chessdb::record::Cancel>,
 }
 impl q::QuerySession for NativeQuerySession<'_> {
     type Error = NativeQueryError;
@@ -261,7 +287,7 @@ impl<'db> NativeQuerySession<'db> {
             SESSION_NAMESPACE.get_or_init(|| RandomState::new().hash_one("CBVault query session namespace"));
         source[..8].copy_from_slice(&namespace.to_le_bytes());
         source[8..].copy_from_slice(&serial.to_le_bytes());
-        Ok(Self { db, snapshot: q::Snapshot { source, generation: 0 } })
+        Ok(Self { db, snapshot: q::Snapshot { source, generation: 0 }, scoped_cancel: None })
     }
     /// Live session identity for validating a portable cursor. A fresh
     /// session, even over the same files, is a different snapshot.
@@ -1655,6 +1681,7 @@ impl View<'_, '_> {
         visit_native_annotations(self.db, &self.header, bytes, topology, demand, resolve, visit, cancel).map_err(|e| {
             match e {
                 NativeQueryError::Contract(e) => e,
+                NativeQueryError::Logical(_) => q::QueryError::Backend("unexpected logical error in native annotation"),
                 NativeQueryError::Database(e) => {
                     let portable = annotation_error(&e);
                     *error = Some(e);
@@ -1862,5 +1889,83 @@ impl<H: Head> q::MetadataView for ScalarFacts<H> {
             _ => return q::Fact::Unsupported,
         };
         if v <= 0 { q::Fact::Missing } else { q::Fact::Value(v as u32) }
+    }
+}
+
+impl chessdb::read::ReadDatabase for Database {
+    type Error = NativeQueryError;
+    type Session<'a> = NativeQuerySession<'a>;
+    fn read<T>(
+        &self,
+        cancel: &chessdb::record::Cancel,
+        operation: impl FnOnce(&Self::Session<'_>) -> Result<T>,
+    ) -> Result<T> {
+        cancel.check()?;
+        let mut session = NativeQuerySession::new(self)?;
+        session.scoped_cancel = Some(cancel);
+        operation(&session)
+    }
+}
+
+impl NativeQuerySession<'_> {
+    fn read_cancel(&self) -> &chessdb::record::Cancel {
+        static NO_CANCEL: OnceLock<chessdb::record::Cancel> = OnceLock::new();
+        self.scoped_cancel.unwrap_or_else(|| NO_CANCEL.get_or_init(Default::default))
+    }
+}
+
+impl chessdb::read::ReadSession for NativeQuerySession<'_> {
+    type Error = NativeQueryError;
+    type Scratch = crate::logical::LogicalScratch;
+    type Coverage = crate::logical::NativeCoverage;
+    fn driver(&self) -> chessdb::read::DriverDescriptor {
+        chessdb::read::DriverDescriptor::new("io.github.itshak.cbvault", "CBVault")
+    }
+    fn snapshot(&self) -> q::Snapshot {
+        self.snapshot()
+    }
+    fn consistency(&self) -> chessdb::read::Consistency {
+        chessdb::read::Consistency::ImmutableByContract
+    }
+    fn supports_eligibility(&self, scope: q::Eligibility) -> bool {
+        q::Capabilities::eligibility(&self.capabilities(), scope)
+    }
+    fn browse(&self, scope: q::Eligibility, request: &q::PageRequest) -> Result<q::Page> {
+        let cancelled = || self.read_cancel().check().is_err();
+        self.page(&q::Query::new(q::Expr::True).with_eligibility(scope), request, q::Cancellation(Some(&cancelled)))
+    }
+    fn read_record(
+        &self,
+        id: GameId,
+        scratch: &mut Self::Scratch,
+    ) -> Result<chessdb::read::ReadRecord<Self::Coverage>> {
+        Ok(scratch.read(self.db, id, self.read_cancel())?)
+    }
+}
+
+impl chessdb::read::SearchCount for NativeQuerySession<'_> {
+    fn query_count(&self, query: &q::Query) -> Result<u64> {
+        let cancelled = || self.read_cancel().check().is_err();
+        self.count(query, q::Cancellation(Some(&cancelled)))
+    }
+}
+
+impl chessdb::read::OpeningExplorer for NativeQuerySession<'_> {
+    fn opening_statistics(&self, query: &q::Query, target: &q::ExactPosition) -> Result<q::OpeningStatistics> {
+        let cancelled = || self.read_cancel().check().is_err();
+        self.opening_statistics(query, target, q::Cancellation(Some(&cancelled)))
+    }
+    fn opening_rows(
+        &self,
+        query: &q::Query,
+        target: &q::ExactPosition,
+        request: &q::PageRequest,
+    ) -> Result<q::OpeningRows> {
+        let cancelled = || self.read_cancel().check().is_err();
+        self.opening_rows(query, target, request, q::Cancellation(Some(&cancelled)))
+    }
+    fn opening_count(&self, query: &q::Query, target: &q::ExactPosition) -> Result<u64> {
+        let cancelled = || self.read_cancel().check().is_err();
+        self.opening_count(query, target, q::Cancellation(Some(&cancelled)))
     }
 }

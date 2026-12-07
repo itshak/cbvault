@@ -882,3 +882,55 @@ fn owned_logical_records_are_available_without_a_destination_engine() {
         assert!(matches!(db.playable_record(GameId(1), &c), Err(Error::Cancelled)));
     }
 }
+
+#[test]
+fn scoped_application_read_profile_preserves_native_coverage_and_snapshot() {
+    use chessdb::{
+        GameId,
+        read::{
+            ClassifiedError, Consistency, ErrorKind, OpeningExplorer, ProjectionCoverage, ReadDatabase, ReadSession,
+            SearchCount,
+        },
+        record::Cancel,
+    };
+    for f in [classic_fixture(false, "scoped-read"), native_fixture(false, "scoped-read")] {
+        let db = Database::open(f.base()).unwrap();
+        let cancel = Cancel::default();
+        let cursor = ReadDatabase::read(&db, &cancel, |s| {
+            assert_eq!(s.consistency(), Consistency::ImmutableByContract);
+            let query = q::Query::new(q::Expr::True);
+            assert_eq!(s.query_count(&query)?, 3);
+            let p = s.browse(q::Eligibility::Games, &q::PageRequest::new(1)?)?;
+            assert_eq!(p.ids, [GameId(1)]);
+            assert_eq!(p.exact_total, None);
+            let mut scratch = Default::default();
+            let r = s.read_record(GameId(1), &mut scratch)?;
+            assert_eq!(r, db.playable_record(GameId(1), &cancel)?);
+            assert_eq!(r.coverage.summary().inventory(), q::annotation::Inventory::NativeSource);
+            assert_eq!(s.read_record(GameId(0), &mut scratch).unwrap_err().kind(), ErrorKind::Missing);
+            let target = q::ExactPosition::from_board(&Board::startpos());
+            assert_eq!(OpeningExplorer::opening_count(s, &query, &target)?, 3);
+            assert_eq!(OpeningExplorer::opening_statistics(s, &query, &target)?.total, 3);
+            assert_eq!(
+                OpeningExplorer::opening_rows(s, &query, &target, &q::PageRequest::new(1)?)?.page.ids,
+                [GameId(1)]
+            );
+            Ok(p.next.unwrap())
+        })
+        .unwrap();
+        ReadDatabase::read(&db, &cancel, |s| {
+            assert_eq!(
+                s.browse(q::Eligibility::Games, &q::PageRequest::new(1)?.after(cursor)).unwrap_err().kind(),
+                ErrorKind::StaleCursor
+            );
+            cancel.cancel();
+            assert_eq!(
+                s.browse(q::Eligibility::Games, &q::PageRequest::count_only()).unwrap_err().kind(),
+                ErrorKind::Cancelled
+            );
+            assert_eq!(s.read_record(GameId(1), &mut Default::default()).unwrap_err().kind(), ErrorKind::Cancelled);
+            Ok(())
+        })
+        .unwrap();
+    }
+}
