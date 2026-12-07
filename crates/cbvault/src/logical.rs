@@ -429,7 +429,11 @@ impl LogicalScratch {
         };
         attributes.validate_playable(&game)?;
         projection::validate_game(&game, cancel)?;
-        Ok(NativeRecord { record: PlayableRecord { game, attributes }, coverage })
+        Ok(NativeRecord {
+            record: PlayableRecord { game, attributes },
+            coverage,
+            state: chessdb::lifecycle::RecordState::Active,
+        })
     }
 }
 

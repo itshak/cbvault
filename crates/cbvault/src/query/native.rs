@@ -1922,6 +1922,7 @@ impl chessdb::read::ReadSession for NativeQuerySession<'_> {
         use chessdb::profile::{Profile as P, SupportedProfile as S};
         const PROFILES: &[S] = &[
             S::experimental(P::Read),
+            S::experimental(P::HeaderProjection),
             S::experimental(P::QueryPages),
             S::experimental(P::QueryWitnesses),
             S::experimental(P::QueryCount),
@@ -1940,6 +1941,9 @@ impl chessdb::read::ReadSession for NativeQuerySession<'_> {
     }
     fn consistency(&self) -> chessdb::read::Consistency {
         chessdb::read::Consistency::ImmutableByContract
+    }
+    fn supports_browse_count(&self, scope: q::Eligibility) -> bool {
+        self.supports_eligibility(scope)
     }
     fn supports_eligibility(&self, scope: q::Eligibility) -> bool {
         q::Capabilities::eligibility(&self.capabilities(), scope)
@@ -1997,5 +2001,74 @@ impl chessdb::read::RecordStream for NativeQuerySession<'_> {
         ) -> chessdb::record::Result<()>,
     ) -> Result<chessdb::read::RecordCatalogue> {
         Ok(crate::logical::stream_open_database(self.db, scope, self.read_cancel(), visit)?)
+    }
+}
+
+impl chessdb::read::QueryPages for NativeQuerySession<'_> {
+    fn query_capabilities(&self) -> impl q::Capabilities + '_ {
+        self.capabilities()
+    }
+    fn query_page(&self, query: &q::Query, request: &q::PageRequest) -> Result<q::Page> {
+        let cancelled = || self.read_cancel().check().is_err();
+        self.page(query, request, q::Cancellation(Some(&cancelled)))
+    }
+}
+impl chessdb::read::QueryWitnesses for NativeQuerySession<'_> {
+    fn witness_capabilities(&self) -> impl q::Capabilities + '_ {
+        self.witness_capabilities()
+    }
+    fn query_witnesses(&self, id: GameId, query: &q::Query) -> Result<Option<Vec<q::Witness>>> {
+        let cancelled = || self.read_cancel().check().is_err();
+        self.record_witnesses(id, query, q::Cancellation(Some(&cancelled)))
+    }
+}
+impl chessdb::header::HeaderReader for NativeQuerySession<'_> {
+    fn field_origin(&self, field: q::Field) -> Option<chessdb::header::Origin> {
+        use q::Capabilities;
+        if !self.capabilities().field(field) {
+            return None;
+        }
+        Some(if matches!(field, q::Field::Text(q::TextField::AnalysisTitle | q::TextField::GuidingTextBody)) {
+            chessdb::header::Origin::BodyDerived
+        } else {
+            chessdb::header::Origin::Indexed
+        })
+    }
+    fn max_header_batch(&self) -> std::num::NonZeroUsize {
+        std::num::NonZeroUsize::new(10_000).unwrap()
+    }
+    fn visit_headers(
+        &self,
+        ids: &[GameId],
+        fields: &[q::Field],
+        visitor: &mut impl chessdb::header::Visitor,
+    ) -> Result<()> {
+        use chessdb::record::Error as E;
+        self.read_cancel().check()?;
+        chessdb::header::validate_request(self, ids, fields)?;
+        // Existing demand-based native name/index projection, reused once per batch.
+        let query = q::Query::new(if fields.is_empty() {
+            q::Expr::True
+        } else {
+            q::Expr::All(
+                fields.iter().map(|f| q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Present(*f)))).collect(),
+            )
+        });
+        let cancelled = || self.read_cancel().check().is_err();
+        let mut values = HeaderValues::new(self.db, &query, q::Cancellation(Some(&cancelled)))?;
+        for &id in ids {
+            self.read_cancel().check()?;
+            let native = u32::try_from(id).map_err(|_| E::NotFound)?;
+            if native == 0 || native > self.db.records() {
+                return Err(E::NotFound.into());
+            }
+            let header = self.db.header_ref(native)?;
+            if header.is_deleted() {
+                return Err(E::NotFound.into());
+            }
+            values
+                .with_view(header, |view, _| Ok(visitor.header(id, chessdb::header::Projection::new(fields, view))?))?;
+        }
+        Ok(())
     }
 }
