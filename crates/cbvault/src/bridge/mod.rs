@@ -1246,6 +1246,7 @@ impl Database {
 
     // The streaming reader already has a validated header. Do not read it
     // again (particularly costly when mmap is disabled).
+    #[inline(never)]
     fn game_with_header<'a>(
         &'a self,
         header: GameHeaderRef<'a>,

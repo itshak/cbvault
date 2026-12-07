@@ -1,7 +1,7 @@
 name: Native move decoding regression isolation
 on:
   push:
-    branches: [implementation/universal-scid-conformance]
+    branches: [experiment/native-decode-boundary]
     paths: [".github/workflows/random-move-regression.yml"]
   workflow_dispatch:
 permissions:
@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         tier: [smoke, standard]
-        lto: ["fat", "off"]
+        lto: ["fat"]
     env:
       TIER: ${{ matrix.tier }}
       CARGO_BUILD_JOBS: 2
@@ -56,6 +56,8 @@ jobs:
             cp "$RUNNER_TEMP/build/release/examples/"{native_workload,random_move_decode_probe} "$RUNNER_TEMP/$arm-bin/"
             nm -S --size-sort -C "$RUNNER_TEMP/$arm-bin/random_move_decode_probe" > "evidence/$arm-symbols.txt"
             objdump -d -C "$RUNNER_TEMP/$arm-bin/random_move_decode_probe" | gzip > "evidence/$arm-assembly.txt.gz"
+            nm -S --size-sort -C "$RUNNER_TEMP/$arm-bin/native_workload" > "evidence/$arm-worker-symbols.txt"
+            objdump -d -C "$RUNNER_TEMP/$arm-bin/native_workload" | gzip > "evidence/$arm-worker-assembly.txt.gz"
             rm -rf "$RUNNER_TEMP/build"
           done
       - name: Paired A/A and A/B metadata and native workloads
