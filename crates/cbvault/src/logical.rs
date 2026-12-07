@@ -117,7 +117,7 @@ fn line_at_mut<'a>(mut line: &'a mut Line, path: &[u32]) -> Option<&'a mut Line>
     if !path.len().is_multiple_of(2) {
         return None;
     }
-    for pair in path.chunks_exact(2) {
+    for pair in path.as_chunks::<2>().0 {
         line = line.moves.get_mut(pair[0] as usize)?.alternatives.get_mut(pair[1] as usize)?;
     }
     Some(line)
