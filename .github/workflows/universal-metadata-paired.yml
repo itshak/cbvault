@@ -1,7 +1,7 @@
 name: Canonical metadata paired native qualification
 on:
   push:
-    branches: [implementation/universal-metadata]
+    branches: [implementation/universal-scid-conformance]
     paths: [".github/workflows/universal-metadata-paired.yml"]
   workflow_dispatch:
 permissions:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tier: [smoke, rich, standard]
+        tier: [smoke, rich, standard, scale]
     env:
       TIER: ${{ matrix.tier }}
       CARGO_BUILD_JOBS: 2

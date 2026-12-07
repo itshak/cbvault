@@ -94,6 +94,9 @@ pub struct NativeCapabilities {
     witnesses: bool,
 }
 impl q::Capabilities for NativeCapabilities {
+    fn eco_scheme(&self, scheme: q::EcoScheme) -> bool {
+        scheme == q::EcoScheme::ChessBase
+    }
     fn record_atom(&self, atom: &q::RecordAtom) -> bool {
         matches!(
             atom,
@@ -152,6 +155,9 @@ impl q::Capabilities for NativeCapabilities {
     }
 
     fn field(&self, f: q::Field) -> bool {
+        if let q::Field::Rating(_, kind) = f {
+            return kind == q::RatingKind::ELO;
+        }
         // A classic header stores a capped move count, not exact plies.
         // Do not label that value as shared MainlinePlies.
         (self.twocbh
@@ -1853,7 +1859,10 @@ impl<H: Head> q::MetadataView for ScalarFacts<H> {
             return q::Fact::Missing;
         }
         match self.0.eco() {
-            Eco::Code { code, sub } => q::Fact::Value(q::EcoCode { code, sub: Some(sub) }),
+            Eco::Code { code, sub } => q::Fact::Value(q::EcoCode {
+                code,
+                extension: Some(q::EcoExtension { scheme: q::EcoScheme::ChessBase, subdivision: sub }),
+            }),
             Eco::None | Eco::Chess960(_) => q::Fact::Missing,
             Eco::Invalid(_) => q::Fact::Undecodable,
         }

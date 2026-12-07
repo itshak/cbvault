@@ -431,6 +431,7 @@ impl LogicalScratch {
             subround: positive(meta.round.1),
             time_controls: native_time_controls(flags.map_or(Fact::Missing, Fact::Value)),
             provenance: Some(provenance),
+            additional: None,
         };
         attributes.validate_playable(&game)?;
         projection::validate_game(&game, cancel)?;
