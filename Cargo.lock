@@ -232,8 +232,8 @@ checksum = "252afb9ae5eaa683babdc6a068b3f5726eb19e05070c731f9b2a23a7c3e8ed34"
 
 [[package]]
 name = "gigachess"
-version = "0.4.0"
-source = "git+https://github.com/itshak/gigachess-rs.git?rev=12217a72a3b01edacddb2513dcebc4ffa0e34003#12217a72a3b01edacddb2513dcebc4ffa0e34003"
+version = "0.4.1"
+source = "git+https://github.com/itshak/gigachess-rs.git?rev=d7aa8387acf9ed6e838248e6b3607b377ce652af#d7aa8387acf9ed6e838248e6b3607b377ce652af"
 dependencies = [
  "arrayvec",
  "rayon",

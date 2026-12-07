@@ -31,7 +31,10 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+          components: clippy, rustfmt
 
       - name: Verify Tag matches Cargo.toml version
         id: version
@@ -168,43 +171,30 @@ jobs:
         if: steps.version.outputs.PUBLISH == 'true'
         run: |
           cargo fmt --all --check
-          cargo clippy --workspace --all-targets --all-features -- -D warnings
-          cargo test --all-features
-          cargo test --workspace --examples --all-features
+          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features
+          cargo test --locked --workspace --examples --all-features
 
       - name: Package Check
         if: steps.version.outputs.PUBLISH == 'true'
         run: |
-          # Packaging alone cannot be validated here for every crate, and the
-          # reason is worth recording because it broke the v0.1.0 release.
-          #
-          # `cargo package` and `cargo publish --dry-run` both resolve a crate's
-          # dependencies **from the registry** before doing anything else. In a
-          # workspace whose crates depend on each other, the second crate in a
-          # topological order therefore fails with
-          #
-          #   no matching package named `cbvault-format` found
-          #
-          # because its sibling is not published yet. That is the registry
-          # correctly reporting a missing dependency, not a broken crate, and
-          # neither `--no-verify` nor `--allow-dirty` helps because resolution
-          # happens first.
-          #
-          # So the pre-publish check is the one that needs no registry: does the
-          # dependency-free root of the order package? That is `cbvault-format`
-          # here, and it is a real check rather than a formality - it is the
-          # crate most likely to have a packaging problem and its artifact is
-          # what every other crate is built against. The dependent crates are
-          # verified where resolution is actually possible: inside the publish
-          # loop below, by `--dry-run` immediately before each upload, once
-          # that crate's dependencies are live in the index.
-          echo "::group::Package ${{ steps.order.outputs.ORDER_ROOT }}"
-          cargo package -p "${{ steps.order.outputs.ORDER_ROOT }}" --allow-dirty
-          echo "::endgroup::"
+          set -euo pipefail
+          cargo package --locked --no-verify -p cbvault-format -p cbvault-chess -p cbvault -p cbvault-cli
+          mkdir -p "$RUNNER_TEMP/verified-packages"
+          cp target/package/*.crate "$RUNNER_TEMP/verified-packages/"
+          python3 scripts/rehearse-release-packages.py \
+            --archives target/package --version "${{ steps.version.outputs.VERSION }}" \
+            --revision "$(git rev-parse HEAD)" --report "$RUNNER_TEMP/package-qualification.json"
+      - name: Retain archive rehearsal evidence
+        if: steps.version.outputs.PUBLISH == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cbvault-registry-rehearsal
+          path: ${{ runner.temp }}/package-qualification.json
       - name: Obtain temporary crates.io token
         if: steps.version.outputs.PUBLISH == 'true'
         id: crates-token
-        uses: rust-lang/crates-io-auth-action@v1
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - name: Publish to crates.io
         if: steps.version.outputs.PUBLISH == 'true'
         run: |
@@ -245,7 +235,15 @@ jobs:
             # than exiting the job is what lets a partially-published workspace
             # release finish the crates that are still missing.
             if published "$crate" "$VERSION"; then
-              echo "::notice::$crate $VERSION is already on crates.io; skipping it."
+              local_archive="$RUNNER_TEMP/verified-packages/$crate-$VERSION.crate"
+              published_archive="$RUNNER_TEMP/$crate-$VERSION.published.crate"
+              curl --fail --silent --show-error --location -A "$UA" \
+                "https://crates.io/api/v1/crates/$crate/$VERSION/download" -o "$published_archive"
+              cmp "$local_archive" "$published_archive" || {
+                echo "::error::$crate $VERSION already exists but does not match the rehearsed archive"
+                exit 1
+              }
+              echo "::notice::$crate $VERSION exact archive already on crates.io; skipping it."
               continue
             fi
             echo "::group::Publishing $crate $VERSION"
@@ -254,9 +252,14 @@ jobs:
             # Every earlier attempt to dry-run the whole order up front failed on
             # the second crate; see "Package Check".
             cargo publish -p "$crate" --locked --dry-run
+            cmp "target/package/$crate-$VERSION.crate" "$RUNNER_TEMP/verified-packages/$crate-$VERSION.crate"
             cargo publish -p "$crate" --locked
             echo "::endgroup::"
             wait_for_index "$crate" "$VERSION"
+            published_archive="$RUNNER_TEMP/$crate-$VERSION.published.crate"
+            curl --fail --silent --show-error --location -A "$UA" \
+              "https://crates.io/api/v1/crates/$crate/$VERSION/download" -o "$published_archive"
+            cmp "$RUNNER_TEMP/verified-packages/$crate-$VERSION.crate" "$published_archive"
           done
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-token.outputs.token }}

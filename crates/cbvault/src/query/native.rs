@@ -562,7 +562,11 @@ impl<'db> NativeQuerySession<'db> {
                                 } else {
                                     state.reset();
                                     replayed = true;
-                                    replay_mainline(&mut replay, h, &mut state, cancel, board_only)?;
+                                    if !plan.needs_variations() && query.projection() == q::Projection::Ids {
+                                        replay_mainline_membership(&mut replay, h, &mut state, cancel, board_only)?;
+                                    } else {
+                                        replay_mainline(&mut replay, h, &mut state, cancel)?;
+                                    }
                                     (state.finish(view, scratch)?.0 == q::Truth::Yes, false)
                                 }
                             } else {
@@ -815,7 +819,7 @@ impl<'db> NativeQuerySession<'db> {
             return Ok(None);
         }
         if plan.needs_replay() {
-            replay_mainline(&mut crate::bridge::search::SelectedReplay::new(self.db), h, &mut state, cancel, false)?;
+            replay_mainline(&mut crate::bridge::search::SelectedReplay::new(self.db), h, &mut state, cancel)?;
         }
         cancel.check()?;
         values.with_view(h, |view, scratch| {
@@ -1022,7 +1026,6 @@ struct ReplaySink<'state, 'plan, 'cancel> {
     pending: Vec<Branch>,
     pre: Vec<q::Persistence>,
     at_root: bool,
-    board_only: bool,
     checkers: bool,
     variation_checkers: bool,
     done: bool,
@@ -1032,17 +1035,7 @@ impl ReplaySink<'_, '_, '_> {
     fn start(&mut self, b: &Board) -> bool {
         self.labels = Some(q::MoveLabels::new(b));
         self.last = Some(*b);
-        if self.board_only {
-            self.observe_board(b);
-        }
         self.stopped()
-    }
-    fn observe_board(&mut self, b: &Board) {
-        self.endpoint(Some(b), None);
-        self.done = self.state.decided()
-            || self.labels.is_some_and(|labels| {
-                self.ply.checked_add(1).is_none_or(|p| self.state.line_exhausted(labels, p, false))
-            });
     }
     fn endpoint(&mut self, b: Option<&Board>, next: Option<u16>) {
         if self.error.is_some() {
@@ -1063,7 +1056,7 @@ impl ReplaySink<'_, '_, '_> {
         }
     }
     fn terminal(&mut self) {
-        if !self.board_only && !self.done && !self.state.decided() {
+        if !self.done && !self.state.decided() {
             let b = self.last;
             self.endpoint(b.as_ref(), None);
         }
@@ -1071,9 +1064,6 @@ impl ReplaySink<'_, '_, '_> {
 }
 impl MoveSink for ReplaySink<'_, '_, '_> {
     fn play(&mut self, b: &Board, mv: u16, _: bool) {
-        if self.board_only {
-            return;
-        }
         self.endpoint(Some(b), Some(mv));
         // Decoder callbacks cannot skip a single branch without walking its
         // token stream. Only a mainline-only query may stop here.
@@ -1090,9 +1080,6 @@ impl MoveSink for ReplaySink<'_, '_, '_> {
         if let Some(n) = self.ply.checked_add(1) {
             self.ply = n;
             self.last = Some(*b);
-            if self.board_only {
-                self.observe_board(b);
-            }
         } else {
             self.error = Some(q::QueryError::ResourceLimit);
         }
@@ -1216,12 +1203,127 @@ fn replay_material(
     Ok(sink.state.ok_or(q::QueryError::Backend("native query execution"))?.found())
 }
 
-fn replay_mainline(
+// ID-only mainline execution needs neither a variation stack nor saved
+// occurrence paths. Keep the shared replay evaluator, but avoid copying a
+// terminal board for pure board membership and polling the same lanes twice.
+struct MainlineMembership<'s, 'p, 'c> {
+    state: &'s mut q::ReplayState<'p>,
+    cancel: q::Cancellation<'c>,
+    id: GameId,
+    labels: Option<q::MoveLabels>,
+    ply: u32,
+    last: Option<Board>,
+    board_only: bool,
+    done: bool,
+    error: Option<q::QueryError>,
+}
+impl MainlineMembership<'_, '_, '_> {
+    fn start(&mut self, board: &Board) -> bool {
+        self.labels = Some(q::MoveLabels::new(board));
+        if self.board_only {
+            self.observe(board, None);
+        } else {
+            self.last = Some(*board);
+        }
+        self.stopped()
+    }
+    #[inline]
+    fn observe(&mut self, board: &Board, next: Option<u16>) {
+        if self.done || self.error.is_some() {
+            return;
+        }
+        let labels = self.labels.expect("initialized native start");
+        if let Err(e) = self.state.observe_native(
+            board,
+            labels,
+            OccurrenceRef { game: self.id, variation: &[], ply: self.ply, next },
+        ) {
+            self.error = Some(e);
+            return;
+        }
+        let at = if self.board_only { self.ply.saturating_add(1) } else { self.ply };
+        self.done = self.state.line_exhausted(labels, at, false);
+    }
+    fn terminal(&mut self) {
+        if !self.board_only
+            && !self.done
+            && let Some(board) = self.last
+        {
+            self.observe(&board, None);
+        }
+        self.done = true;
+    }
+}
+impl MoveSink for MainlineMembership<'_, '_, '_> {
+    #[inline]
+    fn play(&mut self, board: &Board, mv: u16, _: bool) {
+        if !self.board_only {
+            self.observe(board, Some(mv));
+        }
+    }
+    #[inline]
+    fn played(&mut self, board: &Board) {
+        if self.done || self.error.is_some() {
+            return;
+        }
+        let Some(ply) = self.ply.checked_add(1) else {
+            self.error = Some(q::QueryError::ResourceLimit);
+            return;
+        };
+        self.ply = ply;
+        if self.board_only {
+            self.observe(board, None);
+        } else {
+            self.last = Some(*board);
+        }
+    }
+    fn branch(&mut self) {}
+    fn resume(&mut self) {
+        self.terminal();
+    }
+    #[inline]
+    fn stopped(&self) -> bool {
+        self.done || self.error.is_some() || self.cancel.check().is_err()
+    }
+    fn wants_checkers(&self) -> bool {
+        self.state.needs_checkers()
+    }
+    fn wants_variation_caches(&self) -> bool {
+        false
+    }
+}
+fn replay_mainline_membership(
     replay: &mut crate::bridge::search::SelectedReplay<'_>,
     h: GameHeaderRef<'_>,
     state: &mut q::ReplayState<'_>,
     cancel: q::Cancellation<'_>,
     board_only: bool,
+) -> Result<()> {
+    let mut sink = MainlineMembership {
+        state,
+        cancel,
+        id: GameId(u64::from(h.id())),
+        labels: None,
+        ply: 0,
+        last: None,
+        board_only,
+        done: false,
+        error: None,
+    };
+    replay.walk_with_start(h, &mut sink, MainlineMembership::start)?;
+    cancel.check()?;
+    sink.terminal();
+    if let Some(e) = sink.error {
+        return Err(e.into());
+    }
+    Ok(())
+}
+
+fn replay_mainline(
+    replay: &mut crate::bridge::search::SelectedReplay<'_>,
+    h: GameHeaderRef<'_>,
+    state: &mut q::ReplayState<'_>,
+    cancel: q::Cancellation<'_>,
 ) -> Result<()> {
     let checkers = state.needs_checkers();
     let variation_checkers = state.needs_variation_checkers();
@@ -1237,7 +1339,6 @@ fn replay_mainline(
         pending: Vec::new(),
         pre: Vec::new(),
         at_root: false,
-        board_only,
         checkers,
         variation_checkers,
         done: false,
