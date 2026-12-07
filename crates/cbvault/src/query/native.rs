@@ -1887,7 +1887,7 @@ impl<H: Head> q::MetadataView for ScalarFacts<H> {
             R::BlackWins | R::BlackWinsForfeit => q::Score::BlackWin,
             R::Draw | R::DrawForfeit => q::Score::Draw,
             R::BothLost => q::Score::BothLost,
-            R::Line => q::Score::Unfinished,
+            R::Line => return q::Fact::Missing,
             R::Unknown(_) => return q::Fact::Undecodable,
         })
     }

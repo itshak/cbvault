@@ -10,7 +10,7 @@ struct NativeMetadata {
     pub date: PartialDate,
     pub white_elo: Option<u16>,
     pub black_elo: Option<u16>,
-    pub result: GameResult,
+    pub result: Fact<Score>,
     pub eco: Option<String>,
     pub round: Option<String>,
 }
@@ -27,13 +27,7 @@ fn metadata(h: crate::bridge::GameHeaderRef<'_>) -> NativeMetadata {
         },
         white_elo: rating(white),
         black_elo: rating(black),
-        result: match h.result().field() {
-            0 | 4 => GameResult::BlackWin,
-            1 | 5 => GameResult::Draw,
-            2 | 6 => GameResult::WhiteWin,
-            3 => GameResult::Unfinished,
-            _ => GameResult::Unknown,
-        },
+        result: chessdb::metadata::MetadataView::score(&crate::query::native::ScalarFacts(h)),
         eco: h.eco().pgn(),
         round: (round > 0).then(|| if sub > 0 { format!("{round}.{sub}") } else { round.to_string() }),
     }
@@ -423,7 +417,6 @@ impl LogicalScratch {
             author: meta.author.take().map(parts),
             annotator,
             source,
-            score: scalar.score(),
             eco: scalar.eco_code(),
             chess960: board.is_chess960(),
             moves: u32::try_from(h.move_count()).ok(),
