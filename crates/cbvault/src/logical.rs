@@ -21,7 +21,7 @@ fn metadata(h: crate::bridge::GameHeaderRef<'_>) -> NativeMetadata {
     let (round, sub) = h.round();
     NativeMetadata {
         date: PartialDate {
-            year: (d.year() != 0).then_some(d.year()),
+            year: d.year(),
             month: (1..=12).contains(&d.month()).then_some(d.month()),
             day: (1..=31).contains(&d.day()).then_some(d.day()),
         },
@@ -197,7 +197,7 @@ impl LogicalScratch {
         let month = (d.month() != 0).then_some(d.month());
         let day = (d.day() != 0).then_some(d.day());
         if (d.year() == 0 && (month.is_some() || day.is_some()))
-            || (d.year() != 0 && !(query::PartialDate { year: Some(d.year()), month, day }).valid())
+            || (d.year() != 0 && !(query::PartialDate { year: d.year(), month, day }).valid())
         {
             return Err(Error::Corrupt(format!("native record {id}: invalid calendar date")));
         }
@@ -398,7 +398,7 @@ impl LogicalScratch {
         let names =
             [meta.white.as_ref().map(parts).unwrap_or_default(), meta.black.as_ref().map(parts).unwrap_or_default()];
         use crate::query::native::{ScalarFacts, native_time_controls};
-        use chessdb::metadata::{Fact, MetadataView, SourceProvenance};
+        use chessdb::metadata::{Fact, MetadataView, ProvenanceSchema, SourceProvenance};
         let scalar = ScalarFacts(h);
         let flags = if h.as_twocbh().is_some() { meta.tournament.as_ref().map(|t| t.event_type) } else { None };
         // Schema record-facts revision 1: mask, native game ID (LE u64),
@@ -416,13 +416,8 @@ impl LogicalScratch {
             evidence[0] |= 8;
             evidence[12] = flags;
         }
-        let provenance = SourceProvenance::new(
-            "io.github.itshak.cbvault",
-            "record-facts",
-            1,
-            Some(GameId(u64::from(id))),
-            &evidence,
-        )?;
+        static SCHEMA: ProvenanceSchema = ProvenanceSchema::new("io.github.itshak.cbvault", "record-facts", 1);
+        let provenance = SourceProvenance::from_static(&SCHEMA, Some(GameId(u64::from(id))), &evidence)?;
         let positive = |x: i32| u32::try_from(x).ok().filter(|&n| n > 0);
         let attributes = RecordAttributes {
             kind,

@@ -1885,7 +1885,7 @@ impl<H: Head> q::MetadataView for ScalarFacts<H> {
     fn number(&self, f: q::NumberField) -> q::Fact<u32> {
         if f == q::NumberField::Year {
             return match self.date() {
-                q::Fact::Value(d) => q::Fact::Value(u32::from(d.year.expect("validated date"))),
+                q::Fact::Value(d) => q::Fact::Value(u32::from(d.year)),
                 q::Fact::Missing => q::Fact::Missing,
                 q::Fact::Undecodable => q::Fact::Undecodable,
                 q::Fact::Unsupported => q::Fact::Unsupported,
