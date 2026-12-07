@@ -17,6 +17,7 @@ struct Lines<'a, F> {
     local: u32,
     error: Option<Error>,
     cancel: chessdb::query::Cancellation<'a>,
+    include_mainline: bool,
 }
 impl<F: FnMut(&[u32], VariationLine<'_>) -> Result<()>> Lines<'_, F> {
     fn fail(&mut self, reason: &str) {
@@ -24,7 +25,7 @@ impl<F: FnMut(&[u32], VariationLine<'_>) -> Result<()>> Lines<'_, F> {
     }
     fn emit(&mut self) {
         if self.error.is_none()
-            && !self.path.is_empty()
+            && (self.include_mainline || !self.path.is_empty())
             && let Err(e) = (self.visit)(&self.path, VariationLine::from_words(self.words))
         {
             self.error = Some(e);
@@ -40,7 +41,7 @@ impl<F: FnMut(&[u32], VariationLine<'_>) -> Result<()>> MoveSink for Lines<'_, F
             self.fail("variation ply overflow");
             return;
         }
-        if !self.path.is_empty() {
+        if self.include_mainline || !self.path.is_empty() {
             if self.words.len() >= 1_000_000 {
                 self.fail("variation line word limit");
                 return;
@@ -93,33 +94,35 @@ impl BorrowedVariations for Database {
         scratch: &mut GameBuf,
         visit: impl FnMut(&[u32], VariationLine<'_>) -> Result<()>,
     ) -> Result<()> {
-        self.walk_variations(id, scratch, visit, chessdb::query::Cancellation::default())
+        self.walk_lines(id, scratch, visit, chessdb::query::Cancellation::default(), false).map(|_| ())
     }
 }
 impl Database {
-    /// Borrow each complete alternative with cancellation during native move replay.
-    /// Delivery order is not a tree order; callers must use the canonical paths.
-    /// A visitor or cancellation failure invalidates the delivered prefix.
-    pub fn visit_variations_cancellable(
+    /// Borrow the complete mainline and every alternative in native traversal
+    /// order, and return the validated initial board. The empty path is
+    /// the mainline. Cancellation or a visitor failure invalidates the prefix.
+    /// This avoids a separate mainline decode or a textual start-position round trip.
+    pub fn visit_record_lines(
         &self,
         id: GameId,
         scratch: &mut GameBuf,
         visit: impl FnMut(&[u32], VariationLine<'_>) -> Result<()>,
         cancel: chessdb::query::Cancellation<'_>,
-    ) -> std::result::Result<(), crate::query::NativeQueryError> {
+    ) -> std::result::Result<Board, crate::query::NativeQueryError> {
         cancel.check()?;
-        self.walk_variations(id, scratch, visit, cancel)?;
+        let board = self.walk_lines(id, scratch, visit, cancel, true)?;
         cancel.check()?;
-        Ok(())
+        Ok(board)
     }
 
-    fn walk_variations(
+    fn walk_lines(
         &self,
         id: GameId,
         scratch: &mut GameBuf,
         visit: impl FnMut(&[u32], VariationLine<'_>) -> Result<()>,
         cancel: chessdb::query::Cancellation<'_>,
-    ) -> Result<()> {
+        include_mainline: bool,
+    ) -> Result<Board> {
         let native = u32::try_from(id).map_err(|_| Error::corrupt(self.base(), 0, "record id outside native range"))?;
         let h = self.header_ref(native)?;
         if h.is_deleted() || !matches!(h.kind(), RecordKind::Game | RecordKind::Analysis) {
@@ -135,14 +138,15 @@ impl Database {
             local: 0,
             error: None,
             cancel,
+            include_mainline,
         };
-        SelectedReplay::new(self).walk(h, &mut sink)?;
+        let board = SelectedReplay::new(self).walk(h, &mut sink)?;
         if cancel.check().is_ok() {
             sink.emit();
         }
         if let Some(e) = sink.error {
             return Err(e);
         }
-        Ok(())
+        Ok(board)
     }
 }

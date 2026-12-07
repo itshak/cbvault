@@ -469,6 +469,35 @@ fn canonical_nested_sibling_and_terminal_attachments() {
                 .unwrap();
             assert_eq!(seen, 12);
             assert_eq!(read, cbvault::bridge::AnnotationRead::Present(12));
+            let mut tree = Vec::new();
+            let start = db
+                .visit_record_lines(
+                    chessdb::GameId(1),
+                    &mut cbvault::bridge::GameBuf::new(),
+                    |path, line| {
+                        tree.push((
+                            path.to_vec(),
+                            line.moves().map(|w| gigachess::Move::from_word(w).to_uci_string()).collect::<Vec<_>>(),
+                        ));
+                        Ok(())
+                    },
+                    c,
+                )
+                .unwrap();
+            assert_eq!(start.to_board96().unwrap(), Board::startpos().to_board96().unwrap());
+            tree.sort_by(|a, b| a.0.cmp(&b.0));
+            assert_eq!(
+                tree.iter()
+                    .map(|(p, m)| (p.as_slice(), m.iter().map(String::as_str).collect::<Vec<_>>()))
+                    .collect::<Vec<_>>(),
+                vec![
+                    (&[][..], vec!["e2e4", "e7e5", "g1f3", "b8c6", "d2d3"]),
+                    (&[2, 0][..], vec!["f1c4", "g8f6"]),
+                    (&[2, 0, 1, 0][..], vec!["f8c5", "d2d3"]),
+                    (&[2, 1][..], vec!["d2d4"])
+                ]
+            );
+
             let calls = std::sync::atomic::AtomicUsize::new(0);
             let stop = || calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 2;
             assert!(matches!(
@@ -478,7 +507,7 @@ fn canonical_nested_sibling_and_terminal_attachments() {
             let calls = std::sync::atomic::AtomicUsize::new(0);
             let stop = || calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 2;
             assert!(matches!(
-                db.visit_variations_cancellable(
+                db.visit_record_lines(
                     chessdb::GameId(1),
                     &mut cbvault::bridge::GameBuf::new(),
                     |_, _| Ok(()),

@@ -762,6 +762,8 @@ pub struct GameMetadata {
     pub annotator: Option<String>,
     /// Author of a native analysis or guiding text record.
     pub author: Option<cbvault_format::game::Player>,
+    /// Resolved native analysis title, separate from localized game tags.
+    pub analysis_title: Option<String>,
     /// Resolved white team record.
     pub white_team: Option<cbvault_format::game::Team>,
     /// Resolved black team record.
@@ -806,6 +808,7 @@ impl Default for GameMetadata {
             source: None,
             annotator: None,
             author: None,
+            analysis_title: None,
             white_team: None,
             black_team: None,
             game_tags: Vec::new(),
@@ -1533,6 +1536,9 @@ impl Database {
                 }
                 if kind == RecordKind::Text && h.text_tournament() >= 0 {
                     meta.tournament = t.entities.tournament(h.text_tournament())?;
+                }
+                if kind == RecordKind::Analysis && h.analysis_title() >= 0 {
+                    meta.analysis_title = t.entities.title(h.analysis_title())?;
                 }
                 let author_id = match kind {
                     RecordKind::Text => h.text_author(),
