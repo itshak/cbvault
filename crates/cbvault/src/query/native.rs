@@ -327,6 +327,11 @@ impl<'db> NativeQuerySession<'db> {
         if query.sort() != q::Sort::Id || query.projection() != q::Projection::Ids {
             return Err(q::QueryError::Unsupported("complete ID search requires ID sort and ID projection").into());
         }
+        if Self::scalar_metadata(query) {
+            Self::validate_scope(query)?;
+            let plan = q::CompiledMetadata::new(query, &self.capabilities())?;
+            return self.scalar_range(&plan, query.eligibility(), 1, self.db.records(), None, cancel);
+        }
         let mut ids = Vec::new();
         let diagnostics = self.scan_ids(query, 1, 0, cancel, |id, _| {
             ids.push(id);
@@ -334,6 +339,92 @@ impl<'db> NativeQuerySession<'db> {
         })?;
         Ok((ids, diagnostics))
     }
+    fn scalar_metadata(query: &q::Query) -> bool {
+        fn scalar(e: &q::Expr<q::RecordAtom>) -> bool {
+            match e {
+                q::Expr::True | q::Expr::False => true,
+                q::Expr::Atom(q::RecordAtom::Metadata(m)) => m
+                    .fields()
+                    .all(|f| matches!(f, q::Field::Number(_) | q::Field::Date | q::Field::EcoCode | q::Field::Score)),
+                q::Expr::All(v) | q::Expr::Any(v) => v.iter().all(scalar),
+                q::Expr::Not(e) => scalar(e),
+                _ => false,
+            }
+        }
+        scalar(query.expression())
+    }
+
+    fn scalar_range(
+        &self,
+        plan: &q::CompiledMetadata,
+        eligibility: q::Eligibility,
+        first: u32,
+        last: u32,
+        retain: Option<usize>,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<(Vec<GameId>, q::ExecutionDiagnostics)> {
+        struct Scan<'a, 'c> {
+            plan: &'a q::CompiledMetadata,
+            eligible: Eligible,
+            retain: Option<usize>,
+            cancel: q::Cancellation<'c>,
+            scratch: String,
+            ids: Vec<GameId>,
+            d: q::ExecutionDiagnostics,
+        }
+        impl Scan<'_, '_> {
+            #[inline]
+            fn visit<H: Head>(&mut self, h: H) -> Result<()> {
+                if h.id().is_multiple_of(256) {
+                    self.cancel.check()?;
+                }
+                if !self.eligible.accepts(h.id(), &h) {
+                    return Ok(());
+                }
+                self.d.eligible_headers += 1;
+                if self.plan.evaluate(&ScalarFacts(h), &mut self.scratch)? == q::Truth::Yes {
+                    self.d.header_accepted += 1;
+                    self.d.matches += 1;
+                    if self.retain.is_none_or(|n| self.ids.len() < n) {
+                        self.ids.push(GameId(u64::from(h.id())));
+                    }
+                } else {
+                    self.d.header_rejected += 1;
+                }
+                Ok(())
+            }
+        }
+        let mut scan = Scan {
+            plan,
+            eligible: Eligible(eligibility),
+            retain,
+            cancel,
+            scratch: String::new(),
+            ids: Vec::new(),
+            d: new_diagnostics(true),
+        };
+        cancel.check()?;
+        let mut bytes = Vec::new();
+        for (lo, hi) in ranges_sized(self.db, first, last, 8192) {
+            cancel.check()?;
+            match self.db.header_source() {
+                crate::bridge::HeaderSource::Classic(_) => {
+                    for h in self.db.record_batch(lo, hi)? {
+                        scan.visit(h)?;
+                    }
+                }
+                crate::bridge::HeaderSource::TwoCbh(_) => {
+                    let window = self.db.v2_header_window(lo, hi, &mut bytes)?;
+                    for id in lo..=hi {
+                        scan.visit(window.get(id).ok_or(Error::NoSuchGame { id })?)?;
+                    }
+                }
+            }
+        }
+        cancel.check()?;
+        Ok((scan.ids, scan.d))
+    }
+
     /// Complete membership over an inclusive native record range, with bounded
     /// parallel workers and optionally bounded retained IDs. Diagnostics count
     /// the full range even when only the first N matching IDs are retained.
@@ -359,21 +450,15 @@ impl<'db> NativeQuerySession<'db> {
         if first > last {
             return Ok((Vec::new(), total));
         }
-        if context.threads() <= 1 {
-            let mut ids = Vec::new();
-            let d = self.scan_ids(query, first, last, cancel, |id, _| {
-                if retain.is_none_or(|limit| ids.len() < limit) {
-                    ids.push(id);
-                }
-                Ok(true)
-            })?;
-            return Ok((ids, d));
-        }
-        // Populate shared immutable name caches before worker startup.
-        drop(HeaderValues::new(self.db, query, cancel)?);
-        let span = (last - first + 1).div_ceil(context.threads().min(u32::MAX as usize) as u32).max(1);
-        let ranges = ranges_sized(self.db, first, last, span);
-        let parts = context.collect_query_ranges(&ranges, |&(lo, hi)| {
+        let scalar = if Self::scalar_metadata(query) {
+            Some(q::CompiledMetadata::new(query, &self.capabilities())?)
+        } else {
+            None
+        };
+        let run = |lo, hi, retain| {
+            if let Some(p) = &scalar {
+                return self.scalar_range(p, query.eligibility(), lo, hi, retain, cancel);
+            }
             let mut ids = Vec::new();
             let d = self.scan_ids(query, lo, hi, cancel, |id, _| {
                 if retain.is_none_or(|limit| ids.len() < limit) {
@@ -381,19 +466,35 @@ impl<'db> NativeQuerySession<'db> {
                 }
                 Ok(true)
             })?;
-            Ok::<_, NativeQueryError>((ids, d))
-        })?;
+            Ok((ids, d))
+        };
+        if context.threads() <= 1 {
+            return run(first, last, retain);
+        }
+        // Name caches are shared; do not initialize a large per-record
+        // view for scalar-only membership.
+        if scalar.is_none() {
+            drop(HeaderValues::new(self.db, query, cancel)?);
+        }
+        let workers = context.threads().min(u32::MAX as usize) as u32;
+        let partitions = if plan.needs_replay() { workers.saturating_mul(8) } else { workers };
+        let span = (last - first + 1).div_ceil(partitions).max(1024);
+        let ranges = ranges_sized(self.db, first, last, span);
         let mut ids = Vec::new();
-        for (part, d) in parts {
-            let remaining = retain.map_or(usize::MAX, |limit| limit.saturating_sub(ids.len()));
-            ids.extend(part.into_iter().take(remaining));
-            total.eligible_headers += d.eligible_headers;
-            total.header_accepted += d.header_accepted;
-            total.header_rejected += d.header_rejected;
-            total.replayed_records += d.replayed_records;
-            *total.annotation_payload_records.get_or_insert(0) += d.annotation_payload_records.unwrap_or(0);
-            *total.annotation_topology_records.get_or_insert(0) += d.annotation_topology_records.unwrap_or(0);
-            total.matches += d.matches;
+        for wave in ranges.chunks(context.threads().saturating_mul(2)) {
+            let remaining = retain.map(|limit| limit.saturating_sub(ids.len()));
+            let parts = context.collect_query_ranges(wave, |&(lo, hi)| run(lo, hi, remaining))?;
+            for (part, d) in parts {
+                let remaining = retain.map_or(usize::MAX, |limit| limit.saturating_sub(ids.len()));
+                ids.extend(part.into_iter().take(remaining));
+                total.eligible_headers += d.eligible_headers;
+                total.header_accepted += d.header_accepted;
+                total.header_rejected += d.header_rejected;
+                total.replayed_records += d.replayed_records;
+                *total.annotation_payload_records.get_or_insert(0) += d.annotation_payload_records.unwrap_or(0);
+                *total.annotation_topology_records.get_or_insert(0) += d.annotation_topology_records.unwrap_or(0);
+                total.matches += d.matches;
+            }
         }
         cancel.check()?;
         Ok((ids, total))
@@ -550,6 +651,14 @@ impl<'db> NativeQuerySession<'db> {
     /// Exact query membership count, without ranking or collecting witnesses.
     pub fn count(&self, query: &q::Query, cancel: q::Cancellation<'_>) -> Result<u64> {
         let selection = query.clone().with_sort(q::Sort::Id);
+        if Self::scalar_metadata(&selection) {
+            Self::validate_scope(&selection)?;
+            let plan = q::CompiledMetadata::new(&selection, &self.capabilities())?;
+            return Ok(self
+                .scalar_range(&plan, selection.eligibility(), 1, self.db.records(), Some(0), cancel)?
+                .1
+                .matches);
+        }
         self.page(&selection, &q::PageRequest::count_only(), cancel)?
             .exact_total
             .ok_or_else(|| q::QueryError::Backend("native query execution").into())
@@ -1569,17 +1678,41 @@ impl q::MetadataView for View<'_, '_> {
         }
     }
     fn eco_code(&self) -> q::Fact<q::EcoCode> {
-        if self.header.kind() != RecordKind::Game {
+        q::MetadataView::eco_code(&ScalarFacts(self.header))
+    }
+    fn date(&self) -> q::Fact<q::PartialDate> {
+        q::MetadataView::date(&ScalarFacts(self.header))
+    }
+    fn score(&self) -> q::Fact<q::Score> {
+        q::MetadataView::score(&ScalarFacts(self.header))
+    }
+    fn time_control_flags(&self) -> q::Fact<u8> {
+        self.flags
+    }
+    fn number(&self, f: q::NumberField) -> q::Fact<u32> {
+        q::MetadataView::number(&ScalarFacts(self.header), f)
+    }
+}
+
+// Read scalar facts directly from native headers. The canonical shared
+// evaluator owns all comparison, presence, negation and Boolean semantics.
+struct ScalarFacts<H: Head>(H);
+impl<H: Head> q::MetadataView for ScalarFacts<H> {
+    fn text(&self, _: q::TextField) -> q::Fact<&str> {
+        q::Fact::Unsupported
+    }
+    fn eco_code(&self) -> q::Fact<q::EcoCode> {
+        if self.0.kind() != RecordKind::Game {
             return q::Fact::Missing;
         }
-        match self.header.eco() {
+        match self.0.eco() {
             Eco::Code { code, sub } => q::Fact::Value(q::EcoCode { code, sub: Some(sub) }),
             Eco::None | Eco::Chess960(_) => q::Fact::Missing,
             Eco::Invalid(_) => q::Fact::Undecodable,
         }
     }
     fn date(&self) -> q::Fact<q::PartialDate> {
-        let d = self.header.played_date();
+        let d = self.0.played_date();
         q::date_fact(
             (d.year() != 0).then_some(d.year()),
             // Zero is the native unknown marker. Pass every nonzero
@@ -1590,10 +1723,10 @@ impl q::MetadataView for View<'_, '_> {
     }
     fn score(&self) -> q::Fact<q::Score> {
         use cbvault_format::game::GameResult as R;
-        if self.header.kind() == RecordKind::Text {
+        if self.0.kind() == RecordKind::Text {
             return q::Fact::Missing;
         }
-        q::Fact::Value(match self.header.result() {
+        q::Fact::Value(match self.0.result() {
             R::WhiteWins | R::WhiteWinsForfeit => q::Score::WhiteWin,
             R::BlackWins | R::BlackWinsForfeit => q::Score::BlackWin,
             R::Draw | R::DrawForfeit => q::Score::Draw,
@@ -1601,9 +1734,6 @@ impl q::MetadataView for View<'_, '_> {
             R::Line => q::Score::Unfinished,
             R::Unknown(_) => return q::Fact::Undecodable,
         })
-    }
-    fn time_control_flags(&self) -> q::Fact<u8> {
-        self.flags
     }
     fn number(&self, f: q::NumberField) -> q::Fact<u32> {
         if f == q::NumberField::Year {
@@ -1615,16 +1745,16 @@ impl q::MetadataView for View<'_, '_> {
             };
         }
         if f == q::NumberField::ReportedMainlineMoves {
-            return if self.header.kind() == RecordKind::Text {
+            return if self.0.kind() == RecordKind::Text {
                 q::Fact::Missing
             } else {
-                u32::try_from(self.header.move_count()).map_or(q::Fact::Undecodable, q::Fact::Value)
+                u32::try_from(self.0.move_count()).map_or(q::Fact::Undecodable, q::Fact::Value)
             };
         }
-        if self.header.kind() != RecordKind::Game {
+        if self.0.kind() != RecordKind::Game {
             return q::Fact::Missing;
         }
-        let (w, b) = self.header.elo();
+        let (w, b) = self.0.elo();
         let v = match f {
             q::NumberField::WhiteElo => w,
             q::NumberField::BlackElo => b,

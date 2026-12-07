@@ -1589,21 +1589,26 @@ impl Database {
 // Shared v2 header window. Mapped data is borrowed; positioned reads use
 // the caller's reusable scratch buffer. Returned headers own their bytes so
 // they can outlive the window (e.g. in named search results).
-struct V2HeaderWindow<'a> {
+pub(crate) struct V2HeaderWindow<'a> {
     first: u32,
     bytes: &'a [[u8; cbvault_format::twocbh::RECORD_SIZE]],
 }
 
 impl V2HeaderWindow<'_> {
     #[inline]
-    fn get(&self, id: u32) -> Option<cbvault_format::twocbh::GameHeader> {
+    pub(crate) fn get(&self, id: u32) -> Option<cbvault_format::twocbh::GameHeader> {
         let i = id.checked_sub(self.first)? as usize;
         self.bytes.get(i).map(|b| cbvault_format::twocbh::GameHeader::from_bytes(id, b))
     }
 }
 
 impl Database {
-    fn v2_header_window<'a>(&'a self, first: u32, last: u32, scratch: &'a mut Vec<u8>) -> Result<V2HeaderWindow<'a>> {
+    pub(crate) fn v2_header_window<'a>(
+        &'a self,
+        first: u32,
+        last: u32,
+        scratch: &'a mut Vec<u8>,
+    ) -> Result<V2HeaderWindow<'a>> {
         use cbvault_format::twocbh::RECORD_SIZE;
         let headers =
             self.header_source().as_twocbh().ok_or_else(|| Error::corrupt(self.base(), 0, "not a v2 header file"))?;
