@@ -192,7 +192,7 @@ impl LogicalScratch {
         if h.is_deleted() || !matches!(kind, RecordKind::Game | RecordKind::Analysis) {
             return Err(Error::Invalid("native record is not playable".into()));
         }
-        let meta = db.metadata(id).map_err(format_error)?;
+        let mut meta = db.metadata(id).map_err(format_error)?;
         let d = meta.played_date;
         let month = (d.month() != 0).then_some(d.month());
         let day = (d.day() != 0).then_some(d.day());
@@ -249,19 +249,21 @@ impl LogicalScratch {
         let player = |p: &Player| {
             if p.last.is_empty() { p.first.clone() } else { p.pgn() }
         };
-        let source = meta.source.as_ref().and_then(|s| named(s.title.clone()));
-        let annotator = meta.annotator.clone().and_then(named);
+        let source = meta.source.take().and_then(|s| named(s.title));
+        let annotator = meta.annotator.take().and_then(named);
+        let flags = if h.as_twocbh().is_some() { meta.tournament.as_ref().map(|t| t.event_type) } else { None };
+        let (event, site) = meta.tournament.take().map(|t| (named(t.title), named(t.place))).unwrap_or_default();
         let m = metadata(h);
         let mut tags = std::collections::BTreeMap::new();
-        if let Some(title) = meta.analysis_title.as_ref().filter(|t| !t.is_empty()) {
-            tags.insert("AnalysisTitle".into(), title.clone());
+        if let Some(title) = meta.analysis_title.take().filter(|t| !t.is_empty()) {
+            tags.insert("AnalysisTitle".into(), title);
         }
         let header = Header {
             id: GameId(u64::from(id)),
             white: entity(meta.white.as_ref().map(player)),
             black: entity(meta.black.as_ref().map(player)),
-            event: entity(meta.tournament.as_ref().map(|t| t.title.clone())),
-            site: entity(meta.tournament.as_ref().map(|t| t.place.clone())),
+            event: entity(event),
+            site: entity(site),
             date: m.date,
             white_elo: m.white_elo,
             black_elo: m.black_elo,
@@ -391,16 +393,12 @@ impl LogicalScratch {
         {
             return Err(Error::Corrupt("annotation coverage accounting".into()));
         }
-        let parts = |p: &Player| NameParts {
-            last: (!p.last.is_empty()).then(|| p.last.clone()),
-            first: (!p.first.is_empty()).then(|| p.first.clone()),
-        };
+        let parts = |p: Player| NameParts { last: named(p.last), first: named(p.first) };
         let names =
-            [meta.white.as_ref().map(parts).unwrap_or_default(), meta.black.as_ref().map(parts).unwrap_or_default()];
+            [meta.white.take().map(parts).unwrap_or_default(), meta.black.take().map(parts).unwrap_or_default()];
         use crate::query::native::{ScalarFacts, native_time_controls};
         use chessdb::metadata::{Fact, MetadataView, ProvenanceSchema, SourceProvenance};
         let scalar = ScalarFacts(h);
-        let flags = if h.as_twocbh().is_some() { meta.tournament.as_ref().map(|t| t.event_type) } else { None };
         // Schema record-facts revision 1: mask, native game ID (LE u64),
         // result byte, ECO (LE u16), event flags. Absent fields zero-filled.
         // The source slot is separately scoped in SourceProvenance.
@@ -422,7 +420,7 @@ impl LogicalScratch {
         let attributes = RecordAttributes {
             kind,
             names,
-            author: meta.author.as_ref().map(parts),
+            author: meta.author.take().map(parts),
             annotator,
             source,
             score: scalar.score(),
