@@ -432,6 +432,61 @@ fn canonical_nested_sibling_and_terminal_attachments() {
                 assert_eq!((&m.variation[..], m.ply), (path, ply));
             }
             assert!(db.resolve_annotation_move(1, 10).unwrap().is_none());
+            use cbvault::bridge::AnnotationAttachment;
+            use cbvault_format::game::annotations::Annotation;
+            let mut seen = 0usize;
+            let read = db
+                .visit_resolved_annotation_facts(
+                    1,
+                    &mut Vec::new(),
+                    |fact, target| {
+                        let Annotation::Text { before, language, text } = fact.annotation else {
+                            panic!("text expected")
+                        };
+                        assert_eq!(language, 0);
+                        match fact.attachment {
+                            AnnotationAttachment::Record => {
+                                assert!(target.is_none());
+                                assert_eq!(text, b"index -1");
+                            }
+                            AnnotationAttachment::StoredMove(i) => {
+                                assert_eq!(before, i % 2 == 0);
+                                assert_eq!(text, format!("index {i}").as_bytes());
+                                if i == 10 {
+                                    assert!(target.is_none());
+                                } else {
+                                    let target = target.unwrap();
+                                    assert_eq!((target.variation.as_slice(), target.ply), expected[i as usize]);
+                                    assert_eq!(target.stored_index, i);
+                                }
+                            }
+                        }
+                        seen += 1;
+                        Ok(())
+                    },
+                    c,
+                )
+                .unwrap();
+            assert_eq!(seen, 12);
+            assert_eq!(read, cbvault::bridge::AnnotationRead::Present(12));
+            let calls = std::sync::atomic::AtomicUsize::new(0);
+            let stop = || calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 2;
+            assert!(matches!(
+                db.visit_resolved_annotation_facts(1, &mut Vec::new(), |_, _| Ok(()), q::Cancellation(Some(&stop))),
+                Err(NativeQueryError::Contract(q::QueryError::Cancelled))
+            ));
+            let calls = std::sync::atomic::AtomicUsize::new(0);
+            let stop = || calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 2;
+            assert!(matches!(
+                db.visit_variations_cancellable(
+                    chessdb::GameId(1),
+                    &mut cbvault::bridge::GameBuf::new(),
+                    |_, _| Ok(()),
+                    q::Cancellation(Some(&stop))
+                ),
+                Err(NativeQueryError::Contract(q::QueryError::Cancelled))
+            ));
+
             let count = |scope, criterion| s.count(&q::Query::new(atom(scope, criterion)), c).unwrap();
             assert_eq!(count(Scope::MainlineMove, text("index 4")), 1);
             assert_eq!(count(Scope::VariationMove, text("index 4")), 0);

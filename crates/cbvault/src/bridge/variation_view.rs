@@ -16,6 +16,7 @@ struct Lines<'a, F> {
     pending: Vec<Vec<u32>>,
     local: u32,
     error: Option<Error>,
+    cancel: chessdb::query::Cancellation<'a>,
 }
 impl<F: FnMut(&[u32], VariationLine<'_>) -> Result<()>> Lines<'_, F> {
     fn fail(&mut self, reason: &str) {
@@ -60,6 +61,10 @@ impl<F: FnMut(&[u32], VariationLine<'_>) -> Result<()>> MoveSink for Lines<'_, F
             self.fail("variation path limit or alternative overflow");
             return;
         };
+        if self.pending.len() >= 256 {
+            self.fail("variation pending limit");
+            return;
+        }
         self.pending.push(path);
     }
     fn resume(&mut self) {
@@ -75,7 +80,7 @@ impl<F: FnMut(&[u32], VariationLine<'_>) -> Result<()>> MoveSink for Lines<'_, F
         self.local = 0;
     }
     fn stopped(&self) -> bool {
-        self.error.is_some()
+        self.error.is_some() || self.cancel.check().is_err()
     }
     fn wants_variation_caches(&self) -> bool {
         false
@@ -87,6 +92,33 @@ impl BorrowedVariations for Database {
         id: GameId,
         scratch: &mut GameBuf,
         visit: impl FnMut(&[u32], VariationLine<'_>) -> Result<()>,
+    ) -> Result<()> {
+        self.walk_variations(id, scratch, visit, chessdb::query::Cancellation::default())
+    }
+}
+impl Database {
+    /// Borrow each complete alternative with cancellation during native move replay.
+    /// Delivery order is not a tree order; callers must use the canonical paths.
+    /// A visitor or cancellation failure invalidates the delivered prefix.
+    pub fn visit_variations_cancellable(
+        &self,
+        id: GameId,
+        scratch: &mut GameBuf,
+        visit: impl FnMut(&[u32], VariationLine<'_>) -> Result<()>,
+        cancel: chessdb::query::Cancellation<'_>,
+    ) -> std::result::Result<(), crate::query::NativeQueryError> {
+        cancel.check()?;
+        self.walk_variations(id, scratch, visit, cancel)?;
+        cancel.check()?;
+        Ok(())
+    }
+
+    fn walk_variations(
+        &self,
+        id: GameId,
+        scratch: &mut GameBuf,
+        visit: impl FnMut(&[u32], VariationLine<'_>) -> Result<()>,
+        cancel: chessdb::query::Cancellation<'_>,
     ) -> Result<()> {
         let native = u32::try_from(id).map_err(|_| Error::corrupt(self.base(), 0, "record id outside native range"))?;
         let h = self.header_ref(native)?;
@@ -102,9 +134,12 @@ impl BorrowedVariations for Database {
             pending: Vec::new(),
             local: 0,
             error: None,
+            cancel,
         };
         SelectedReplay::new(self).walk(h, &mut sink)?;
-        sink.emit();
+        if cancel.check().is_ok() {
+            sink.emit();
+        }
         if let Some(e) = sink.error {
             return Err(e);
         }

@@ -86,6 +86,57 @@ impl Database {
         self.visit_annotation_facts_for_header(&h, scratch, visit, || Ok(()))
     }
 
+    /// Visit native annotation payloads together with resolved move identity.
+    ///
+    /// Unlike the logical query visitor this retains language, all three
+    /// symbol slots and raw unsupported payloads. Record-level facts have
+    /// no move; an unresolved stored-move attachment is explicitly None.
+    /// A successful return means the complete referenced frame was read.
+    /// Cancellation is checked during frame processing and selective replay.
+    pub fn visit_resolved_annotation_facts(
+        &self,
+        id: u32,
+        scratch: &mut Vec<u8>,
+        mut visit: impl FnMut(
+            AnnotationFact<'_>,
+            Option<&ResolvedAnnotationMove>,
+        ) -> std::result::Result<(), crate::query::NativeQueryError>,
+        cancel: q::Cancellation<'_>,
+    ) -> std::result::Result<AnnotationRead, crate::query::NativeQueryError> {
+        use crate::query::NativeQueryError as E;
+        cancel.check()?;
+        let h = self.header_ref(id)?;
+        if h.is_deleted() {
+            return Err(q::QueryError::Invalid("inactive record").into());
+        }
+        let read = self.visit_prepared_annotation_facts(
+            &h,
+            scratch,
+            true,
+            |indices| {
+                let resolved = self
+                    .resolve_annotation_indices(&mut SelectedReplay::new(self), &h, indices, cancel)
+                    .map_err(|e| match e {
+                        ResolveError::Native(e) => E::Database(e),
+                        ResolveError::Contract(e) => E::Contract(e),
+                    })?;
+                Ok::<_, E>((indices.to_vec(), resolved))
+            },
+            |fact, (indices, resolved)| {
+                let target = match fact.attachment {
+                    AnnotationAttachment::Record => None,
+                    AnnotationAttachment::StoredMove(index) => {
+                        indices.binary_search(&index).ok().and_then(|i| resolved[i].as_ref())
+                    }
+                };
+                visit(fact, target)
+            },
+            || Ok::<_, E>(cancel.check()?),
+        )?;
+        cancel.check()?;
+        Ok(read)
+    }
+
     // One validated reader for raw facts and shared logical predicates. The
     // header is already available during a scan; do not read it twice.
     pub(crate) fn visit_annotation_facts_for_header<E: From<Error>>(

@@ -1,3 +1,8 @@
+# 0.5.1 development — direct native conversion facts
+
+- Cancellable borrowed variation traversal.
+- Resolved native annotation payload visitation retains language, symbol slots, provenance and unresolved attachment identity.
+
 # Changelog
 
 ## [0.5.0] — coordinated ChessDB foundation (candidate)
