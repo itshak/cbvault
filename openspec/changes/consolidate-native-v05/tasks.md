@@ -7,6 +7,6 @@
 - [x] Gate publication by exact revision, manual approval, protected environment and registry-only dependencies.
 - [x] Coordinate missing portable predicates with P0 and remove legacy metadata, Position and Material entry points after CLI migration.
 - [ ] Qualify full corruption policy and every preserved search capability through the single canonical executor.
-- [ ] Finish exact-revision public 25k/100k comparisons and six-platform CI.
+- [x] Finish exact-revision public 25k/100k comparisons and six-platform CI (21f4a07; runs 47777865196 and 47777865206).
 - [ ] Rehearse all four registry archives and external consumers against qualified published dependency versions and exact locks.
 - [ ] Receive P0 acceptance and explicit owner authorization before merge or publication.

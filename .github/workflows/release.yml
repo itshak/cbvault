@@ -11,6 +11,16 @@ on:
         description: Enter PUBLISH to authorize publication of the selected release tag
         required: true
         type: string
+      registry_rehearsal_run:
+        description: Successful registry-only rehearsal run on this exact revision
+        required: true
+        type: string
+      cargo_auth:
+        description: Registry authentication
+        type: choice
+        options: [token, trusted]
+        default: token
+
 
 permissions:
   contents: read
@@ -23,6 +33,7 @@ jobs:
     environment: crates-io
     permissions:
       contents: write
+      actions: read
       id-token: write
     steps:
       - uses: actions/checkout@v4
@@ -40,13 +51,18 @@ jobs:
         id: version
         env:
           APPROVED_REVISION: ${{ inputs.revision }}
+          REHEARSAL_RUN: ${{ inputs.registry_rehearsal_run }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$APPROVED_REVISION"
-          if test -f openspec/changes/consolidate-native-v05/tasks.md && grep -qE '^-[[:space:]]+\[ \]' openspec/changes/consolidate-native-v05/tasks.md; then
-            echo "::error::Native 0.5 consolidation has unfinished release gates"
-            exit 1
-          fi
+          # Require the successful nonpublishing archive rehearsal of this
+          # exact commit, not a stale checklist or prior development receipt.
+          [[ "$REHEARSAL_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REHEARSAL_RUN" |
+            jq -e --arg sha "$APPROVED_REVISION" '.head_sha==$sha and .conclusion=="success" and .path==".github/workflows/registry-rehearsal.yml"'
+          gh run download "$REHEARSAL_RUN" -n registry-only-rehearsal -D "$RUNNER_TEMP/approved"
+          jq -e --arg sha "$APPROVED_REVISION" '.passed==true and .revision==$sha and .mode=="registry-upstream" and (.packages|length)==4' "$RUNNER_TEMP/approved/package-qualification.json"
           # Registry releases may never ship experimental git dependencies.
           python3 - <<'PYVERIFY'
           import pathlib, tomllib
@@ -185,6 +201,10 @@ jobs:
           python3 scripts/rehearse-release-packages.py \
             --archives target/package --version "${{ steps.version.outputs.VERSION }}" \
             --revision "$(git rev-parse HEAD)" --report "$RUNNER_TEMP/package-qualification.json"
+          jq -S '.packages|map({name,sha256})|sort_by(.name)' "$RUNNER_TEMP/approved/package-qualification.json" > "$RUNNER_TEMP/approved.sha.json"
+          jq -S '.packages|map({name,sha256})|sort_by(.name)' "$RUNNER_TEMP/package-qualification.json" > "$RUNNER_TEMP/reproduced.sha.json"
+          cmp "$RUNNER_TEMP/approved.sha.json" "$RUNNER_TEMP/reproduced.sha.json"
+
       - name: Retain archive rehearsal evidence
         if: steps.version.outputs.PUBLISH == 'true'
         uses: actions/upload-artifact@v4
@@ -192,14 +212,14 @@ jobs:
           name: cbvault-registry-rehearsal
           path: ${{ runner.temp }}/package-qualification.json
       - name: Obtain temporary crates.io token
-        if: steps.version.outputs.PUBLISH == 'true'
+        if: steps.version.outputs.PUBLISH == 'true' && inputs.cargo_auth == 'trusted'
         id: crates-token
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - name: Publish to crates.io
         if: steps.version.outputs.PUBLISH == 'true'
         run: |
           if [ -z "${CARGO_REGISTRY_TOKEN:-}" ]; then
-            echo "::error::Trusted Publishing token unavailable."
+            echo "::error::Registry authentication unavailable."
             exit 1
           fi
           VERSION="${{ steps.version.outputs.VERSION }}"
@@ -262,7 +282,7 @@ jobs:
             cmp "$RUNNER_TEMP/verified-packages/$crate-$VERSION.crate" "$published_archive"
           done
         env:
-          CARGO_REGISTRY_TOKEN: ${{ steps.crates-token.outputs.token }}
+          CARGO_REGISTRY_TOKEN: ${{ inputs.cargo_auth == 'token' && secrets.CARGO_REGISTRY_TOKEN || steps.crates-token.outputs.token }}
 
       # GitHub's standard GITHUB_TOKEN may not have repository-administration
       # permission. When available, REPO_ADMIN_TOKEN can update the About field;
