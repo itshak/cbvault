@@ -57,3 +57,43 @@ correction is retained but original private 90 names and 134 annotators
 still require authorized local verification. No production reader change
 in this checkpoint, no release or merge, no archive. Full six-platform,
 rich/scale and paired performance qualification remain open.
+
+## Independent source-tree adjudication
+
+The original public generated PGN is available locally, with both compressed
+and uncompressed hashes matching corpus-manifest.json. Downloaded the native
+smoke archive and verified every companion against native-manifest.json.
+The public CI run 47931138136 contains all 276 distinct discrepant slots.
+Using python-chess 1.11.2 (test-only), independently construct each source
+PGN ordered tree and compare its canonical SHA-256 to both worker outputs.
+All 276 match CBVault and none match Brett. Then read the original native
+frame offsets and markers: the LIFO physical line traversal matches every
+source path and line length. Model Brett's insert(1) on each successive
+sibling using the independently verified source move identities. This
+reproduces all 276 Brett hashes; replacing insert(1) with append reproduces
+all 276 source/CBVault hashes. This is a test of native branch ordering, not
+an independent implementation of native move-word translation. The earlier
+171 branch-move and 105 branch-path differences have the same cause.
+
+Exact upstream source: Brett 61cf21fa src/twocbh/moves.rs, Parser::parse_line
+and append_node. The branch recursion already consumes lines in LIFO
+marker order; a first-move alternative can be a sibling of an alternative
+already attached to the same parent. Inserting each such child at index 1
+reverses the sibling chain. Candidate correction for upstream review:
+preserve physical sibling traversal order by appending children; qualify the
+real patched upstream worker against the entire population and test all
+annotation attachment and ordering semantics. No production CBVault decoder
+change is warranted for these 276 records. The model is not a compiled Brett
+patch, and full patched-worker qualification is still outstanding.
+
+Reproduce with Python chess==1.11.2 and zstd, the pinned public source
+realistic-25000.pgn.zst, verified extracted native directory, and 2cbh.json
+from run 47931138136:
+
+    python scripts/brett-qualification/source_tree_oracle.py --source ORIGINAL.pgn.zst --native VERIFIED_NATIVE_DIR --comparison 2cbh.json --report source-tree-oracle.json
+
+The per-slot verdict and exact input/output hashes are retained under
+evidence/47931138136/source-tree-oracle.json. The original source remains
+local; it is public-source generated data, not proprietary Mega data.
+No outreach, release, merge or archive. Other private and native annotation
+coverage and performance gates remain open.
