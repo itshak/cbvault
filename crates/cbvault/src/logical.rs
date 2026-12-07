@@ -39,13 +39,10 @@ fn metadata(h: crate::bridge::GameHeaderRef<'_>) -> NativeMetadata {
     }
 }
 
-/// Map native kinds explicitly. Deleted records have precedence over payload
-/// type, and unknown kinds are never converted into live games.
+/// Body kind is independent of deletion status. Unknown kinds are never
+/// converted into live games.
 pub fn record_kind(h: &crate::bridge::GameHeaderRef<'_>) -> records::RecordKind {
     use cbvault_format::game::RecordKind as Native;
-    if h.is_deleted() {
-        return records::RecordKind::Inactive;
-    }
     match h.kind() {
         Native::Game => records::RecordKind::Game,
         Native::Analysis => records::RecordKind::Analysis,
@@ -192,7 +189,7 @@ impl LogicalScratch {
 
         let h = db.header_ref(id).map_err(format_error)?;
         let kind = record_kind(&h);
-        if !matches!(kind, RecordKind::Game | RecordKind::Analysis) {
+        if h.is_deleted() || !matches!(kind, RecordKind::Game | RecordKind::Analysis) {
             return Err(Error::Invalid("native record is not playable".into()));
         }
         let meta = db.metadata(id).map_err(format_error)?;
@@ -482,8 +479,13 @@ pub(crate) fn stream_open_database(
         cancel.check()?;
         let h = db.header_ref(id).map_err(format_error)?;
         let kind = record_kind(&h);
-        catalogue.observe(kind)?;
-        if scope.accepts(kind) {
+        let state = if h.is_deleted() {
+            chessdb::lifecycle::RecordState::MarkedDeleted
+        } else {
+            chessdb::lifecycle::RecordState::Active
+        };
+        catalogue.observe_state(Some(kind), state)?;
+        if state == chessdb::lifecycle::RecordState::Active && scope.accepts(kind) {
             visit(reader.read(GameId::from(id), cancel)?)?;
             catalogue.delivered()?;
         }

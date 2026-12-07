@@ -102,7 +102,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 [[package]]
 name = "chessdb"
 version = "0.2.1"
-source = "git+https://github.com/itshak/chessdb.git?rev=88aa7d82a6851cd25f5b712236cf07dae3a27fc6#88aa7d82a6851cd25f5b712236cf07dae3a27fc6"
+source = "git+https://github.com/itshak/chessdb.git?rev=9fbcb16882f4b3f967b1299a9bbcb98453e3647c#9fbcb16882f4b3f967b1299a9bbcb98453e3647c"
 dependencies = [
  "gigachess",
  "serde",
