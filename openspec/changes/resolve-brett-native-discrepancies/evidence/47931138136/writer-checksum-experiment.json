@@ -1,0 +1,89 @@
+{
+  "modern.2cbh": {
+    "headers": {
+      "exit": 0,
+      "records": 2,
+      "errors": 0,
+      "record_errors": []
+    },
+    "tree": {
+      "exit": 0,
+      "records": 2,
+      "errors": 0,
+      "record_errors": []
+    },
+    "expected_tree_observed": true,
+    "expected_tree_slots": [
+      {
+        "slot": 1,
+        "equal": true,
+        "expected": ":e2e4,e7e5,g1f3,b8c6;1.0:c7c5,g1f3",
+        "observed": ":e2e4,e7e5,g1f3,b8c6;1.0:c7c5,g1f3"
+      },
+      {
+        "slot": 2,
+        "equal": true,
+        "expected": ":e2e4,e7e5,g1f3,b8c6,f1c4,f8c5,e1h1",
+        "observed": ":e2e4,e7e5,g1f3,b8c6,f1c4,f8c5,e1h1"
+      }
+    ],
+    "unexpected_slots": [],
+    "pgn": {
+      "exit": 0,
+      "records": 2,
+      "errors": 0,
+      "record_errors": []
+    },
+    "annotation_presence": {
+      "comment": false,
+      "branch_comment": false,
+      "clock": false,
+      "nag": false
+    },
+    "metadata": {
+      "white": true,
+      "black": true,
+      "annotator": false
+    }
+  },
+  "sidecar.2cbh": {
+    "headers": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0,
+      "record_errors": []
+    },
+    "tree": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0,
+      "record_errors": []
+    },
+    "expected_tree_slots": [
+      {
+        "slot": 1,
+        "equal": true,
+        "expected": ":e2e4,e7e5;1.0:c7c5",
+        "observed": ":e2e4,e7e5;1.0:c7c5"
+      }
+    ],
+    "unexpected_slots": [],
+    "pgn": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0,
+      "record_errors": []
+    },
+    "annotation_presence": {
+      "comment": false,
+      "branch_comment": false,
+      "clock": false,
+      "nag": false
+    },
+    "metadata": {
+      "white": false,
+      "black": false,
+      "annotator": false
+    }
+  }
+}

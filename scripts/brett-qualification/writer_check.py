@@ -44,6 +44,19 @@ for db in sorted(a.fixtures.glob("*.cbh")) + sorted(a.fixtures.glob("*.2cbh")):
                         "modern.2cbh":":e2e4,e7e5,g1f3,b8c6;1.0:c7c5,g1f3"}
             if db.name in expected:
                 cell["expected_tree_observed"] = any(row.split("\t",1)[1] == expected[db.name] for row in rows)
+            expected_slots = {
+                "modern.2cbh": {1: expected["modern.2cbh"], 2: expected["classic-10.cbh"]},
+                "sidecar.2cbh": {1: ":e2e4,e7e5;1.0:c7c5"},
+            }
+            if db.name in expected_slots:
+                actual = {int(row.split("\t", 1)[0]): row.split("\t", 1)[1] for row in rows}
+                cell["expected_tree_slots"] = [
+                    {"slot": slot, "equal": actual.get(slot) == tree, "expected": tree,
+                     "observed": actual.get(slot)}
+                    for slot, tree in expected_slots[db.name].items()
+                ]
+                cell["unexpected_slots"] = sorted(actual.keys() - expected_slots[db.name].keys())
+
     if db.suffix == ".cbh":
         entity = {}
         for ext in ("cbp","cbt","cbc","cbs"):
