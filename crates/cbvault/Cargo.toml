@@ -21,7 +21,8 @@ keywords = ["chess", "chessbase", "pgn", "2cbh", "ctg"]
 categories = ["games", "parser-implementations"]
 
 [dependencies]
-chessdb = "0.2.0"
+chessdb = { version = "0.2.1", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
 cbvault-format.workspace = true
 cbvault-chess.workspace = true
 gigachess.workspace = true

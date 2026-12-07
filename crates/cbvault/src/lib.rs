@@ -77,3 +77,6 @@ pub mod query;
 pub mod replay;
 
 pub use bridge::stem_of;
+
+/// Canonical owned logical record reading and explicit projection coverage.
+pub mod logical;

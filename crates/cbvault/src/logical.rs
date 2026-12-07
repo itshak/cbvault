@@ -1,0 +1,459 @@
+//! Direct native logical record reading; no destination-engine or PGN dependency.
+use crate::bridge::Database;
+use chessdb::{query, record::*};
+use std::path::Path;
+/// Canonical metadata available from the same native record, without a second
+/// open or header lookup. Format-specific result/eco codes are not preserved
+/// by the mainline projection.
+#[derive(Clone, Debug)]
+struct NativeMetadata {
+    pub date: PartialDate,
+    pub white_elo: Option<u16>,
+    pub black_elo: Option<u16>,
+    pub result: GameResult,
+    pub eco: Option<String>,
+    pub round: Option<String>,
+}
+fn metadata(h: crate::bridge::GameHeaderRef<'_>) -> NativeMetadata {
+    let d = h.played_date();
+    let (white, black) = h.elo();
+    let rating = |x: i32| u16::try_from(x).ok().filter(|&x| x > 0);
+    let (round, sub) = h.round();
+    NativeMetadata {
+        date: PartialDate {
+            year: (d.year() != 0).then_some(d.year()),
+            month: (1..=12).contains(&d.month()).then_some(d.month()),
+            day: (1..=31).contains(&d.day()).then_some(d.day()),
+        },
+        white_elo: rating(white),
+        black_elo: rating(black),
+        result: match h.result().field() {
+            0 | 4 => GameResult::BlackWin,
+            1 | 5 => GameResult::Draw,
+            2 | 6 => GameResult::WhiteWin,
+            3 => GameResult::Unfinished,
+            _ => GameResult::Unknown,
+        },
+        eco: h.eco().pgn(),
+        round: (round > 0).then(|| if sub > 0 { format!("{round}.{sub}") } else { round.to_string() }),
+    }
+}
+
+/// Map native kinds explicitly. Deleted records have precedence over payload
+/// type, and unknown kinds are never converted into live games.
+pub fn record_kind(h: &crate::bridge::GameHeaderRef<'_>) -> records::RecordKind {
+    use cbvault_format::game::RecordKind as Native;
+    if h.is_deleted() {
+        return records::RecordKind::Inactive;
+    }
+    match h.kind() {
+        Native::Game => records::RecordKind::Game,
+        Native::Analysis => records::RecordKind::Analysis,
+        Native::Text => records::RecordKind::GuidingText,
+        Native::Unknown(_) => records::RecordKind::NonPlayable,
+    }
+}
+
+/// Observable coverage of the current logical projection. Counts describe
+/// native items, not a claim of lossless ChessBase round-trip.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NativeCoverage {
+    /// Number of native annotation facts observed.
+    pub source_items: u64,
+    /// Native text facts represented in the logical game.
+    pub text_items: u64,
+    /// Native symbol facts represented as NAG values.
+    pub symbol_items: u64,
+    /// Native facts without a logical representation.
+    pub unrepresented_items: u64,
+    /// Counts of unrepresented native facts by code.
+    pub unsupported_codes: std::collections::BTreeMap<u16, u64>,
+    /// Facts whose stored move could not be resolved.
+    pub unresolved_attachments: u64,
+    /// Record-level text stored as initial comments.
+    pub record_text_relocated: u64,
+    /// Text facts whose language label was not retained.
+    pub language_labels_not_stored: u64,
+    /// Symbol facts whose distinct native roles were not retained.
+    pub symbol_roles_not_stored: u64,
+    /// Text facts decoded using a non-UTF-8 fallback.
+    pub text_decoding_fallback: u64,
+    /// This logical schema does not represent all native header/entity facts.
+    pub metadata_coverage_incomplete: bool,
+}
+impl NativeCoverage {
+    /// Combine coverage from disjoint delivered records.
+    pub fn accumulate(&mut self, other: &Self) {
+        self.source_items += other.source_items;
+        self.text_items += other.text_items;
+        self.symbol_items += other.symbol_items;
+        self.unrepresented_items += other.unrepresented_items;
+        self.unresolved_attachments += other.unresolved_attachments;
+        self.record_text_relocated += other.record_text_relocated;
+        self.language_labels_not_stored += other.language_labels_not_stored;
+        self.symbol_roles_not_stored += other.symbol_roles_not_stored;
+        self.text_decoding_fallback += other.text_decoding_fallback;
+        self.metadata_coverage_incomplete |= other.metadata_coverage_incomplete;
+        for (&code, &n) in &other.unsupported_codes {
+            *self.unsupported_codes.entry(code).or_default() += n;
+        }
+    }
+}
+/// A playable projection together with its mandatory coverage receipt.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct NativeRecord {
+    /// Canonical owned playable record.
+    pub record: records::PlayableRecord,
+    /// Mandatory coverage of the native projection.
+    pub coverage: NativeCoverage,
+}
+fn native_error(e: crate::query::NativeQueryError) -> Error {
+    match e {
+        crate::query::NativeQueryError::Contract(query::QueryError::Cancelled) => Error::Cancelled,
+        e => Error::Corrupt(e.to_string()),
+    }
+}
+fn line_at_mut<'a>(mut line: &'a mut Line, path: &[u32]) -> Option<&'a mut Line> {
+    if !path.len().is_multiple_of(2) {
+        return None;
+    }
+    for pair in path.chunks_exact(2) {
+        line = line.moves.get_mut(pair[0] as usize)?.alternatives.get_mut(pair[1] as usize)?;
+    }
+    Some(line)
+}
+fn native_node(word: u16) -> Node {
+    Node { word, annotation: Annotation { before: vec![], after: vec![], nags: vec![] }, alternatives: vec![] }
+}
+/// Reusable per-record reader; all native traversal and annotation
+/// attachment resolution occurs without PGN serialization or parsing.
+pub struct NativeRecordReader<'db> {
+    db: &'db Database,
+    moves: crate::bridge::GameBuf,
+    annotations: Vec<u8>,
+}
+impl<'db> NativeRecordReader<'db> {
+    /// Create a reader with reusable per-record scratch buffers.
+    pub fn new(db: &'db Database) -> Self {
+        Self { db, moves: crate::bridge::GameBuf::new(), annotations: Vec::new() }
+    }
+    /// Decode one playable record and its coverage using the existing scratch.
+    pub fn read(&mut self, id: GameId, cancel: &Cancel) -> Result<NativeRecord> {
+        let id = u32::try_from(id).map_err(|_| Error::NotFound)?;
+        if id == 0 || id > self.db.records() {
+            return Err(Error::NotFound);
+        }
+        use crate::bridge::AnnotationAttachment;
+        use cbvault_format::game::{
+            Eco, Player,
+            annotations::{Annotation as A, decode, language},
+        };
+        use records::*;
+        use std::collections::BTreeMap;
+        let db = self.db;
+        cancel.check()?;
+        let h = db.header_ref(id).map_err(|e| Error::Corrupt(e.to_string()))?;
+        let kind = record_kind(&h);
+        if !matches!(kind, RecordKind::Game | RecordKind::Analysis) {
+            return Err(Error::Invalid("native record is not playable".into()));
+        }
+        let meta = db.metadata(id).map_err(|e| Error::Corrupt(e.to_string()))?;
+        let d = meta.played_date;
+        let month = (d.month() != 0).then_some(d.month());
+        let day = (d.day() != 0).then_some(d.day());
+        if (d.year() == 0 && (month.is_some() || day.is_some()))
+            || (d.year() != 0 && !(query::PartialDate { year: d.year(), month, day }).valid())
+        {
+            return Err(Error::Corrupt(format!("native record {id}: invalid calendar date")));
+        }
+        let cancelled = || cancel.check().is_err();
+        let c = query::Cancellation(Some(&cancelled));
+        let mut alternatives = BTreeMap::new();
+        let mut words = 0usize;
+        let mut path_bytes = 0usize;
+        let mut mainline = None;
+        let board = db
+            .visit_record_lines(
+                GameId(u64::from(id)),
+                &mut self.moves,
+                |path, line| {
+                    let bad = |why| cbvault_format::error::Error::corrupt(db.base(), 0, why);
+                    words = words.checked_add(line.len()).ok_or_else(|| bad("record move limit"))?;
+                    path_bytes = path_bytes.checked_add(path.len() * 4 + 64).ok_or_else(|| bad("record path limit"))?;
+                    if words > 1_000_000
+                        || path_bytes > 16 * 1024 * 1024
+                        || path.len() > 256
+                        || !path.len().is_multiple_of(2)
+                        || (!path.is_empty() && line.is_empty())
+                    {
+                        return Err(bad("record tree resource limit or empty variation"));
+                    }
+                    let owned = Line { initial_comments: vec![], moves: line.moves().map(native_node).collect() };
+                    if path.is_empty() {
+                        if mainline.replace(owned).is_some() {
+                            return Err(bad("duplicate mainline"));
+                        }
+                    } else if alternatives.insert(path.to_vec(), owned).is_some() {
+                        return Err(bad("duplicate variation path"));
+                    }
+                    Ok(())
+                },
+                c,
+            )
+            .map_err(native_error)?;
+        let line = mainline.ok_or_else(|| Error::Corrupt("missing mainline".into()))?;
+        let start_bytes = board.to_board96().map_err(|e| Error::Corrupt(e.to_string()))?;
+        let start =
+            if start_bytes == gigachess::Board::startpos().to_board96().map_err(|e| Error::Corrupt(e.to_string()))? {
+                Start::Standard
+            } else {
+                Start::Board96(start_bytes.to_vec())
+            };
+        let named = |s: String| (!s.is_empty()).then_some(s);
+        let entity = |name: Option<String>| Entity { id: None, name: name.and_then(named) };
+        let player = |p: &Player| {
+            if p.last.is_empty() { p.first.clone() } else { p.pgn() }
+        };
+        let source = meta.source.as_ref().and_then(|s| named(s.title.clone()));
+        let annotator = meta.annotator.clone().and_then(named);
+        let m = metadata(h);
+        let mut tags = std::collections::BTreeMap::new();
+        if let Some(title) = meta.analysis_title.as_ref().filter(|t| !t.is_empty()) {
+            tags.insert("AnalysisTitle".into(), title.clone());
+        }
+        let header = Header {
+            id: GameId(u64::from(id)),
+            white: entity(meta.white.as_ref().map(player)),
+            black: entity(meta.black.as_ref().map(player)),
+            event: entity(meta.tournament.as_ref().map(|t| t.title.clone())),
+            site: entity(meta.tournament.as_ref().map(|t| t.place.clone())),
+            date: m.date,
+            white_elo: m.white_elo,
+            black_elo: m.black_elo,
+            result: m.result,
+            eco: m.eco,
+            round: m.round,
+            tags,
+            mainline_plies: u32::try_from(line.moves.len()).map_err(|_| Error::Invalid("ply overflow".into()))?,
+        };
+        let mut game = Game { header, start, line };
+        // Lexicographic path order ensures parents and earlier siblings precede children.
+        for (path, line) in alternatives {
+            cancel.check()?;
+            let (anchor, ordinal) = path[path.len() - 2..].split_at(1);
+            let parent = line_at_mut(&mut game.line, &path[..path.len() - 2])
+                .ok_or_else(|| Error::Corrupt("missing variation parent".into()))?;
+            let node = parent
+                .moves
+                .get_mut(anchor[0] as usize)
+                .ok_or_else(|| Error::Corrupt("variation anchor outside line".into()))?;
+            if node.alternatives.len() != ordinal[0] as usize {
+                return Err(Error::Corrupt("noncontiguous alternative ordinal".into()));
+            }
+            node.alternatives.push(line);
+        }
+        let mut coverage = NativeCoverage { metadata_coverage_incomplete: true, ..Default::default() };
+        let mut retained_bytes = 0usize;
+        let observed = db
+            .visit_resolved_annotation_facts(
+                id,
+                &mut self.annotations,
+                |fact, target| {
+                    use query::QueryError as Q;
+                    coverage.source_items += 1;
+                    if coverage.source_items > 1_000_000 {
+                        return Err(Q::ResourceLimit.into());
+                    }
+                    retained_bytes = retained_bytes.checked_add(64).ok_or(Q::ResourceLimit)?;
+                    if retained_bytes > 64 * 1024 * 1024 {
+                        return Err(Q::ResourceLimit.into());
+                    }
+                    let code = match fact.annotation {
+                        A::Text { before, .. } => {
+                            if before {
+                                0x82
+                            } else {
+                                2
+                            }
+                        }
+                        A::Symbols { .. } => 3,
+                        A::Squares(_) => 4,
+                        A::Arrows(_) => 5,
+                        A::Other { code, .. } => code,
+                    };
+                    if matches!(fact.attachment, AnnotationAttachment::StoredMove(_)) && target.is_none() {
+                        coverage.unresolved_attachments += 1;
+                        coverage.unrepresented_items += 1;
+                        *coverage.unsupported_codes.entry(code).or_default() += 1;
+                        return Ok(());
+                    }
+                    let node = if let Some(m) = target {
+                        let line = line_at_mut(&mut game.line, &m.variation)
+                            .ok_or(Q::Undecodable("annotation variation path"))?;
+                        let node = line
+                            .moves
+                            .get_mut(m.local_index as usize)
+                            .ok_or(Q::Undecodable("annotation local index"))?;
+                        if node.word != m.word {
+                            return Err(Q::Undecodable("annotation move identity").into());
+                        }
+                        Some(node)
+                    } else {
+                        None
+                    };
+                    match (fact.annotation, node) {
+                        (A::Text { before, language: lang, text }, node) => {
+                            retained_bytes =
+                                retained_bytes.checked_add(text.len().saturating_mul(3)).ok_or(Q::ResourceLimit)?;
+                            if retained_bytes > 64 * 1024 * 1024 {
+                                return Err(Q::ResourceLimit.into());
+                            }
+                            if lang != language::ANY {
+                                coverage.language_labels_not_stored += 1;
+                            }
+                            if std::str::from_utf8(text).is_err() {
+                                coverage.text_decoding_fallback += 1;
+                            }
+                            let text = decode(text);
+                            if let Some(n) = node {
+                                if before {
+                                    n.annotation.before.push(text);
+                                } else {
+                                    n.annotation.after.push(text);
+                                }
+                            } else {
+                                game.line.initial_comments.push(text);
+                                coverage.record_text_relocated += 1;
+                            }
+                            coverage.text_items += 1;
+                        }
+                        (A::Symbols { on_move, on_position, prefix }, Some(n)) => {
+                            for nag in [prefix, on_move, on_position] {
+                                if nag != 0 {
+                                    n.annotation.nags.push(u16::from(nag));
+                                }
+                            }
+                            coverage.symbol_roles_not_stored +=
+                                u64::from(on_move != 0 || on_position != 0 || prefix != 0);
+                            coverage.symbol_items += 1;
+                        }
+                        _ => {
+                            coverage.unrepresented_items += 1;
+                            *coverage.unsupported_codes.entry(code).or_default() += 1;
+                        }
+                    }
+                    Ok(())
+                },
+                c,
+            )
+            .map_err(native_error)?;
+        let expected = match observed {
+            crate::bridge::AnnotationRead::Absent => 0,
+            crate::bridge::AnnotationRead::Present(n) => u64::from(n),
+        };
+        if coverage.source_items != expected
+            || coverage.text_items + coverage.symbol_items + coverage.unrepresented_items != expected
+        {
+            return Err(Error::Corrupt("annotation coverage accounting".into()));
+        }
+        let parts = |p: &Player| NameParts {
+            last: (!p.last.is_empty()).then(|| p.last.clone()),
+            first: (!p.first.is_empty()).then(|| p.first.clone()),
+        };
+        let names =
+            [meta.white.as_ref().map(parts).unwrap_or_default(), meta.black.as_ref().map(parts).unwrap_or_default()];
+        let score = if meta.result.field() == 7 { Score::BothLost } else { game.header.result.into() };
+        let positive = |x: i32| u32::try_from(x).ok().filter(|&n| n > 0);
+        let attributes = RecordAttributes {
+            kind,
+            source_record: Some(GameId(u64::from(id))),
+            source_game_id: meta.game_id,
+            names,
+            author: meta.author.as_ref().map(parts),
+            annotator,
+            source,
+            score,
+            native_result_code: Some(meta.result.field()),
+            eco: match meta.eco {
+                Eco::Code { code, sub } => Some((code, sub)),
+                _ => None,
+            },
+            native_eco_code: Some(meta.eco.field()),
+            chess960: board.is_chess960(),
+            moves: u32::try_from(h.move_count()).ok(),
+            round: positive(meta.round.0),
+            subround: positive(meta.round.1),
+            time_control_flags: if h.as_twocbh().is_some() {
+                meta.tournament.as_ref().map(|t| t.event_type)
+            } else {
+                None
+            },
+        };
+        attributes.validate_playable(&game)?;
+        projection::validate_game(&game, cancel)?;
+        Ok(NativeRecord { record: PlayableRecord { game, attributes }, coverage })
+    }
+}
+
+/// Read one native playable slot directly, with explicit coverage.
+impl Database {
+    /// Read a canonical owned playable record, with mandatory native projection coverage.
+    pub fn playable_record(&self, id: GameId, cancel: &Cancel) -> Result<NativeRecord> {
+        NativeRecordReader::new(self).read(id, cancel)
+    }
+}
+
+/// Complete catalogue counts for a successful selected stream.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NativeCatalogue {
+    /// Physical game slots.
+    pub games: u64,
+    /// Physical analysis slots.
+    pub analysis: u64,
+    /// Physical guiding-text slots.
+    pub guiding_texts: u64,
+    /// Physical inactive slots.
+    pub inactive: u64,
+    /// Other non-playable slots.
+    pub nonplayable: u64,
+    /// Successfully delivered playable slots.
+    pub selected: u64,
+}
+impl NativeCatalogue {
+    fn observe(&mut self, kind: records::RecordKind) {
+        match kind {
+            records::RecordKind::Game => self.games += 1,
+            records::RecordKind::Analysis => self.analysis += 1,
+            records::RecordKind::GuidingText => self.guiding_texts += 1,
+            records::RecordKind::Inactive => self.inactive += 1,
+            _ => self.nonplayable += 1,
+        }
+    }
+}
+/// Visit eligible native slots without assigning dense IDs to holes, deleted
+/// records or guiding texts. A caller that needs the full record catalogue
+/// can separately use header_ref/record_kind for non-playable identities.
+pub fn stream_playable_records(
+    path: &Path,
+    scope: records::Eligibility,
+    cancel: &Cancel,
+    mut visit: impl FnMut(NativeRecord) -> Result<()>,
+) -> Result<NativeCatalogue> {
+    if scope == records::Eligibility::GuidingTexts {
+        return Err(Error::Unsupported("guiding text has no playable body"));
+    }
+    let db = Database::open(path).map_err(|e| Error::Io(e.to_string()))?;
+    let mut reader = NativeRecordReader::new(&db);
+    let mut catalogue = NativeCatalogue::default();
+    for id in 1..=db.records() {
+        cancel.check()?;
+        let h = db.header_ref(id).map_err(|e| Error::Corrupt(e.to_string()))?;
+        let kind = record_kind(&h);
+        catalogue.observe(kind);
+        if scope.accepts(kind) {
+            visit(reader.read(GameId::from(id), cancel)?)?;
+            catalogue.selected += 1;
+        }
+    }
+    Ok(catalogue)
+}

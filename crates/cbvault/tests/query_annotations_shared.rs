@@ -34,6 +34,15 @@ fn classic_fixture(corrupt: bool, label: &str) -> TempDb {
 fn native_fixture(corrupt: bool, label: &str) -> TempDb {
     let temp = TempDb::create(&format!("shared-annotation-2cbh-{label}"));
     let mut b = twocbh::Builder::new();
+    // This fixture contains no entity records. In 2CBH, zero is a real
+    // entity index; absent references must be negative, including game tags.
+    fn absent_entities(h: &mut [u8; 192]) {
+        twocbh::set_entities(h, -1, -1, -1);
+        twocbh::set_annotator(h, -1);
+        twocbh::set_source(h, -1);
+        twocbh::set_teams(h, -1, -1);
+        h[0x50..0x58].copy_from_slice(&(-1i64).to_le_bytes());
+    }
     let moves = b.moves(1, &twocbh::words(&mut Board::startpos(), "e2e4"));
     let ann = b.annotations(&twocbh::annotations(&[
         (-1, vec![twocbh::text_annotation(false, 0, "Café strategy")]),
@@ -47,16 +56,16 @@ fn native_fixture(corrupt: bool, label: &str) -> TempDb {
             ],
         ),
     ]));
-    b.annotated_game(moves, ann);
+    absent_entities(b.annotated_game(moves, ann));
     let ann = b.annotations(&twocbh::annotations(&[(
         0,
         vec![twocbh::text_annotation(false, 0, "cafeteria"), twocbh::symbols_annotation(5, 0, 0)],
     )]));
-    b.annotated_game(moves, ann);
+    absent_entities(b.annotated_game(moves, ann));
     if corrupt {
-        b.annotated_game(moves, 100_000_000);
+        absent_entities(b.annotated_game(moves, 100_000_000));
     } else {
-        b.game(moves);
+        absent_entities(b.game(moves));
     }
     b.write_to(&temp);
     temp
@@ -837,5 +846,39 @@ fn grouped_annotation_predicates_preserve_truth_and_required_errors() {
             Err(NativeQueryError::Database(_))
         ));
         assert!(s.search_ids(&q::Query::new(q::Expr::True.or(a)), q::Cancellation::default()).is_ok());
+    }
+}
+
+#[test]
+fn owned_logical_records_are_available_without_a_destination_engine() {
+    use chessdb::{
+        GameId,
+        record::{Cancel, Error, records::PlayableRecord},
+    };
+    let classic = classic_fixture(false, "owned-record");
+    let native = native_fixture(false, "owned-record");
+    for path in [classic.base(), native.base()] {
+        let db = Database::open(path).unwrap();
+        let c = Cancel::default();
+        let result = db.playable_record(GameId(1), &c).unwrap();
+        let record: PlayableRecord = result.record;
+        assert_eq!(record.game.header.id, GameId(1));
+        assert_eq!(record.attributes.source_record, Some(GameId(1)));
+        assert_eq!(record.game.line.moves.len(), 1);
+        assert_eq!(record.game.line.initial_comments, ["Café strategy"]);
+        let node = &record.game.line.moves[0];
+        assert_eq!(node.annotation.before, ["ab"]);
+        assert_eq!(node.annotation.after, ["cd"]);
+        assert_eq!(node.annotation.nags, [3]);
+        assert_eq!(result.coverage.source_items, 5);
+        assert_eq!(result.coverage.text_items, 3);
+        assert_eq!(result.coverage.symbol_items, 1);
+        assert_eq!(result.coverage.unrepresented_items, 1);
+        assert!(result.coverage.metadata_coverage_incomplete);
+        for id in [GameId(0), GameId(u64::MAX)] {
+            assert!(matches!(db.playable_record(id, &c), Err(Error::NotFound)));
+        }
+        c.cancel();
+        assert!(matches!(db.playable_record(GameId(1), &c), Err(Error::Cancelled)));
     }
 }

@@ -49,3 +49,7 @@ panic = "abort"
 
 
 # Unified development source: all dependants use the same Board identity.
+
+[patch.crates-io]
+
+chessdb = { git = "https://github.com/itshak/chessdb.git", rev = "159dcd4c05a2307db74c1ddb925409e3d0f7380e" }
