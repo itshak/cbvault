@@ -227,14 +227,16 @@ pub struct NativeQuerySession<'db> {
     snapshot: q::Snapshot,
     scoped_cancel: Option<&'db chessdb::record::Cancel>,
 }
-impl q::QuerySession for NativeQuerySession<'_> {
-    type Error = NativeQueryError;
-    fn snapshot(&self) -> q::Snapshot {
-        self.snapshot()
-    }
+impl q::QueryPages for NativeQuerySession<'_> {
     fn capabilities(&self) -> impl q::Capabilities + '_ {
         self.capabilities()
     }
+    fn page(&self, query: &q::Query, request: &q::PageRequest, cancel: q::Cancellation<'_>) -> Result<q::Page> {
+        let cancelled = || self.read_cancel().check().is_err() || cancel.check().is_err();
+        self.page(query, request, q::Cancellation(Some(&cancelled)))
+    }
+}
+impl q::QueryWitnesses for NativeQuerySession<'_> {
     fn witness_capabilities(&self) -> impl q::Capabilities + '_ {
         self.witness_capabilities()
     }
@@ -244,10 +246,8 @@ impl q::QuerySession for NativeQuerySession<'_> {
         query: &q::Query,
         cancel: q::Cancellation<'_>,
     ) -> Result<Option<Vec<q::Witness>>> {
-        self.record_witnesses(id, query, cancel)
-    }
-    fn page(&self, query: &q::Query, request: &q::PageRequest, cancel: q::Cancellation<'_>) -> Result<q::Page> {
-        self.page(query, request, cancel)
+        let cancelled = || self.read_cancel().check().is_err() || cancel.check().is_err();
+        self.record_witnesses(id, query, q::Cancellation(Some(&cancelled)))
     }
 }
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
@@ -2018,24 +2018,6 @@ impl chessdb::read::RecordStream for NativeQuerySession<'_> {
     }
 }
 
-impl chessdb::read::QueryPages for NativeQuerySession<'_> {
-    fn query_capabilities(&self) -> impl q::Capabilities + '_ {
-        self.capabilities()
-    }
-    fn query_page(&self, query: &q::Query, request: &q::PageRequest) -> Result<q::Page> {
-        let cancelled = || self.read_cancel().check().is_err();
-        self.page(query, request, q::Cancellation(Some(&cancelled)))
-    }
-}
-impl chessdb::read::QueryWitnesses for NativeQuerySession<'_> {
-    fn witness_capabilities(&self) -> impl q::Capabilities + '_ {
-        self.witness_capabilities()
-    }
-    fn query_witnesses(&self, id: GameId, query: &q::Query) -> Result<Option<Vec<q::Witness>>> {
-        let cancelled = || self.read_cancel().check().is_err();
-        self.record_witnesses(id, query, q::Cancellation(Some(&cancelled)))
-    }
-}
 impl chessdb::header::HeaderReader for NativeQuerySession<'_> {
     fn field_origin(&self, field: q::Field) -> Option<chessdb::header::Origin> {
         use q::Capabilities;

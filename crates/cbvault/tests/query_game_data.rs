@@ -977,8 +977,8 @@ fn shared_date_distinguishes_corruption_and_absence() {
 #[test]
 fn canonical_session_validates_projection_and_negation_before_empty_scan() {
     use cbvault::query::{NativeQueryError, NativeQuerySession, contracts as q};
-    use q::QuerySession;
-    fn page<S: QuerySession<Error = NativeQueryError>>(s: &S, query: &q::Query) -> Result<q::Page, NativeQueryError> {
+    use q::QueryPages;
+    fn page<S: QueryPages<Error = NativeQueryError>>(s: &S, query: &q::Query) -> Result<q::Page, NativeQueryError> {
         s.page(query, &q::PageRequest::new(1).unwrap(), q::Cancellation::default())
     }
     let classic = Builder::new().write("empty_classic_contract");
