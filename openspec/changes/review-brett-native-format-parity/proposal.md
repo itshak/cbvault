@@ -16,3 +16,9 @@ None until the accepted implementation is specified.
 
 ## Impact
 Read paths, tests, benchmarks, provenance and future-write roadmap. Coordinate with active API consolidation; no release, source mutation, outreach or private database redistribution.
+
+## Expanded scope — permanent external baseline
+- Keep an immutable Brett pin, separate headless native workers, and a reusable paired differential harness; use versioned public corpus manifests and independent local-only qualification for licensed databases.
+- Measure actual work and label non-equivalent operations. Include startup, raw and resolved headers, entity lookup, lazy projections, mainline and full trees, annotations, Chess960/custom starts, wide offsets, parallel decoding, search, conversion, memory and allocation measurements.
+- Audit classic and modern new-database writers, including all representable records, native annotation content, entity/tree consistency, index regeneration and transactional failure behavior. Do not treat Brett-only sidecars as native support.
+- Maintain a candidate decision ledger and a separately approved, phased new-database writing proposal; existing database mutation remains outside creation scope.

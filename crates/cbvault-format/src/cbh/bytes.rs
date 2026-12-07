@@ -97,7 +97,7 @@ impl NameBuf {
                 if valid.iter().any(|&b| b >= 0x80) {
                     self.push_bytes(valid);
                 } else {
-                    self.push_single_byte(valid);
+                    self.push_single_byte(field);
                 }
             }
             Err(_) => self.push_single_byte(field),
@@ -158,6 +158,30 @@ mod tests {
             let mut buf = NameBuf::new();
             buf.set(field);
             assert_eq!(buf.as_str(), text(field), "field {field:?}");
+        }
+    }
+
+    #[test]
+    fn final_single_byte_name_character_is_not_a_truncated_utf8_character() {
+        let mut buf = NameBuf::new();
+        for (field, expected) in
+            [(&b"Ji\xed\0"[..], "Jií"), (&b"Ne\xdf"[..], "Neß"), (&b"A\xe2"[..], "Aâ"), (&b"\xc3\xbcA\xc5"[..], "üA")]
+        {
+            assert_eq!(text(field), expected);
+            buf.set(field);
+            assert_eq!(buf.as_str(), expected, "{field:?}");
+        }
+    }
+
+    #[test]
+    fn name_buf_matches_allocating_decoder_across_single_byte_suffixes() {
+        let mut buf = NameBuf::new();
+        for prefix in [&b"Ji"[..], &b"\xc3\xbcA"[..], &b"\xc3"[..], &b""[..]] {
+            for suffix in 0u8..=255 {
+                let field = [prefix, &[suffix], &[0, 0xff]].concat();
+                buf.set(&field);
+                assert_eq!(buf.as_str(), text(&field), "{field:?}");
+            }
         }
     }
 

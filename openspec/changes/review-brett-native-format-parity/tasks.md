@@ -10,3 +10,15 @@
 - [ ] Update future-write roadmap and propose distinct scoped implementation only if warranted; retain read-only production until approved.
 ## 4. Acceptance
 - [ ] Strict OpenSpec, fmt, Clippy, locked tests, cross-platform CI, paired benchmark evidence and independent review; no publication.
+
+## 5. Permanent infrastructure and investigation expansion
+- [x] Verify current Brett HEAD and the existing PR pin; recover isolated baseline.
+- [x] Reproduce NameBuf final-CP1252-byte loss before correction and verify synthetic mapped/positioned export and native metadata.
+- [x] Establish GUI-tag comparison mode for Annotator; preserve original private-count reproduction as outstanding.
+- [x] Implement separate native startup/header/mainline/tree workers and paired A/A/A/B/Brett runner.
+- [x] Add generated writer experiments and independent CBVault read-back, including structural entity-table report.
+- [ ] Execute and stabilize the hosted differential workflow; retain exact result and failure evidence.
+- [ ] Extend workers for matched lazy projections, complete annotations, search, conversion, allocation and multiworker qualification.
+- [ ] Independently reproduce all original private-corpus cases, Mega 2026 and ChessBase application behavior.
+- [ ] Complete component-level provenance review and performance gate for the name fix; no production adoption yet.
+- [ ] Qualify writer matrix, staging and recovery, including forced interruption, full disk, collision and unsupported content.
