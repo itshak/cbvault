@@ -436,33 +436,8 @@ impl Database {
     }
 }
 
-/// Complete catalogue counts for a successful selected stream.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct NativeCatalogue {
-    /// Physical game slots.
-    pub games: u64,
-    /// Physical analysis slots.
-    pub analysis: u64,
-    /// Physical guiding-text slots.
-    pub guiding_texts: u64,
-    /// Physical inactive slots.
-    pub inactive: u64,
-    /// Other non-playable slots.
-    pub nonplayable: u64,
-    /// Successfully delivered playable slots.
-    pub selected: u64,
-}
-impl NativeCatalogue {
-    fn observe(&mut self, kind: records::RecordKind) {
-        match kind {
-            records::RecordKind::Game => self.games += 1,
-            records::RecordKind::Analysis => self.analysis += 1,
-            records::RecordKind::GuidingText => self.guiding_texts += 1,
-            records::RecordKind::Inactive => self.inactive += 1,
-            _ => self.nonplayable += 1,
-        }
-    }
-}
+/// Complete catalogue counts, shared with other native drivers.
+pub use chessdb::read::RecordCatalogue as NativeCatalogue;
 /// Visit eligible native slots without assigning dense IDs to holes, deleted
 /// records or guiding texts. A caller that needs the full record catalogue
 /// can separately use header_ref/record_kind for non-playable identities.
@@ -470,23 +445,40 @@ pub fn stream_playable_records(
     path: &Path,
     scope: records::Eligibility,
     cancel: &Cancel,
-    mut visit: impl FnMut(NativeRecord) -> Result<()>,
+    visit: impl FnMut(NativeRecord) -> Result<()>,
 ) -> Result<NativeCatalogue> {
     if scope == records::Eligibility::GuidingTexts {
         return Err(Error::Unsupported("guiding text has no playable body"));
     }
     let db = Database::open(path).map_err(format_error)?;
-    let mut reader = NativeRecordReader::new(&db);
+    stream_open_database(&db, scope, cancel, visit)
+}
+
+pub(crate) fn stream_open_database(
+    db: &Database,
+    scope: records::Eligibility,
+    cancel: &Cancel,
+    mut visit: impl FnMut(NativeRecord) -> Result<()>,
+) -> Result<NativeCatalogue> {
+    if !matches!(
+        scope,
+        records::Eligibility::Games | records::Eligibility::Analysis | records::Eligibility::GamesAndAnalysis
+    ) {
+        return Err(Error::Unsupported("requested scope has no playable body stream"));
+    }
+    cancel.check()?;
+    let mut reader = NativeRecordReader::new(db);
     let mut catalogue = NativeCatalogue::default();
     for id in 1..=db.records() {
         cancel.check()?;
         let h = db.header_ref(id).map_err(format_error)?;
         let kind = record_kind(&h);
-        catalogue.observe(kind);
+        catalogue.observe(kind)?;
         if scope.accepts(kind) {
             visit(reader.read(GameId::from(id), cancel)?)?;
-            catalogue.selected += 1;
+            catalogue.delivered()?;
         }
     }
+    cancel.check()?;
     Ok(catalogue)
 }

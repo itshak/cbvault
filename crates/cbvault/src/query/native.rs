@@ -1969,3 +1969,15 @@ impl chessdb::read::OpeningExplorer for NativeQuerySession<'_> {
         self.opening_count(query, target, q::Cancellation(Some(&cancelled)))
     }
 }
+
+impl chessdb::read::RecordStream for NativeQuerySession<'_> {
+    fn stream_records(
+        &self,
+        scope: q::Eligibility,
+        visit: impl FnMut(
+            chessdb::read::ReadRecord<<Self as chessdb::read::ReadSession>::Coverage>,
+        ) -> chessdb::record::Result<()>,
+    ) -> Result<chessdb::read::RecordCatalogue> {
+        Ok(crate::logical::stream_open_database(self.db, scope, self.read_cancel(), visit)?)
+    }
+}
