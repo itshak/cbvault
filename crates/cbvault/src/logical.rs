@@ -33,6 +33,26 @@ fn metadata(h: crate::bridge::GameHeaderRef<'_>) -> NativeMetadata {
     }
 }
 
+/// Optional borrowed result projection. No move decoding, allocation, or
+/// change to existing score-only query execution. Native codes remain
+/// private evidence, and a forfeit does not establish that no play occurred.
+pub fn score_facts(h: &crate::bridge::GameHeaderRef<'_>) -> chessdb::metadata::ScoreFacts {
+    use cbvault_format::game::{GameResult as R, RecordKind as K};
+    use chessdb::metadata::{AwardMethod, MetadataView, ScoreFacts};
+    let score = crate::query::native::ScalarFacts(*h).score();
+    let award_method = if h.kind() == K::Game {
+        match h.result() {
+            R::BlackWins | R::Draw | R::WhiteWins => Fact::Value(AwardMethod::NonForfeit),
+            R::BlackWinsForfeit | R::DrawForfeit | R::WhiteWinsForfeit => Fact::Value(AwardMethod::Forfeit),
+            R::Line | R::BothLost => Fact::Missing,
+            R::Unknown(_) => Fact::Undecodable,
+        }
+    } else {
+        Fact::Missing
+    };
+    ScoreFacts { score, award_method }
+}
+
 /// Body kind is independent of deletion status. Unknown kinds are never
 /// converted into live games.
 pub fn record_kind(h: &crate::bridge::GameHeaderRef<'_>) -> records::RecordKind {

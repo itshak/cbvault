@@ -71,6 +71,9 @@ fn games() -> Vec<Game> {
 
 /// The classic database: the five games and a guiding text (record 6).
 fn classic_db(name: &str) -> cbvault_fixtures::TempDb {
+    classic_records(name, games())
+}
+fn classic_records(name: &str, records: Vec<Game>) -> cbvault_fixtures::TempDb {
     let board = Board::startpos();
     let quiet = classic::move_record(
         0,
@@ -94,7 +97,7 @@ fn classic_db(name: &str) -> cbvault_fixtures::TempDb {
     b.player("Carlsen", "Magnus");
     b.tournament("Wijk aan Zee", "NED");
     b.annotator("Kasparov");
-    for g in games() {
+    for g in records {
         let h = b.game(if g.mate { &mate } else { &quiet });
         h[0x09..0x0c].copy_from_slice(&g.white.to_be_bytes()[1..]);
         h[0x0c..0x0f].copy_from_slice(&g.black.to_be_bytes()[1..]);
@@ -115,6 +118,9 @@ fn classic_db(name: &str) -> cbvault_fixtures::TempDb {
 /// Wijk aan Zee a blitz one. Its annotator is a player, as in a real 2CBH
 /// set: Kasparov is player 4.
 fn twocbh_db(name: &str) -> cbvault_fixtures::TempDb {
+    twocbh_records(name, games())
+}
+fn twocbh_records(name: &str, records: Vec<Game>) -> cbvault_fixtures::TempDb {
     let temp = cbvault_fixtures::TempDb::create(name);
     let mut b = twocbh::Builder::new();
     for (last, first) in [("Morphy", "Paul"), ("Anderssen", "Adolf"), ("González", "José"), ("Carlsen", "Magnus")] {
@@ -127,7 +133,7 @@ fn twocbh_db(name: &str) -> cbvault_fixtures::TempDb {
     let quiet = b.moves(1, &twocbh::words(&mut board, "e2e4 e7e5"));
     let mut board = Board::startpos();
     let mate = b.moves(1, &twocbh::words(&mut board, "f2f3 e7e5 g2g4 d8h4"));
-    for g in games() {
+    for g in records {
         let rec = b.game(if g.mate { mate } else { quiet });
         twocbh::set_entities(rec, i64::from(g.white), i64::from(g.black), i64::from(g.tournament));
         let annotator = if g.annotator == 1 { kasparov } else { -1 };
@@ -1066,6 +1072,40 @@ fn canonical_parallel_range_retains_exact_totals_and_order() {
                     Err(NativeQueryError::Contract(q::QueryError::Cancelled))
                 ));
             }
+        }
+    }
+}
+
+#[test]
+fn borrowed_award_facts_all_native_result_codes() {
+    use chessdb::metadata::{AwardMethod as A, Fact as F, Score as S, ScoreFacts};
+    let records = || {
+        (0..=8)
+            .map(|code| {
+                let mut g = games().remove(0);
+                g.result = code;
+                g
+            })
+            .collect()
+    };
+    let a = classic_records("award-classic", records());
+    let b = twocbh_records("award-modern", records());
+    let expected = [
+        (F::Value(S::BlackWin), F::Value(A::NonForfeit)),
+        (F::Value(S::Draw), F::Value(A::NonForfeit)),
+        (F::Value(S::WhiteWin), F::Value(A::NonForfeit)),
+        (F::Missing, F::Missing),
+        (F::Value(S::BlackWin), F::Value(A::Forfeit)),
+        (F::Value(S::Draw), F::Value(A::Forfeit)),
+        (F::Value(S::WhiteWin), F::Value(A::Forfeit)),
+        (F::Value(S::BothLost), F::Missing),
+        (F::Undecodable, F::Undecodable),
+    ];
+    for fixture in [a, b] {
+        let db = Database::open(fixture.base()).unwrap();
+        for (i, (score, award_method)) in expected.into_iter().enumerate() {
+            let h = db.header_ref((i + 1) as u32).unwrap();
+            assert_eq!(cbvault::logical::score_facts(&h), ScoreFacts { score, award_method });
         }
     }
 }
