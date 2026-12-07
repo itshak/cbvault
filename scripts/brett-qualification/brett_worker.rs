@@ -77,6 +77,25 @@ fn tree(g: &Game, all: bool) -> anyhow::Result<String> {
         .collect::<Vec<_>>()
         .join(";"))
 }
+fn game_row(db: &Db, i: usize, limit: u32, op: &str) -> anyhow::Result<Option<(u32, String)>> {
+    let id = db.id(i).ok_or_else(|| anyhow::anyhow!("missing record identity"))?;
+    if id > limit || db.lib().game_record_meta(i).deleted {
+        return Ok(None);
+    }
+    let row = db.lib().load(i).and_then(|g| {
+        if !g.errors.is_empty() {
+            anyhow::bail!("{}", g.errors.join("; "))
+        }
+        tree(&g, op == "tree" || op == "tree-parallel")
+    });
+    Ok(Some((
+        id,
+        match row {
+            Ok(s) => s,
+            Err(e) => format!("!error:{}", hex(&e.to_string())),
+        },
+    )))
+}
 fn main() -> anyhow::Result<()> {
     let a: Vec<_> = std::env::args().collect();
     let op = &a[2];
@@ -91,7 +110,75 @@ fn main() -> anyhow::Result<()> {
     let t = Instant::now();
     let mut out = BufWriter::new(io::stdout().lock());
     let mut count = 0u64;
-    if op != "startup" {
+    if op == "tree-parallel" {
+        use rayon::prelude::*;
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build()?;
+        for first in (0..db.lib().len()).step_by(256) {
+            let rows = pool.install(|| {
+                (first..(first + 256).min(db.lib().len()))
+                    .into_par_iter()
+                    .map(|i| game_row(&db, i, limit, op))
+                    .collect::<Vec<_>>()
+            });
+            for r in rows {
+                if let Some((id, s)) = r? {
+                    writeln!(out, "{id}\t{s}")?;
+                    count += 1;
+                }
+            }
+        }
+    } else if op == "search-e4" {
+        use rayon::prelude::*;
+        let game = brett::domain::parse_pgn(b"1. e4 *")?.remove(0);
+        let key = game.nodes[game.nodes[0].children[0]].pos.position_hash();
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build()?;
+        for first in (0..db.lib().len()).step_by(256) {
+            let rows = pool.install(|| {
+                (first..(first + 256).min(db.lib().len()))
+                    .into_par_iter()
+                    .map(|i| -> anyhow::Result<Option<(u32, Vec<u32>)>> {
+                        let id = db.id(i).ok_or_else(|| anyhow::anyhow!("missing record identity"))?;
+                        if id > limit || db.lib().game_record_meta(i).deleted {
+                            return Ok(None);
+                        }
+                        let mut hits = Vec::new();
+                        let streamed = db.lib().scan_mainline_positions(i, u32::MAX, &mut |ply, b| {
+                            if b.position_hash() == key {
+                                hits.push(ply);
+                            }
+                            true
+                        })?;
+                        if !streamed {
+                            hits.clear();
+                            let g = db.lib().load(i)?;
+                            if !g.errors.is_empty() {
+                                anyhow::bail!("{}", g.errors.join("; "));
+                            }
+                            let (mut n, mut ply) = (0, 0);
+                            loop {
+                                if g.nodes[n].pos.position_hash() == key {
+                                    hits.push(ply);
+                                }
+                                if let Some(&j) = g.nodes[n].children.first() {
+                                    n = j;
+                                    ply += 1;
+                                } else {
+                                    break;
+                                }
+                            }
+                        }
+                        Ok((!hits.is_empty()).then_some((id, hits)))
+                    })
+                    .collect::<Vec<_>>()
+            });
+            for r in rows {
+                if let Some((id, hits)) = r? {
+                    writeln!(out, "{id}\t{}", hits.iter().map(u32::to_string).collect::<Vec<_>>().join(","))?;
+                    count += 1;
+                }
+            }
+        }
+    } else if op != "startup" {
         for i in 0..db.lib().len() {
             let id = db.id(i).ok_or_else(|| anyhow::anyhow!("missing record identity"))?;
             if id > limit {

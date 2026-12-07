@@ -14,6 +14,35 @@ fn name(s: &str) -> String {
 fn words(m: impl IntoIterator<Item = u16>) -> String {
     m.into_iter().map(|w| gigachess::Move::from_word(w).to_uci_string()).collect::<Vec<_>>().join(",")
 }
+fn row(db: &Database, id: u32, buf: &mut GameBuf, op: &str) -> cbvault::bridge::Result<Option<String>> {
+    let h = db.header_ref(id)?;
+    if h.is_deleted() || h.kind() != RecordKind::Game {
+        return Ok(None);
+    }
+    let row = (|| -> cbvault::bridge::Result<String> {
+        if op == "pgn" {
+            return Ok(hex(&db.game_pgn_with_options(id, buf, true, cbvault::pgn::PgnOptions { gui_tags: true })?));
+        }
+        let g = db.game_with(id, buf, false)?;
+        let mut lines = vec![(Vec::<u32>::new(), words(g.moves.iter().copied()))];
+        if op == "tree" || op == "tree-parallel" {
+            db.visit_variations(GameId(u64::from(id)), buf, |path, line| {
+                lines.push((path.to_vec(), words(line.moves())));
+                Ok(())
+            })?;
+        }
+        lines.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(lines
+            .into_iter()
+            .map(|(p, m)| format!("{}:{m}", p.iter().map(u32::to_string).collect::<Vec<_>>().join(".")))
+            .collect::<Vec<_>>()
+            .join(";"))
+    })();
+    Ok(Some(match row {
+        Ok(s) => s,
+        Err(e) => format!("!error:{}", hex(&e.to_string())),
+    }))
+}
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let a: Vec<_> = std::env::args().collect();
     let op = a.get(2).ok_or("usage: worker DB headers|mainline|tree|pgn|startup LIMIT")?;
@@ -50,40 +79,55 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             )?;
             count += 1;
         }
+    } else if op == "tree-parallel" {
+        use rayon::prelude::*;
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build()?;
+        let last = db.records().min(limit);
+        for first in (1..=last).step_by(256) {
+            let rows = pool.install(|| {
+                (first..=last.min(first.saturating_add(255)))
+                    .into_par_iter()
+                    .map_init(
+                        || {
+                            let mut b = GameBuf::with_capacity(512);
+                            b.set_wants(false, false);
+                            b
+                        },
+                        |b, id| row(&db, id, b, op).map(|r| (id, r)),
+                    )
+                    .collect::<Vec<_>>()
+            });
+            for r in rows {
+                let (id, r) = r?;
+                if let Some(s) = r {
+                    writeln!(out, "{id}\t{s}")?;
+                    count += 1;
+                }
+            }
+        }
+    } else if op == "search-e4" {
+        if db.records() > limit {
+            return Err("search requires full database slot limit".into());
+        }
+        let b = gigachess::fen::parse_fen("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
+            .map_err(|_| "FEN")?;
+        let mut hits = std::collections::BTreeMap::<u32, Vec<u32>>::new();
+        let stats =
+            cbvault::bridge::for_each_position_key(&db, &cbvault::bridge::PositionQuery::of(b.zobrist()), 4, |h| {
+                hits.entry(h.game).or_default().push(h.ply);
+            })?;
+        if !stats.complete || stats.failures != 0 {
+            return Err(format!("incomplete search: {stats:?}").into());
+        }
+        for (id, plies) in hits {
+            writeln!(out, "{id}\t{}", plies.iter().map(u32::to_string).collect::<Vec<_>>().join(","))?;
+            count += 1;
+        }
     } else if op != "startup" {
         for id in 1..=db.records().min(limit) {
-            let h = db.header_ref(id)?;
-            if h.is_deleted() || h.kind() != RecordKind::Game {
-                continue;
-            }
-            count += 1;
-            let row = (|| -> cbvault::bridge::Result<String> {
-                if op == "pgn" {
-                    return Ok(hex(&db.game_pgn_with_options(
-                        id,
-                        &mut buf,
-                        true,
-                        cbvault::pgn::PgnOptions { gui_tags: true },
-                    )?));
-                }
-                let g = db.game_with(id, &mut buf, false)?;
-                let mut lines = vec![(Vec::<u32>::new(), words(g.moves.iter().copied()))];
-                if op == "tree" {
-                    db.visit_variations(GameId(u64::from(id)), &mut buf, |path, line| {
-                        lines.push((path.to_vec(), words(line.moves())));
-                        Ok(())
-                    })?;
-                }
-                lines.sort_by(|a, b| a.0.cmp(&b.0));
-                Ok(lines
-                    .into_iter()
-                    .map(|(p, m)| format!("{}:{m}", p.iter().map(u32::to_string).collect::<Vec<_>>().join(".")))
-                    .collect::<Vec<_>>()
-                    .join(";"))
-            })();
-            match row {
-                Ok(s) => writeln!(out, "{id}\t{s}")?,
-                Err(e) => writeln!(out, "{id}\t!error:{}", hex(&e.to_string()))?,
+            if let Some(s) = row(&db, id, &mut buf, op)? {
+                writeln!(out, "{id}\t{s}")?;
+                count += 1;
             }
         }
     }

@@ -93,7 +93,7 @@ def main():
         p.add_argument("--" + arm, required=True, type=Path)
     p.add_argument("--limit", type=int, required=True, help="maximum physical slot, not count of selected games")
     p.add_argument("--repetitions", type=int, default=30)
-    p.add_argument("--ops", nargs="+", choices=["startup", "headers", "mainline", "tree"], default=["startup", "headers", "mainline", "tree"])
+    p.add_argument("--ops", nargs="+", choices=["startup", "headers", "mainline", "tree", "tree-parallel", "search-e4"], default=["startup", "headers", "mainline", "tree", "tree-parallel", "search-e4"])
     p.add_argument("--report", required=True, type=Path)
     a = p.parse_args()
     assert a.limit > 0 and a.repetitions >= 5
@@ -138,6 +138,8 @@ def main():
                     stats[metric][k] = dict(median=statistics.median(vals), p95=sorted_vals[min(len(vals)-1, int(len(vals)*.95))],
                                           paired_ratio=statistics.median(ratios), ci95=bootstrap(ratios,rng))
             report["cells"].append(dict(operation=op,parity=parity,stats=stats,samples=samples))
+            a.report.parent.mkdir(parents=True, exist_ok=True)
+            a.report.write_text(json.dumps(report, indent=2) + "\n")
             print(op, parity, flush=True)
     after = {x.name:digest(x) for x in sorted(db.parent.glob(db.stem + ".*")) if x.is_file()}
     if after != before:

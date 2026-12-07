@@ -1,6 +1,6 @@
 # Future work: ChessBase write support (deferred)
 
-**Decision: no write support now.** cbvault remains read-only; no active writer OpenSpec proposal, feature flag, partial writer or public promise. Revisit only with explicit maintainer approval after the upstream format/writer ecosystem matures and core reader quality is secured.
+**Decision: no write support now.** cbvault remains read-only; no approved writer implementation, feature flag, partial writer or public promise. The unapproved draft create-native-chessbase-databases records a possible gated path. Revisit only with explicit maintainer approval after the upstream format/writer ecosystem matures and core reader quality is secured.
 
 ## Why defer
 
@@ -23,3 +23,11 @@ Morphy Java currently demonstrates CBH/2CBH transaction architecture; its v2 REA
 6. Release readiness: complete supported-feature matrix, ChessBase round-trip field-level parity, corruption-free crash recovery, all reader gates unchanged, performance and provenance ledger; independently reviewed docs and versioned API. If incomplete, keep development experimental and unpublished, or defer further.
 
 CTG writing is separate and even later; native index and read/statistics parity must be established first. A consumer can keep personal recommendations in its own overlay without modifying books.
+
+## Brett investigation (December 2026)
+The source audit in review-brett-native-format-parity identifies promising MIT
+move and framing algorithms alongside incomplete native annotation support,
+entity tree gaps and unproven crash durability. The separate creation proposal
+does not authorize implementation or publication. Classic, modern and archive
+creation are distinct acceptance gates. Mutation remains a later separate
+proposal. No native writer has been enabled.
