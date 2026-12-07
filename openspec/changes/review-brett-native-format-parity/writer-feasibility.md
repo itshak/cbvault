@@ -75,3 +75,15 @@ and in-place update or backup renames as a durability guarantee.
 A separate gated creation proposal is justified by existing encoder work,
 not by evidence of a production-ready complete writer. Do not implement or
 enable a writer under this investigation.
+
+## Observed public synthetic readback
+
+Hosted run 47911278143 (evidence/47911278143/writer.json) confirms classic
+mode 0/4/5/10 move-tree examples and plain classic player/annotator metadata.
+All tested classic entity tables have zero declared counts and invalid/cyclic
+child links. Classic rich comments and NAGs appear in extended PGN, but the
+clock marker is absent. Modern 2CBH header opening succeeds; all three game
+readback attempts (two plain/960, one sidecar) return errors, so full
+interoperability is not established. The writer test also verifies default
+modern rich input refusal and classic iterator-failure preservation of an
+existing target; neither establishes crash durability.
