@@ -19,6 +19,12 @@ for db in sorted(a.fixtures.glob("*.cbh")) + sorted(a.fixtures.glob("*.2cbh")):
         r = subprocess.run([str(a.worker.resolve()), str(db), op, "100"], capture_output=True, text=True)
         rows = r.stdout.splitlines()
         cell[op] = {"exit": r.returncode, "records": len(rows), "errors": sum("!error:" in row for row in rows)}
+        # Generated synthetic files only: retain exact row decode diagnostics.
+        cell[op]["record_errors"] = [
+            {"slot": row.split("\t",1)[0],
+             "error": bytes.fromhex(row.split("!error:",1)[1]).decode("utf-8","replace")}
+            for row in rows if "!error:" in row
+        ]
         if r.returncode != 0:
             cell[op]["error"] = r.stderr[-2000:]
         if op == "pgn" and r.returncode == 0:

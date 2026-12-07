@@ -53,6 +53,7 @@ def compare(a, b, op):
     left, right = iter(records(a)), iter(records(b))
     x, y = next(left, None), next(right, None)
     counts = Counter()
+    examples = []
     fields = ["white", "black", "event", "site", "annotator", "source", "date", "result", "white_elo", "black_elo"]
     while x is not None or y is not None:
         if y is None or (x is not None and x[0] < y[0]):
@@ -72,6 +73,9 @@ def compare(a, b, op):
             counts["equal"] += 1
         else:
             counts["different"] += 1
+            if len(examples) < 16:
+                examples.append({"slot": x[0], "left_sha256": hashlib.sha256(lx).hexdigest(),
+                                 "right_sha256": hashlib.sha256(ry).hexdigest()})
             if op == "headers":
                 ls, rs = lx.split(b"\t"), ry.split(b"\t")
                 if len(ls) != len(fields) or len(rs) != len(fields):
@@ -80,7 +84,7 @@ def compare(a, b, op):
                     if l != r:
                         counts["field_" + field] += 1
         x, y = next(left, None), next(right, None)
-    return dict(counts)
+    return dict(counts, mismatch_examples=examples) if examples else dict(counts)
 
 def bootstrap(ratios, rng):
     r = sorted(statistics.median(rng.choices(ratios, k=len(ratios))) for _ in range(3000))
