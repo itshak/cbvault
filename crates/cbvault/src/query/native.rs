@@ -1815,21 +1815,7 @@ impl q::MetadataView for View<'_, '_> {
         q::MetadataView::score(&ScalarFacts(self.header))
     }
     fn time_controls(&self) -> q::Fact<q::TimeControls> {
-        use q::{Fact, TimeControl as T, TimeControls as Set};
-        match self.flags {
-            Fact::Value(flags) => {
-                let mut classes = None;
-                for (bit, class) in [(0x20, T::Blitz), (0x40, T::Rapid), (0x80, T::Correspondence)] {
-                    if flags & bit != 0 {
-                        classes = Some(classes.map_or(Set::single(class), |s: Set| s.union(Set::single(class))));
-                    }
-                }
-                Fact::Value(classes.unwrap_or(Set::single(T::Classical)))
-            }
-            Fact::Missing => Fact::Missing,
-            Fact::Undecodable => Fact::Undecodable,
-            Fact::Unsupported => Fact::Unsupported,
-        }
+        native_time_controls(self.flags)
     }
     fn number(&self, f: q::NumberField) -> q::Fact<u32> {
         q::MetadataView::number(&ScalarFacts(self.header), f)
@@ -1838,7 +1824,26 @@ impl q::MetadataView for View<'_, '_> {
 
 // Read scalar facts directly from native headers. The canonical shared
 // evaluator owns all comparison, presence, negation and Boolean semantics.
-struct ScalarFacts<H: Head>(H);
+#[inline]
+pub(crate) fn native_time_controls(flags: q::Fact<u8>) -> q::Fact<q::TimeControls> {
+    use q::{Fact, TimeControl as T, TimeControls as Set};
+    match flags {
+        Fact::Value(flags) => {
+            let mut classes = None;
+            for (bit, class) in [(0x20, T::Blitz), (0x40, T::Rapid), (0x80, T::Correspondence)] {
+                if flags & bit != 0 {
+                    classes = Some(classes.map_or(Set::single(class), |s: Set| s.union(Set::single(class))));
+                }
+            }
+            Fact::Value(classes.unwrap_or(Set::single(T::Classical)))
+        }
+        Fact::Missing => Fact::Missing,
+        Fact::Undecodable => Fact::Undecodable,
+        Fact::Unsupported => Fact::Unsupported,
+    }
+}
+
+pub(crate) struct ScalarFacts<H: Head>(pub(crate) H);
 impl<H: Head> q::MetadataView for ScalarFacts<H> {
     fn text(&self, _: q::TextField) -> q::Fact<&str> {
         q::Fact::Unsupported
@@ -1880,7 +1885,7 @@ impl<H: Head> q::MetadataView for ScalarFacts<H> {
     fn number(&self, f: q::NumberField) -> q::Fact<u32> {
         if f == q::NumberField::Year {
             return match self.date() {
-                q::Fact::Value(d) => q::Fact::Value(u32::from(d.year)),
+                q::Fact::Value(d) => q::Fact::Value(u32::from(d.year.expect("validated date"))),
                 q::Fact::Missing => q::Fact::Missing,
                 q::Fact::Undecodable => q::Fact::Undecodable,
                 q::Fact::Unsupported => q::Fact::Unsupported,
@@ -1903,6 +1908,24 @@ impl<H: Head> q::MetadataView for ScalarFacts<H> {
             _ => return q::Fact::Unsupported,
         };
         if v <= 0 { q::Fact::Missing } else { q::Fact::Value(v as u32) }
+    }
+}
+
+/// Typed read-only source factory. Opening does not create or modify data.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DatabaseFactory;
+impl chessdb::read::DatabaseDriver for DatabaseFactory {
+    type Source = std::path::PathBuf;
+    type Options = crate::bridge::ReadMode;
+    type Database = Database;
+    fn descriptor(&self) -> chessdb::read::DriverDescriptor {
+        chessdb::read::DriverDescriptor::new("io.github.itshak.cbvault", "CBVault")
+    }
+    fn open(&self, source: Self::Source, options: Self::Options, cancel: &chessdb::record::Cancel) -> Result<Database> {
+        cancel.check()?;
+        let db = Database::open_with_mode(source, options)?;
+        cancel.check()?;
+        Ok(db)
     }
 }
 

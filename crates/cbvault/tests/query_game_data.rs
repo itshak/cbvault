@@ -799,8 +799,8 @@ fn shared_typed_metadata_nonempty_native_fixtures() {
         assert_eq!(ids(M::Score(q::Score::Draw)), vec![3]);
         assert_eq!(
             ids(M::Date(q::DateRange {
-                from: Some(q::PartialDate { year: 2026, month: Some(1), day: None }),
-                to: Some(q::PartialDate { year: 2026, month: Some(1), day: None })
+                from: Some(q::PartialDate { year: Some(2026), month: Some(1), day: None }),
+                to: Some(q::PartialDate { year: Some(2026), month: Some(1), day: None })
             })),
             vec![3]
         );
@@ -949,8 +949,8 @@ fn shared_date_distinguishes_corruption_and_absence() {
             let req = q::PageRequest::new(10).unwrap().with_total();
             let c = q::Cancellation::default();
             let range = M::Date(q::DateRange {
-                from: Some(q::PartialDate { year: 2026, month: None, day: None }),
-                to: Some(q::PartialDate { year: 2026, month: None, day: None }),
+                from: Some(q::PartialDate { year: Some(2026), month: None, day: None }),
+                to: Some(q::PartialDate { year: Some(2026), month: None, day: None }),
             });
             for (atom, negated, expected) in [
                 (M::Missing(q::Field::Date), false, u64::from(year == 0)),

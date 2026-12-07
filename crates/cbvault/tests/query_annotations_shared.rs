@@ -863,7 +863,7 @@ fn owned_logical_records_are_available_without_a_destination_engine() {
         let result = db.playable_record(GameId(1), &c).unwrap();
         let record: PlayableRecord = result.record;
         assert_eq!(record.game.header.id, GameId(1));
-        assert_eq!(record.attributes.source_record, Some(GameId(1)));
+        assert_eq!(record.attributes.provenance.as_ref().and_then(|p| p.source_record()), Some(GameId(1)));
         assert_eq!(record.game.line.moves.len(), 1);
         assert_eq!(record.game.line.initial_comments, ["Café strategy"]);
         let node = &record.game.line.moves[0];

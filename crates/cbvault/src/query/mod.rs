@@ -4,7 +4,7 @@
 
 mod material_parse;
 pub(crate) mod names;
-mod native;
+pub(crate) mod native;
 mod text;
 
 pub use chessdb::material::{Count, MaterialCondition, PawnFlags, SideMaterial};
@@ -13,5 +13,5 @@ pub use chessdb::parse::{ParseError, parse_fragment, parse_range};
 pub use chessdb::query as contracts;
 pub use chessdb::{Fragment, GameId, Man, MoveNumbering, OccurrenceRef};
 pub use material_parse::{parse_material_side, parse_pawn_flags};
-pub use native::{NativeCapabilities, NativeQueryError, NativeQuerySession};
+pub use native::{DatabaseFactory, NativeCapabilities, NativeQueryError, NativeQuerySession};
 pub use text::TextMatch;

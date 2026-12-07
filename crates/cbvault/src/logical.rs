@@ -181,7 +181,7 @@ impl LogicalScratch {
         }
         use crate::bridge::AnnotationAttachment;
         use cbvault_format::game::{
-            Eco, Player,
+            Player,
             annotations::{Annotation as A, decode, language},
         };
         use records::*;
@@ -197,7 +197,7 @@ impl LogicalScratch {
         let month = (d.month() != 0).then_some(d.month());
         let day = (d.day() != 0).then_some(d.day());
         if (d.year() == 0 && (month.is_some() || day.is_some()))
-            || (d.year() != 0 && !(query::PartialDate { year: d.year(), month, day }).valid())
+            || (d.year() != 0 && !(query::PartialDate { year: Some(d.year()), month, day }).valid())
         {
             return Err(Error::Corrupt(format!("native record {id}: invalid calendar date")));
         }
@@ -397,32 +397,47 @@ impl LogicalScratch {
         };
         let names =
             [meta.white.as_ref().map(parts).unwrap_or_default(), meta.black.as_ref().map(parts).unwrap_or_default()];
-        let score = if meta.result.field() == 7 { Score::BothLost } else { game.header.result.into() };
+        use crate::query::native::{ScalarFacts, native_time_controls};
+        use chessdb::metadata::{Fact, MetadataView, SourceProvenance};
+        let scalar = ScalarFacts(h);
+        let flags = if h.as_twocbh().is_some() { meta.tournament.as_ref().map(|t| t.event_type) } else { None };
+        // Schema record-facts revision 1: mask, native game ID (LE u64),
+        // result byte, ECO (LE u16), event flags. Absent fields zero-filled.
+        // The source slot is separately scoped in SourceProvenance.
+        let mut evidence = [0u8; 13];
+        evidence[0] = 0b0110;
+        if let Some(id) = meta.game_id {
+            evidence[0] |= 1;
+            evidence[1..9].copy_from_slice(&id.to_le_bytes());
+        }
+        evidence[9] = meta.result.field();
+        evidence[10..12].copy_from_slice(&meta.eco.field().to_le_bytes());
+        if let Some(flags) = flags {
+            evidence[0] |= 8;
+            evidence[12] = flags;
+        }
+        let provenance = SourceProvenance::new(
+            "io.github.itshak.cbvault",
+            "record-facts",
+            1,
+            Some(GameId(u64::from(id))),
+            &evidence,
+        )?;
         let positive = |x: i32| u32::try_from(x).ok().filter(|&n| n > 0);
         let attributes = RecordAttributes {
             kind,
-            source_record: Some(GameId(u64::from(id))),
-            source_game_id: meta.game_id,
             names,
             author: meta.author.as_ref().map(parts),
             annotator,
             source,
-            score,
-            native_result_code: Some(meta.result.field()),
-            eco: match meta.eco {
-                Eco::Code { code, sub } => Some((code, sub)),
-                _ => None,
-            },
-            native_eco_code: Some(meta.eco.field()),
+            score: scalar.score(),
+            eco: scalar.eco_code(),
             chess960: board.is_chess960(),
             moves: u32::try_from(h.move_count()).ok(),
             round: positive(meta.round.0),
             subround: positive(meta.round.1),
-            time_control_flags: if h.as_twocbh().is_some() {
-                meta.tournament.as_ref().map(|t| t.event_type)
-            } else {
-                None
-            },
+            time_controls: native_time_controls(flags.map_or(Fact::Missing, Fact::Value)),
+            provenance: Some(provenance),
         };
         attributes.validate_playable(&game)?;
         projection::validate_game(&game, cancel)?;
