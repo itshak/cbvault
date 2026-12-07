@@ -1925,7 +1925,9 @@ impl chessdb::read::ReadSession for NativeQuerySession<'_> {
             S::experimental(P::QueryPages),
             S::experimental(P::QueryWitnesses),
             S::experimental(P::QueryCount),
-            S::experimental(P::OpeningExplorer),
+            S::experimental(P::OpeningStatistics),
+            S::experimental(P::OpeningRows),
+            S::experimental(P::OpeningCount),
             S::experimental(P::RecordStream),
         ];
         PROFILES
@@ -1962,11 +1964,13 @@ impl chessdb::read::SearchCount for NativeQuerySession<'_> {
     }
 }
 
-impl chessdb::read::OpeningExplorer for NativeQuerySession<'_> {
+impl chessdb::read::OpeningStatistics for NativeQuerySession<'_> {
     fn opening_statistics(&self, query: &q::Query, target: &q::ExactPosition) -> Result<q::OpeningStatistics> {
         let cancelled = || self.read_cancel().check().is_err();
         self.opening_statistics(query, target, q::Cancellation(Some(&cancelled)))
     }
+}
+impl chessdb::read::OpeningRows for NativeQuerySession<'_> {
     fn opening_rows(
         &self,
         query: &q::Query,
@@ -1976,6 +1980,8 @@ impl chessdb::read::OpeningExplorer for NativeQuerySession<'_> {
         let cancelled = || self.read_cancel().check().is_err();
         self.opening_rows(query, target, request, q::Cancellation(Some(&cancelled)))
     }
+}
+impl chessdb::read::OpeningCount for NativeQuerySession<'_> {
     fn opening_count(&self, query: &q::Query, target: &q::ExactPosition) -> Result<u64> {
         let cancelled = || self.read_cancel().check().is_err();
         self.opening_count(query, target, q::Cancellation(Some(&cancelled)))
