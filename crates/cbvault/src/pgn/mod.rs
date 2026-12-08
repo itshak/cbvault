@@ -49,7 +49,7 @@ use cbvault_format::cbh::cbj::CbjEntry;
 use cbvault_format::cbh::{Entities, GameAnnotations, GameMoves};
 use cbvault_format::error::{Error, Result};
 use cbvault_format::game::annotations::{Annotation, GAME_POSITION, timing};
-use cbvault_format::game::{GameResult, Head, ROUND_TEXT_BYTES, RecordKind, Source, Team, Tournament, round_text};
+use cbvault_format::game::{GameResult, Head, RecordKind, Source, Team, Tournament};
 use comments::{At, Bare, Commentary, Notes};
 use gigachess::san::{San, check_mate_suffix, move_to_san_body};
 use gigachess::{Board, Color, Move};
@@ -439,7 +439,7 @@ fn write_tags<H: Head>(
     push_escaped_tag(out, "[Event \"", event);
     push_escaped_tag(out, "[Site \"", place);
     push_tag(out, "[Date \"", str_from_bytes(&header.played_date().text()));
-    push_round(out, header.round(), names);
+    push_round(out, header.round());
     let white = id(header.white())
         .map(|id| entities.player_into(id, &mut names.white_last, &mut names.white_first))
         .transpose()?
@@ -551,7 +551,7 @@ fn write_tags_v2(
     push_escaped_tag(out, "[Event \"", event);
     push_escaped_tag(out, "[Site \"", place);
     push_tag(out, "[Date \"", str_from_bytes(&header.played_date().text()));
-    push_round(out, (i32::from(header.round()), i32::from(header.subround())), names);
+    push_round(out, (i32::from(header.round()), i32::from(header.subround())));
     for (head, id) in [("[White \"", header.white()), ("[Black \"", header.black())] {
         let player =
             if !analysis && id >= 0 { entities.player_name_into(id, &mut names.native_entity_scratch)? } else { None };
@@ -756,7 +756,6 @@ struct Names {
     black_first: NameBuf,
     title: NameBuf,
     place: NameBuf,
-    round: [u8; ROUND_TEXT_BYTES],
 }
 
 /// `[<name> "<value>"]` and its newline, the value as it stands.
@@ -843,25 +842,16 @@ fn str_from_bytes(bytes: &[u8; 10]) -> &str {
 /// `[Round "..."]` and its newline: the round and sub-round as ChessBase's
 /// export writes them, `5`, `5.2` for the second game of round 5, or `?.4`
 /// when only the sub-round is known.
-fn push_round(out: &mut String, (round, sub): (i32, i32), names: &mut Names) {
+fn push_round(out: &mut String, (round, sub): (i32, i32)) {
     out.push_str("[Round \"");
-    if round <= 0 && sub > 0 {
-        out.push_str("?.");
-        push_u32(out, sub as u32);
+    if round > 0 {
+        push_u32(out, round as u32);
     } else {
-        let text = round_text(round, sub, &mut names.round);
-        if text.is_empty() {
-            out.push('?');
-        } else {
-            match (text.find('('), text.find(')')) {
-                (Some(open), Some(close)) => {
-                    out.push_str(&text[..open]);
-                    out.push('.');
-                    out.push_str(&text[open + 1..close]);
-                }
-                _ => out.push_str(text),
-            }
-        }
+        out.push('?');
+    }
+    if sub > 0 {
+        out.push('.');
+        push_u32(out, sub as u32);
     }
     out.push('"');
     out.push(']');
@@ -1326,14 +1316,15 @@ mod tests {
     /// The round tag writes what the old `round_tag` wrote.
     #[test]
     fn round_tag_matches_the_old_writer() {
-        for (round, sub) in [(0, 0), (0, 4), (5, 0), (5, 2), (-1, 0), (1, 1), (0, 12)] {
-            let mut want = String::new();
-            let text = round_tag_old(round, sub);
-            let _ = writeln!(want, r#"[Round "{}"]"#, if text.is_empty() { "?" } else { &text });
-            let mut names = Names::default();
-            let mut got = String::new();
-            push_round(&mut got, (round, sub), &mut names);
-            assert_eq!(got, want, "round {round}.{sub}");
+        for round in [i32::MIN, -1, 0, 1, 5, 10, 99, 100, i32::MAX] {
+            for sub in [i32::MIN, -1, 0, 1, 2, 12, 100, i32::MAX] {
+                let mut want = String::new();
+                let text = round_tag_old(round, sub);
+                let _ = writeln!(want, r#"[Round "{}"]"#, if text.is_empty() { "?" } else { &text });
+                let mut got = String::new();
+                push_round(&mut got, (round, sub));
+                assert_eq!(got, want, "round {round}.{sub}");
+            }
         }
     }
 
@@ -1369,6 +1360,7 @@ mod tests {
 
     /// The round text, as the old `round_tag` built it.
     fn round_tag_old(round: i32, sub: i32) -> String {
+        use cbvault_format::game::{ROUND_TEXT_BYTES, round_text};
         if round <= 0 && sub > 0 {
             return format!("?.{sub}");
         }

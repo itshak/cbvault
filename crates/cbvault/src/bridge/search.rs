@@ -1409,22 +1409,34 @@ fn scan_ranges_predicate<'db>(
             let mut tournaments = HashMap::new();
             let players_mapped = entities.name_is_mapped(Entity::Player);
             let tournaments_mapped = entities.name_is_mapped(Entity::Tournament);
+            let mut last_event: Option<(u32, EntityName<'db>)> = None;
             for header in batch.by_ref() {
                 if !predicate.accepts(header.id(), &header) {
                     continue;
                 }
+                // Consecutive records frequently share a tournament. Use
+                // a single bounded memo for the mapped namebase; positioned
+                // names already have a per-chunk dictionary cache.
+                let event_id = header.tournament();
+                let event = if tournaments_mapped {
+                    match &last_event {
+                        Some((id, name)) if *id == event_id => name.clone(),
+                        _ => {
+                            let name =
+                                classic_search_name(entities, Entity::Tournament, event_id, &mut tournaments, true)?;
+                            last_event = Some((event_id, name.clone()));
+                            name
+                        }
+                    }
+                } else {
+                    classic_search_name(entities, Entity::Tournament, event_id, &mut tournaments, false)?
+                };
                 out.push(Match {
                     id: header.id(),
                     header: GameHeaderRef::from(header),
                     white: classic_search_name(entities, Entity::Player, header.white(), &mut players, players_mapped)?,
                     black: classic_search_name(entities, Entity::Player, header.black(), &mut players, players_mapped)?,
-                    event: classic_search_name(
-                        entities,
-                        Entity::Tournament,
-                        header.tournament(),
-                        &mut tournaments,
-                        tournaments_mapped,
-                    )?,
+                    event,
                 });
             }
         }
