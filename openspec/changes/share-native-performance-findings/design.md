@@ -13,3 +13,9 @@ F03: folded exact names, dense CSR postings, immutable-handle lifetime; 100k eve
 F04: cancellation-aware traversal interrupts long records and tails, uncancelled path specializes polling away.
 F06: native bounded ranked collector and standardized sort keys; all seven non-ID sorts agree, some 100k timings 1–2% slower. No adoption waiver. Separate count-free pages, exact counts, opening rows and aggregates.
 These are ScidVault observations, not transferable speed claims.
+
+## 2026-12-08 incremental findings (WIP)
+
+F07: compare existing both-player and player-plus-event search against direct intersection of sorted native postings (smallest candidate set, monotonic range advances, no full intermediate materialization). ScidVault synthetic 100k metadata fixture: both-player first page 92.843→2.347 µs, count 18.949→0.0415 ms; player-event first 203.134→3.622 µs, count 16.966→0.1193 ms. Exact full enumeration/count/resume parity; no real-corpus speed claim yet. First audit whether CBVault already achieves this. Preserve undecodable/ambiguous fallback, cancellation, deleted states and shared cursor semantics. F08: use the same explicitly projected corpus across formats; SCID4 site cardinality differs from ChessBase.
+
+Origin and status: https://github.com/forceply/scidvault/blob/38fd0b9fd371a4f07b04ffd58b2b10f43d80d6e5/docs/qualification/cross-library-performance-ledger.md
