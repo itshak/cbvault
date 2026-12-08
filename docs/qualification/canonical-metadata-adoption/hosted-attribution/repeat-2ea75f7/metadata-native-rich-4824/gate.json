@@ -1,0 +1,65 @@
+{
+  "flags": [
+    [
+      [
+        "cbh",
+        "headers",
+        1
+      ],
+      "latency",
+      [
+        1.032846248663799,
+        1.0749948818737831
+      ]
+    ]
+  ],
+  "inconclusive": [
+    [
+      [
+        "cbh",
+        "logical-owned",
+        1
+      ],
+      [
+        0.9997228894303603,
+        1.0101088307509007
+      ]
+    ],
+    [
+      [
+        "2cbh",
+        "headers",
+        1
+      ],
+      [
+        0.9803203214968509,
+        1.0222534639654035
+      ]
+    ],
+    [
+      [
+        "2cbh",
+        "random-pgn",
+        1
+      ],
+      [
+        0.9971223974431341,
+        1.0041698468189462
+      ]
+    ],
+    [
+      [
+        "2cbh",
+        "logical-owned",
+        1
+      ],
+      [
+        0.9937553825692524,
+        1.0068653352360564
+      ]
+    ]
+  ],
+  "aa_drift": [],
+  "accepted": false,
+  "note": "Full release gate also requires tail, resource and remaining workload qualification."
+}
