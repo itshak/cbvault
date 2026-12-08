@@ -1,5 +1,5 @@
 //! Borrow one decoded alternative at a time, without a materialized tree.
-use super::{Database, GameBuf, search::SelectedReplay};
+use super::{Database, GameBuf, GameHeaderRef, search::SelectedReplay};
 use cbvault_chess::decode::MoveSink;
 use cbvault_format::{error::Error, game::RecordKind};
 use chessdb::{GameId, VariationLine};
@@ -111,7 +111,20 @@ impl Database {
         cancel: chessdb::query::Cancellation<'_>,
     ) -> std::result::Result<Board, crate::query::NativeQueryError> {
         cancel.check()?;
-        let board = self.walk_lines(id, scratch, visit, cancel, true)?;
+        let native = u32::try_from(id).map_err(|_| Error::corrupt(self.base(), 0, "record id outside native range"))?;
+        let h = self.header_ref(native)?;
+        self.visit_record_lines_for_header(h, scratch, visit, cancel)
+    }
+
+    pub(crate) fn visit_record_lines_for_header(
+        &self,
+        h: GameHeaderRef<'_>,
+        scratch: &mut GameBuf,
+        visit: impl FnMut(&[u32], VariationLine<'_>) -> Result<()>,
+        cancel: chessdb::query::Cancellation<'_>,
+    ) -> std::result::Result<Board, crate::query::NativeQueryError> {
+        cancel.check()?;
+        let board = self.walk_header_lines(h, scratch, visit, cancel, true)?;
         cancel.check()?;
         Ok(board)
     }
@@ -126,6 +139,17 @@ impl Database {
     ) -> Result<Board> {
         let native = u32::try_from(id).map_err(|_| Error::corrupt(self.base(), 0, "record id outside native range"))?;
         let h = self.header_ref(native)?;
+        self.walk_header_lines(h, scratch, visit, cancel, include_mainline)
+    }
+
+    fn walk_header_lines(
+        &self,
+        h: GameHeaderRef<'_>,
+        scratch: &mut GameBuf,
+        visit: impl FnMut(&[u32], VariationLine<'_>) -> Result<()>,
+        cancel: chessdb::query::Cancellation<'_>,
+        include_mainline: bool,
+    ) -> Result<Board> {
         if h.is_deleted() || !matches!(h.kind(), RecordKind::Game | RecordKind::Analysis) {
             return Err(Error::corrupt(self.base(), 0, "record not eligible for variation access"));
         }
