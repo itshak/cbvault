@@ -1,0 +1,10 @@
+name: Native regression correction correctness
+on:
+  push:
+    branches: [experiment/universal-native-regression-corrections]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  correctness:
+    uses: ./.github/workflows/ci.yml
