@@ -78,24 +78,24 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Cargo check (all targets)
-        run: cargo check --all-targets
+        run: cargo check --locked --all-targets
 
       - name: Cargo check (all features)
-        run: cargo check --all-targets --all-features
+        run: cargo check --locked --all-targets --all-features
 
       # -D warnings is the gate: a new lint must be a deliberate decision, not
       # a warning nobody reads in a collapsed log.
       - name: Cargo clippy
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
       - name: Cargo test (all features)
-        run: cargo test --all-features
+        run: cargo test --locked --all-features
 
       # Cargo's default test selection does not execute #[test] functions in
       # example binaries; the strict local gold oracle has adversarial
       # generated parser and SHA-256 tests that must execute on every OS.
       - name: Cargo test (examples, all features)
-        run: cargo test --workspace --examples --all-features
+        run: cargo test --locked --workspace --examples --all-features
 
       # The mmap and read-backed SegmentRecord lifetimes differ. Exercise
       # generated v2 bridge, annotation and parallel conversion in both modes;
@@ -104,7 +104,7 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         env:
           CBVAULT_NO_MMAP: "1"
-        run: cargo test -p cbvault --all-features --test twocbh_bridge --test twocbh_parallel_sink --test twocbh_annotation_fail_closed --test query_position
+        run: cargo test --locked -p cbvault --all-features --test twocbh_bridge --test twocbh_parallel_sink --test twocbh_annotation_fail_closed --test query_position
 
 
       - name: Private oracle checker generated negative controls
@@ -115,7 +115,7 @@ jobs:
         run: cargo fmt --all --check
 
       - name: Benchmark compilation check
-        run: cargo check --benches --all-features
+        run: cargo check --locked --benches --all-features
 
       # Validate permanent specs and active changes structurally. Strict mode
       # is intentionally not applied to the legacy permanent spec: it already

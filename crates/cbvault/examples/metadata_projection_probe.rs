@@ -44,6 +44,57 @@ fn hash(h: &mut u64, bytes: &[u8]) {
         *h = (*h ^ u64::from(*b)).wrapping_mul(1099511628211);
     }
 }
+// Diagnostic-only fingerprint of common logical values. No serde layout
+// or source-specific wire representation is used as the comparison.
+fn logical_facts(h: &mut u64, r: &chessdb::record::records::PlayableRecord) {
+    use chessdb::metadata::{CountUnit, MetadataView, PlayerSide, RatingKind, TextField as T};
+    struct Digest<'a>(&'a mut u64);
+    impl std::fmt::Write for Digest<'_> {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            hash(self.0, s.as_bytes());
+            Ok(())
+        }
+    }
+    use std::fmt::Write;
+    let mut d = Digest(h);
+    for f in [
+        T::White,
+        T::Black,
+        T::Event,
+        T::Site,
+        T::Eco,
+        T::Round,
+        T::Annotator,
+        T::Source,
+        T::WhiteLastName,
+        T::WhiteFirstName,
+        T::BlackLastName,
+        T::BlackFirstName,
+    ] {
+        write!(d, "{f:?}={:?};", r.text(f)).unwrap();
+    }
+    for side in [PlayerSide::White, PlayerSide::Black] {
+        write!(d, "{:?};", r.rating(side, RatingKind::ELO)).unwrap();
+    }
+    write!(
+        d,
+        "{:?};{:?};{:?};{:?};{:?};{:?};{:?};{:?};",
+        r.date(),
+        r.event_date(),
+        r.score(),
+        r.award_method(),
+        r.reported_count(CountUnit::Plies),
+        r.reported_count(CountUnit::FullMoves),
+        r.eco_code(),
+        r.time_controls()
+    )
+    .unwrap();
+    // Identical canonical tree shape and annotations, including custom starts.
+    write!(d, "{:?};{:?};{:?};{:?};", r.game.start, r.game.line, r.game.header.tags, r.attributes.kind).unwrap();
+    if let Some(p) = &r.attributes.provenance {
+        write!(d, "{:?};", p.view()).unwrap();
+    }
+}
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let a: Vec<_> = std::env::args().collect();
     let db = Database::open(&a[1])?;
@@ -57,7 +108,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let c = Cancel::default();
     ARMED.store(a.get(4).is_some_and(|v| v == "--alloc"), Relaxed);
     let start = Instant::now();
-    if op == "logical-owned" {
+    if op == "logical-owned" || op == "logical-facts" {
         for _ in 0..2048 {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
             let id = 1 + ((seed >> 32) % u64::from(games)) as u32;
@@ -71,6 +122,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 hash(&mut digest, &m.word.to_le_bytes());
             }
             hash(&mut digest, &r.coverage.source_items.to_le_bytes());
+            if op == "logical-facts" {
+                logical_facts(&mut digest, &r.record);
+            }
             std::hint::black_box(&r);
         }
     } else {

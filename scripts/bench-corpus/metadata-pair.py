@@ -19,18 +19,25 @@ p.add_argument("--base",type=pathlib.Path,required=True)
 p.add_argument("--head",type=pathlib.Path,required=True)
 p.add_argument("--report",type=pathlib.Path,required=True)
 p.add_argument("--repetitions",type=int,default=30)
+p.add_argument("--seed",type=int,default=19471)
 a=p.parse_args()
 assert a.repetitions >= 5
 native=SourceFileLoader("native_bench",str(pathlib.Path(__file__).with_name("native-bench.py"))).load_module()
 manifest=json.loads(native.MANIFEST.read_text())["tiers"][a.tier]
-rng=random.Random(19471)
+rng=random.Random(a.seed)
 arms={"A":a.base,"A2":a.base,"B":a.head}
-report={"tier":a.tier,"repetitions":a.repetitions,"cells":[]}
+report={"tier":a.tier,"repetitions":a.repetitions,"seed":a.seed,"cells":[]}
 def interval(x):
     values=sorted(statistics.median(rng.choices(x,k=len(x))) for _ in range(3000))
     return [values[75],values[2925]]
 for ext in ("cbh","2cbh"):
     db=a.fixtures/(manifest["stem"]+"."+ext)
+    sigs = {}
+    for k in ("A","B"):
+        v,_=native.checked_json([arms[k]/"metadata_projection_probe",db,manifest["games"],"logical-facts"])
+        sigs[k]=tuple(v[f] for f in ("count","units","fingerprint"))
+    assert sigs["A"]==sigs["B"],(ext,sigs)
+    report.setdefault("logical_facts",{})[ext]=sigs
     for op in ("headers","broad","selective","random-moves","random-pgn","logical-owned","metadata-score","metadata-date"):
         for n in (1,4) if op in ("broad","selective") else (1,):
             special=op.startswith("metadata-") or op=="logical-owned"
