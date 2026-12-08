@@ -8,7 +8,7 @@
 //! null moves, and variation stacks, reporting each move as 16-bit `moves2` to a [`MoveSink`].
 
 use cbvault_format::error::{Error, Result};
-use cbvault_format::twocbh::moves::{GameMoves, Token};
+use cbvault_format::twocbh::moves::{ALTERNATIVE, END_OF_LINE, GameMoves};
 use gigachess::{Board, Color, Move, Role, Square};
 
 use super::decode::{GameRef, MoveSink, NULL_MOVE, TreeStats};
@@ -235,9 +235,9 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
     let mut stats = TreeStats { lines: 1, ..Default::default() };
     let mut main = true;
     let mut ended = false;
-    let mut tokens = game.tokens().peekable();
+    let mut words = game.tree_slice().as_chunks::<2>().0.iter();
 
-    while let Some(token) = tokens.next() {
+    while let Some(bytes) = words.next() {
         if ended {
             return Err(Error::corrupt(
                 "<tree>",
@@ -248,8 +248,34 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
         if sink.stopped() {
             return Ok(stats);
         }
-        match token {
-            Token::Move(w) => {
+        match u16::from_le_bytes(*bytes) {
+            ALTERNATIVE => {
+                let b = saved.take().ok_or_else(|| {
+                    Error::corrupt("<tree>", what.offset.unwrap_or(0), "alternative marker not after a move")
+                })?;
+                if stack.len() >= MAX_VARIATION_DEPTH {
+                    return Err(Error::corrupt(
+                        "<tree>",
+                        what.offset.unwrap_or(0),
+                        format!("variations nested deeper than {MAX_VARIATION_DEPTH}"),
+                    ));
+                }
+                stack.push(b);
+                sink.branch();
+            }
+            END_OF_LINE => {
+                main = false;
+                saved = None;
+                match stack.pop() {
+                    Some(b) => {
+                        board = b;
+                        stats.lines += 1;
+                        sink.resume();
+                    }
+                    None => ended = true,
+                }
+            }
+            w => {
                 let ply = stats.total_plies + 1;
                 let mv = word_to_move(&board, w).map_err(|e| Error::Move {
                     game: what.id,
@@ -259,7 +285,9 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
                 })?;
                 let mv_word = if w == movetable::NULL_MOVE { NULL_MOVE } else { mv.word() };
 
-                saved = if tokens.peek() == Some(&Token::Alternative) { Some(board) } else { None };
+                // The wire stream already has checked even-length framing.
+                // Inspect the next raw word instead of caching a decoded token.
+                saved = if words.as_slice().first() == Some(&ALTERNATIVE.to_le_bytes()) { Some(board) } else { None };
 
                 sink.play(&board, mv_word, main);
 
@@ -288,32 +316,6 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
                 stats.total_plies += 1;
                 if main {
                     stats.main_line_plies += 1;
-                }
-            }
-            Token::Alternative => {
-                let b = saved.take().ok_or_else(|| {
-                    Error::corrupt("<tree>", what.offset.unwrap_or(0), "alternative marker not after a move")
-                })?;
-                if stack.len() >= MAX_VARIATION_DEPTH {
-                    return Err(Error::corrupt(
-                        "<tree>",
-                        what.offset.unwrap_or(0),
-                        format!("variations nested deeper than {MAX_VARIATION_DEPTH}"),
-                    ));
-                }
-                stack.push(b);
-                sink.branch();
-            }
-            Token::EndOfLine => {
-                main = false;
-                saved = None;
-                match stack.pop() {
-                    Some(b) => {
-                        board = b;
-                        stats.lines += 1;
-                        sink.resume();
-                    }
-                    None => ended = true,
                 }
             }
         }
