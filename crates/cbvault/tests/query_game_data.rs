@@ -1164,3 +1164,38 @@ fn native_date_page_preserves_missing_partial_and_corrupt_facts() {
         }
     }
 }
+
+#[test]
+fn native_score_page_matches_generic_membership_and_failures() {
+    use q::{Expr, MetadataAtom as M, RecordAtom as R};
+    let records = || {
+        let mut gs = games();
+        gs[0].result = 2;
+        gs[1].result = 6;
+        gs[2].result = 3;
+        gs[3].result = 7;
+        gs[4].result = 255;
+        gs
+    };
+    for fixture in [classic_records("score-page-classic", records()), twocbh_records("score-page-modern", records())] {
+        let db = Database::open(fixture.base()).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
+        let atom = Expr::atom(R::Metadata(M::Score(q::Score::WhiteWin)));
+        let direct = q::Query::new(atom.clone());
+        let fallback = q::Query::new(Expr::All(vec![atom, Expr::True]));
+        for query in [&direct, &fallback] {
+            let req = q::PageRequest::new(1).unwrap();
+            let page = session.page(query, &req, q::Cancellation::default()).unwrap();
+            assert_eq!(page.ids, vec![chessdb::GameId(1)]);
+            assert!(page.next.is_some());
+            assert!(matches!(
+                session.page(query, &q::PageRequest::count_only(), q::Cancellation::default()),
+                Err(NativeQueryError::Contract(q::QueryError::Undecodable(_)))
+            ));
+            assert!(matches!(
+                session.page(query, &req.after(page.next.unwrap()), q::Cancellation::default()),
+                Err(NativeQueryError::Contract(q::QueryError::Undecodable(_)))
+            ));
+        }
+    }
+}

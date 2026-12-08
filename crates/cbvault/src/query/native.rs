@@ -326,13 +326,39 @@ impl<'db> NativeQuerySession<'db> {
         if query.projection() != q::Projection::Ids {
             return Err(q::QueryError::Unsupported("use record_witnesses for evidence").into());
         }
-        // A narrow native specialization: exact indexed date membership in
-        // physical ID order. Other expressions/sorts retain the qualified path.
-        if query.sort() == q::Sort::Id
-            && query.eligibility() == q::Eligibility::Games
-            && let q::Expr::Atom(q::RecordAtom::Metadata(q::MetadataAtom::Date(range))) = query.expression()
-        {
-            return self.native_date_page(query, request, *range, cancel);
+        // Exact scalar membership in physical ID order. All other queries
+        // retain the existing native plan and capability checks.
+        if query.sort() == q::Sort::Id && query.eligibility() == q::Eligibility::Games {
+            match query.expression() {
+                q::Expr::Atom(q::RecordAtom::Metadata(q::MetadataAtom::Date(range))) => {
+                    return self.native_scalar_page(query, request, cancel, || {
+                        let plan = chessdb::metadata::CompiledDateRange::new(*range)?;
+                        Ok(move |h: GameHeaderRef<'_>| {
+                            let date = h.played_date();
+                            plan.evaluate_parts(
+                                (date.year() != 0).then_some(date.year()),
+                                (date.month() != 0).then_some(date.month()),
+                                (date.day() != 0).then_some(date.day()),
+                            )
+                        })
+                    });
+                }
+                q::Expr::Atom(q::RecordAtom::Metadata(q::MetadataAtom::Score(score))) => {
+                    return self.native_scalar_page(query, request, cancel, || {
+                        Ok(move |h: GameHeaderRef<'_>| {
+                            use q::MetadataView;
+                            // Preserve the exact common Fact/Truth/error semantics.
+                            match ScalarFacts(h).score() {
+                                q::Fact::Value(v) => Ok(q::Truth::known(v == *score)),
+                                q::Fact::Missing => Ok(q::Truth::Unknown),
+                                q::Fact::Undecodable => Err(q::QueryError::Undecodable("metadata field")),
+                                q::Fact::Unsupported => Err(q::QueryError::Unsupported("metadata field")),
+                            }
+                        })
+                    });
+                }
+                _ => {}
+            }
         }
         let mut collector = q::PageCollector::new(self.snapshot, query, request)?;
         let resume = collector.ordered_resume_after();
@@ -356,18 +382,21 @@ impl<'db> NativeQuerySession<'db> {
         diagnostics.resumed_id_scan = resume.is_some();
         Ok(q::MeasuredPage { page: collector.finish(), diagnostics })
     }
-    fn native_date_page(
+    fn native_scalar_page<F>(
         &self,
         query: &q::Query,
         request: &q::PageRequest,
-        range: q::DateRange,
         cancel: q::Cancellation<'_>,
-    ) -> Result<q::MeasuredPage> {
+        prepare: impl FnOnce() -> q::Result<F>,
+    ) -> Result<q::MeasuredPage>
+    where
+        F: FnMut(GameHeaderRef<'_>) -> q::Result<q::Truth>,
+    {
         // Bind cursor/validate capabilities before touching any record.
         let boundary = request.validated_boundary(self.snapshot, query, None)?;
         Self::validate_scope(query)?;
         q::validate_capabilities(query, &self.capabilities())?;
-        let plan = chessdb::metadata::CompiledDateRange::new(range)?;
+        let mut evaluate = prepare()?;
         let after = boundary.map(|k| k.id().0);
         let resume = if request.wants_total() { None } else { after };
         let first = resume.map_or(1, |id| id.saturating_add(1));
@@ -385,12 +414,7 @@ impl<'db> NativeQuerySession<'db> {
                         let result = (|| -> Result<bool> {
                             cancel.check()?;
                             d.eligible_headers += 1;
-                            let date = h.played_date();
-                            let truth = plan.evaluate_parts(
-                                (date.year() != 0).then_some(date.year()),
-                                (date.month() != 0).then_some(date.month()),
-                                (date.day() != 0).then_some(date.day()),
-                            )?;
+                            let truth = evaluate(h)?;
                             if truth != q::Truth::Yes {
                                 d.header_rejected += 1;
                                 return Ok(true);
@@ -423,7 +447,7 @@ impl<'db> NativeQuerySession<'db> {
                     break;
                 }
                 if !complete {
-                    return Err(q::QueryError::Backend("native date scan").into());
+                    return Err(q::QueryError::Backend("native scalar scan").into());
                 }
             }
         }
