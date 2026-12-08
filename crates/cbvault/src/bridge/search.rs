@@ -1270,7 +1270,10 @@ pub(super) fn count_games(db: &Database) -> Result<u64> {
     match db.header_source() {
         super::HeaderSource::Classic(_) => {
             for (first, last) in ranges_of(db, 1, 0) {
-                visit_filter_ids(db, first, last, &Filter::All, |_| count += 1)?;
+                let batch = db.record_batch(first, last)?;
+                count += cbvault_format::cbh::record::count_active_games(
+                    batch.records.as_slice().as_chunks::<{ cbvault_format::cbh::RECORD_SIZE }>().0,
+                ) as u64;
             }
         }
         super::HeaderSource::TwoCbh(_) => {

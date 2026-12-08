@@ -418,7 +418,7 @@ fn write_tags<H: Head>(
     header: &H,
     entities: &Entities,
     start: &Start,
-    board: &Board,
+    board: Option<&Board>,
     total_plies: u32,
     names: &mut Names,
     anns: Option<&GameAnnotations<'_>>,
@@ -517,7 +517,7 @@ fn write_tags<H: Head>(
             push_tag(out, "[Variant \"", "Chess960");
         }
         push_tag(out, "[SetUp \"", "1");
-        let fen = fen_tag(board, start);
+        let fen = fen_tag(board.expect("validated custom start"), start);
         push_tag(out, "[FEN \"", &fen);
     }
     out.push('\n');
@@ -531,7 +531,7 @@ fn write_tags_v2(
     header: &cbvault_format::twocbh::GameHeader,
     entities: &cbvault_format::twocbh::Entities,
     start: &Start,
-    board: &Board,
+    board: Option<&Board>,
     total_plies: u32,
     names: &mut Names,
     anns: Option<&cbvault_format::twocbh::Annotations<'_>>,
@@ -626,7 +626,7 @@ fn write_tags_v2(
             push_tag(out, "[Variant \"", "Chess960");
         }
         push_tag(out, "[SetUp \"", "1");
-        let fen = fen_tag(board, start);
+        let fen = fen_tag(board.expect("validated custom start"), start);
         push_tag(out, "[FEN \"", &fen);
     }
     out.push('\n');
@@ -1024,7 +1024,11 @@ impl PgnWriter {
         }
         let what = GameRef::new(header.id());
         let start = start_as_played(what, game).map_err(as_io)?;
-        let board = start_board_cached(&start, &mut self.starts).map_err(as_io)?;
+        let board = if start == Start::Standard {
+            None
+        } else {
+            Some(start_board_cached(&start, &mut self.starts).map_err(as_io)?)
+        };
         self.tree.clear();
         // The whole game — tags, movetext, result token, blank line — in one
         // buffer, written with one `write_all`: two buffers meant two calls
@@ -1036,7 +1040,7 @@ impl PgnWriter {
             header,
             entities,
             &start,
-            &board,
+            board.as_ref(),
             stats.total_plies,
             &mut self.names,
             anns,
@@ -1121,7 +1125,11 @@ impl PgnWriter {
         }
         let what = GameRef::new(header.id());
         let start = cbvault_chess::v2::decode_v2_start(game).map_err(as_io)?;
-        let board = start_board_cached(&start, &mut self.starts).map_err(as_io)?;
+        let board = if start == Start::Standard {
+            None
+        } else {
+            Some(start_board_cached(&start, &mut self.starts).map_err(as_io)?)
+        };
         self.tree.clear();
         self.game.clear();
         let stats = cbvault_chess::v2::walk_v2_from(what, game, &start, &mut self.tree).map_err(as_io)?;
@@ -1130,7 +1138,7 @@ impl PgnWriter {
             header,
             entities,
             &start,
-            &board,
+            board.as_ref(),
             stats.total_plies,
             &mut self.names,
             anns,
