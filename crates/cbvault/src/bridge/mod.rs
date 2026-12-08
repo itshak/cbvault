@@ -1457,6 +1457,13 @@ impl Database {
     /// and native `.2cbh`/`.2lid`.
     pub fn metadata(&self, id: u32) -> Result<GameMetadata> {
         let header = self.header_ref(id)?;
+        self.metadata_for_header(&header)
+    }
+
+    // Reuse the validated header during direct logical projection, including
+    // positioned reads. Preserve all structured metadata and error checks.
+    pub(crate) fn metadata_for_header(&self, header: &GameHeaderRef<'_>) -> Result<GameMetadata> {
+        let id = header.id();
         let kind = header.kind();
         let is_deleted = header.is_deleted();
         let mut meta = GameMetadata {
@@ -1469,7 +1476,7 @@ impl Database {
             round: header.round(),
             white_elo: header.elo().0,
             black_elo: header.elo().1,
-            moves_offset: self.move_offset(&header)?,
+            moves_offset: self.move_offset(header)?,
             annotations_offset: header.annotations_offset(),
             ..Default::default()
         };

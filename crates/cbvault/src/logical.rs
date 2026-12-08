@@ -206,7 +206,7 @@ impl LogicalScratch {
         if h.is_deleted() || !matches!(kind, RecordKind::Game | RecordKind::Analysis) {
             return Err(Error::Invalid("native record is not playable".into()));
         }
-        let mut meta = db.metadata(id).map_err(format_error)?;
+        let mut meta = db.metadata_for_header(&h).map_err(format_error)?;
         let d = meta.played_date;
         let month = (d.month() != 0).then_some(d.month());
         let day = (d.day() != 0).then_some(d.day());
@@ -222,8 +222,8 @@ impl LogicalScratch {
         let mut path_bytes = 0usize;
         let mut mainline = None;
         let board = db
-            .visit_record_lines(
-                GameId(u64::from(id)),
+            .visit_record_lines_for_header(
+                h,
                 &mut self.moves,
                 |path, line| {
                     let bad = |why| cbvault_format::error::Error::corrupt(db.base(), 0, why);
@@ -252,12 +252,13 @@ impl LogicalScratch {
             .map_err(native_error)?;
         let line = mainline.ok_or_else(|| Error::Corrupt("missing mainline".into()))?;
         let start_bytes = board.to_board96().map_err(|e| Error::Corrupt(e.to_string()))?;
-        let start =
-            if start_bytes == gigachess::Board::startpos().to_board96().map_err(|e| Error::Corrupt(e.to_string()))? {
-                Start::Standard
-            } else {
-                Start::Board96(start_bytes.to_vec())
-            };
+        let start = if start_bytes
+            == cbvault_chess::start::standard_board().to_board96().map_err(|e| Error::Corrupt(e.to_string()))?
+        {
+            Start::Standard
+        } else {
+            Start::Board96(start_bytes.to_vec())
+        };
         let named = |s: String| (!s.is_empty()).then_some(s);
         let entity = |name: Option<String>| Entity { id: None, name: name.and_then(named) };
         let player = |p: &Player| {
@@ -334,8 +335,8 @@ impl LogicalScratch {
         let mut coverage = NativeCoverage { metadata_coverage_incomplete: true, ..Default::default() };
         let mut retained_bytes = 0usize;
         let observed = db
-            .visit_resolved_annotation_facts(
-                id,
+            .visit_resolved_annotation_facts_for_header(
+                &h,
                 &mut self.annotations,
                 |fact, target| {
                     use query::QueryError as Q;

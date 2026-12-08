@@ -97,6 +97,21 @@ impl Database {
         &self,
         id: u32,
         scratch: &mut Vec<u8>,
+        visit: impl FnMut(
+            AnnotationFact<'_>,
+            Option<&ResolvedAnnotationMove>,
+        ) -> std::result::Result<(), crate::query::NativeQueryError>,
+        cancel: q::Cancellation<'_>,
+    ) -> std::result::Result<AnnotationRead, crate::query::NativeQueryError> {
+        cancel.check()?;
+        let h = self.header_ref(id)?;
+        self.visit_resolved_annotation_facts_for_header(&h, scratch, visit, cancel)
+    }
+
+    pub(crate) fn visit_resolved_annotation_facts_for_header(
+        &self,
+        h: &GameHeaderRef<'_>,
+        scratch: &mut Vec<u8>,
         mut visit: impl FnMut(
             AnnotationFact<'_>,
             Option<&ResolvedAnnotationMove>,
@@ -105,17 +120,16 @@ impl Database {
     ) -> std::result::Result<AnnotationRead, crate::query::NativeQueryError> {
         use crate::query::NativeQueryError as E;
         cancel.check()?;
-        let h = self.header_ref(id)?;
         if h.is_deleted() {
             return Err(q::QueryError::Invalid("inactive record").into());
         }
         let read = self.visit_prepared_annotation_facts(
-            &h,
+            h,
             scratch,
             true,
             |indices| {
                 let resolved = self
-                    .resolve_annotation_indices(&mut SelectedReplay::new(self), &h, indices, cancel)
+                    .resolve_annotation_indices(&mut SelectedReplay::new(self), h, indices, cancel)
                     .map_err(|e| match e {
                         ResolveError::Native(e) => E::Database(e),
                         ResolveError::Contract(e) => E::Contract(e),
