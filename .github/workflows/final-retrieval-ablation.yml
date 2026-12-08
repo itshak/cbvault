@@ -1,0 +1,68 @@
+name: Original native retrieval single-change attribution
+on:
+  push:
+    branches: [experiment/final-retrieval-ablation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [smoke, standard]
+        seed: [19471, 4824]
+    env:
+      TIER: ${{ matrix.tier }}
+      SEED: ${{ matrix.seed }}
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.97.1 --profile minimal
+      - name: Verify source and corpus
+        run: |
+          set -euo pipefail
+          mkdir evidence "$RUNNER_TEMP/bins"
+          { rustc +1.97.1 -vV; uname -a; lscpu; git rev-parse HEAD; } > evidence/environment.txt
+          baseline=e2106f6355895f8d6dea5d75c926db8a87d226f1
+          git fetch --no-tags --depth=1 origin "$baseline"
+          git worktree add --detach "$RUNNER_TEMP/base" "$baseline"
+          cmp crates/cbvault/examples/native_workload.rs "$RUNNER_TEMP/base/crates/cbvault/examples/native_workload.rs"
+          for arm in walk emit; do
+            git worktree add --detach "$RUNNER_TEMP/$arm" HEAD
+            python3 scripts/bench-corpus/prepare-retrieval-ablation.py "$RUNNER_TEMP/$arm" "$arm"
+            git -C "$RUNNER_TEMP/$arm" diff --check
+            git -C "$RUNNER_TEMP/$arm" diff > "evidence/$arm.patch"
+          done
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > evidence/member-hashes.json
+          python3 - <<'VERIFY'
+          import json,os
+          expected=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]["members"]
+          assert json.load(open("evidence/member-hashes.json"))==expected
+          VERIFY
+          rm "$RUNNER_TEMP/fixture.tar.zst"
+      - name: Compile identical workers and independent ablations
+        run: |
+          set -euo pipefail
+          for arm in base head walk emit; do
+            work="$RUNNER_TEMP/$arm"; [[ "$arm" == head ]] && work="$GITHUB_WORKSPACE"
+            cp "$work/Cargo.lock" "evidence/$arm.lock"
+            (cd "$work"; cargo +1.97.1 build --locked --release -p cbvault --example native_workload --target-dir "$RUNNER_TEMP/build-$arm")
+            cp "$RUNNER_TEMP/build-$arm/release/examples/native_workload" "$RUNNER_TEMP/bins/$arm"
+            rm -rf "$RUNNER_TEMP/build-$arm"
+          done
+          sha256sum "$RUNNER_TEMP/bins/"* > evidence/binaries.sha256
+      - name: Randomized paired retrieval attribution
+        run: python3 scripts/bench-corpus/final-retrieval-ablation.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --bins "$RUNNER_TEMP/bins" --seed "$SEED" --report evidence/report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: retrieval-ablation-${{ matrix.tier }}-${{ matrix.seed }}
+          path: evidence/
