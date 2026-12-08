@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tier: [smoke, standard]
+        tier: [smoke, standard, scale]
         lto: ["fat", "off"]
     env:
       TIER: ${{ matrix.tier }}
@@ -30,7 +30,7 @@ jobs:
           set -euo pipefail
           mkdir evidence
           { rustc +1.97.1 -vV; uname -a; lscpu; git rev-parse HEAD; } > evidence/environment.txt
-          baseline=42a131ad0b3471a8b52481f975e86214a5ba8dae
+          baseline=a3b1da762ee865e103e9992fd5cf465dd1da2357
           git fetch --no-tags --depth=1 origin "$baseline"
           git worktree add --detach "$RUNNER_TEMP/base" "$baseline"
           git -C "$RUNNER_TEMP/base" rev-parse HEAD >> evidence/environment.txt
