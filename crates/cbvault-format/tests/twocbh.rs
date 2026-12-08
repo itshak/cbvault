@@ -328,6 +328,12 @@ fn reusable_segment_record_matches_owned_record_after_invalid_offset() {
             let ptr = scratch.as_ptr();
             for id in [1, 3, 2, 1] {
                 assert!(seg.record_into(u64::MAX, &mut scratch).is_err());
+                for invalid in [0, seg.len(), u64::MAX - 15] {
+                    assert!(seg.record_view_into(invalid, &mut scratch).is_err());
+                    if seg.db_file().as_slice().is_some() {
+                        assert!(seg.mapped_record_view(invalid).is_err());
+                    }
+                }
                 let offset = headers.record(id).unwrap().moves_offset();
                 let owned = seg.record_at(offset).unwrap();
                 let borrowed = seg.record_into(offset, &mut scratch).unwrap();

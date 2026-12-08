@@ -73,6 +73,27 @@ pub struct ConvertStats {
 /// The record is `[u8 flags][u24 size]`, the size covering those four bytes, so
 /// the head is read first and the whole record is then one borrow — no
 /// allocation, and no second read, on either path.
+/// A mapped classic move frame with the same length checks as the
+/// positioned reader. Unmapped or out-of-range bytes use the existing
+/// reader, preserving its exact error classification.
+#[inline]
+pub(crate) fn mapped_move_record(moves: &DbFile, at: u64) -> Result<Option<&[u8]>> {
+    let Some(mapping) = moves.as_slice() else {
+        return Ok(None);
+    };
+    let Some(tail) = usize::try_from(at).ok().and_then(|start| mapping.get(start..)) else {
+        return Ok(None);
+    };
+    let Some(head) = tail.get(..4) else {
+        return Ok(None);
+    };
+    let size = u32::from_be_bytes([0, head[1], head[2], head[3]]) as usize;
+    if size < 4 {
+        return Err(Error::corrupt(moves.path(), at, format!("move record size {size} is smaller than its head")));
+    }
+    Ok(tail.get(..size))
+}
+
 pub(crate) fn move_record<'a>(moves: &'a DbFile, at: u64, scratch: &'a mut Vec<u8>) -> Result<&'a [u8]> {
     let head = match moves.slice_at(at, 4) {
         Some(head) => [head[0], head[1], head[2], head[3]],
