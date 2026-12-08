@@ -80,3 +80,59 @@ jobs:
         with:
           name: metadata-native-${{ matrix.tier }}-${{ matrix.seed }}
           path: evidence/
+  annotation-transfer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [smoke, rich]
+        seed: [19471, 4824]
+    env:
+      TIER: ${{ matrix.tier }}
+      SEED: ${{ matrix.seed }}
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.97.1 --profile minimal
+      - name: Verify corpus and baseline
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          { rustc +1.97.1 -vV; uname -a; lscpu; git rev-parse HEAD; } > evidence/environment.txt
+          baseline=fbb9fdd403f37852f451e3620712d9cda5a5dfca
+          git fetch --no-tags --depth=1 origin "$baseline"
+          git worktree add --detach "$RUNNER_TEMP/base" "$baseline"
+          git -C "$RUNNER_TEMP/base" rev-parse HEAD >> evidence/environment.txt
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > evidence/member-hashes.json
+          python3 - <<'VERIFY'
+          import json,os
+          expected=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]["members"]
+          assert json.load(open("evidence/member-hashes.json"))==expected
+          VERIFY
+          rm "$RUNNER_TEMP/fixture.tar.zst"
+      - name: Build identical workload source in each revision
+        run: |
+          set -euo pipefail
+          cmp crates/cbvault/examples/annotation_query_workload.rs "$RUNNER_TEMP/base/crates/cbvault/examples/annotation_query_workload.rs"
+          for arm in base head; do
+            work="$GITHUB_WORKSPACE"; [[ "$arm" == base ]] && work="$RUNNER_TEMP/base"
+            cp "$work/Cargo.lock" "evidence/$arm.lock"
+            mkdir "$RUNNER_TEMP/$arm-bin"
+            (cd "$work"; cargo +1.97.1 build --locked --release -p cbvault --example annotation_query_workload --target-dir "$RUNNER_TEMP/build-$arm")
+            cp "$RUNNER_TEMP/build-$arm/release/examples/annotation_query_workload" "$RUNNER_TEMP/$arm-bin/"
+            rm -rf "$RUNNER_TEMP/build-$arm"
+          done
+      - name: Paired scope membership and full ordered ID parity
+        run: |
+          python3 scripts/bench-corpus/scope-transfer-pair.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --base "$RUNNER_TEMP/base-bin" --head "$RUNNER_TEMP/head-bin" --report evidence/report.json --repetitions 30 --seed "$SEED"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: annotation-scope-${{ matrix.tier }}-${{ matrix.seed }}
+          path: evidence/
