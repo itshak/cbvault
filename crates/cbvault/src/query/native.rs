@@ -1868,10 +1868,46 @@ struct View<'a, 'db> {
     round: &'a str,
 }
 impl View<'_, '_> {
-    fn read_annotations(
+    // No topology is needed by Any/Record/Initial scopes. Retain the
+    // original attachment visitor and all framing/provenance checks.
+    fn read_unscoped_annotations(
         &self,
         demand: q::annotation::Demand,
-        resolve: bool,
+        mut visit: impl FnMut(q::annotation::AnnotationRef<'_>) -> q::Result<()>,
+        cancel: q::Cancellation<'_>,
+    ) -> q::Result<bool> {
+        let mut state = self.annotation_scratch.borrow_mut();
+        state.inspected = true;
+        let AnnotationScratch { bytes, error, .. } = &mut *state;
+        let result: Result<bool> = (|| {
+            cancel.check()?;
+            self.db.visit_prepared_annotation_facts(
+                &self.header,
+                bytes,
+                false,
+                |_| Ok::<_, NativeQueryError>(()),
+                |fact, _| {
+                    emit_annotation(fact, None, demand, &mut visit, cancel)?;
+                    Ok(())
+                },
+                || Ok(cancel.check()?),
+            )?;
+            cancel.check()?;
+            Ok(true)
+        })();
+        result.map_err(|e| match e {
+            NativeQueryError::Contract(e) => e,
+            NativeQueryError::Logical(_) => q::QueryError::Backend("unexpected logical error in native annotation"),
+            NativeQueryError::Database(e) => {
+                let portable = annotation_error(&e);
+                *error = Some(e);
+                portable
+            }
+        })
+    }
+    fn read_scope_annotations(
+        &self,
+        demand: q::annotation::Demand,
         mut visit: impl FnMut(q::annotation::ObservedScope, q::annotation::Value<'_>) -> q::Result<()>,
         cancel: q::Cancellation<'_>,
     ) -> q::Result<bool> {
@@ -1884,7 +1920,7 @@ impl View<'_, '_> {
             &self.header,
             bytes,
             topology,
-            resolve,
+            true,
             |path, _, _, _, _| if path.is_empty() { S::MainlineMove } else { S::VariationMove },
             |fact, observed| {
                 let scope = match fact.attachment {
@@ -1936,19 +1972,34 @@ impl chessdb_exec::query::EvaluationView for View<'_, '_> {
                 text |= demand.text;
                 symbols |= demand.symbols;
             }
-            let complete = self.read_annotations(
-                q::annotation::Demand::new(text, symbols),
-                resolve,
-                |scope, value| {
-                    for (_, scan) in &mut scans {
-                        if !scan.matched() {
-                            scan.observe_scope(scope, value, scratch, self.cancel)?;
+            let demand = q::annotation::Demand::new(text, symbols);
+            let complete = if resolve {
+                self.read_scope_annotations(
+                    demand,
+                    |scope, value| {
+                        for (_, scan) in &mut scans {
+                            if !scan.matched() {
+                                scan.observe_scope(scope, value, scratch, self.cancel)?;
+                            }
                         }
-                    }
-                    Ok(())
-                },
-                self.cancel,
-            )?;
+                        Ok(())
+                    },
+                    self.cancel,
+                )?
+            } else {
+                self.read_unscoped_annotations(
+                    demand,
+                    |item| {
+                        for (_, scan) in &mut scans {
+                            if !scan.matched() {
+                                scan.observe(item, scratch, self.cancel)?;
+                            }
+                        }
+                        Ok(())
+                    },
+                    self.cancel,
+                )?
+            };
             let mut state = self.annotation_scratch.borrow_mut();
             for (i, scan) in scans {
                 state.truths[i] = Some(scan.finish(complete));
@@ -1962,14 +2013,23 @@ impl chessdb_exec::query::EvaluationView for View<'_, '_> {
             return Ok(truth);
         }
         let mut scan = p.scan();
-        let complete = self.read_annotations(
-            p.demand(),
-            resolve,
-            |scope, value| {
-                if scan.matched() { Ok(()) } else { scan.observe_scope(scope, value, scratch, self.cancel) }
-            },
-            self.cancel,
-        )?;
+        let complete = if resolve {
+            self.read_scope_annotations(
+                p.demand(),
+                |scope, value| {
+                    if scan.matched() { Ok(()) } else { scan.observe_scope(scope, value, scratch, self.cancel) }
+                },
+                self.cancel,
+            )?
+        } else {
+            self.read_unscoped_annotations(
+                p.demand(),
+                |item| {
+                    if scan.matched() { Ok(()) } else { scan.observe(item, scratch, self.cancel) }
+                },
+                self.cancel,
+            )?
+        };
         let truth = scan.finish(complete);
         if let Some(i) = index {
             self.annotation_scratch.borrow_mut().truths[i] = Some(truth);
