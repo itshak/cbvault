@@ -488,39 +488,43 @@ pub fn stream_playable_records(
         return Err(Error::Unsupported("guiding text has no playable body"));
     }
     let db = Database::open(path).map_err(format_error)?;
-    stream_open_database(&db, scope, cancel, visit)
+    use chessdb::read::VisitError;
+    stream_open_database(&db, scope, cancel, visit).map_err(|e| match e {
+        VisitError::Request(e) | VisitError::Driver(e) | VisitError::Visitor(e) => e,
+    })
 }
 
-pub(crate) fn stream_open_database(
+pub(crate) fn stream_open_database<V>(
     db: &Database,
     scope: records::Eligibility,
     cancel: &Cancel,
-    mut visit: impl FnMut(NativeRecord) -> Result<()>,
-) -> Result<NativeCatalogue> {
+    mut visit: impl FnMut(NativeRecord) -> std::result::Result<(), V>,
+) -> std::result::Result<NativeCatalogue, chessdb::read::VisitError<Error, V>> {
+    use chessdb::read::VisitError;
     if !matches!(
         scope,
         records::Eligibility::Games | records::Eligibility::Analysis | records::Eligibility::GamesAndAnalysis
     ) {
-        return Err(Error::Unsupported("requested scope has no playable body stream"));
+        return Err(VisitError::Request(Error::Unsupported("requested scope has no playable body stream")));
     }
-    cancel.check()?;
+    cancel.check().map_err(VisitError::Driver)?;
     let mut reader = NativeRecordReader::new(db);
     let mut catalogue = NativeCatalogue::default();
     for id in 1..=db.records() {
-        cancel.check()?;
-        let h = db.header_ref(id).map_err(format_error)?;
+        cancel.check().map_err(VisitError::Driver)?;
+        let h = db.header_ref(id).map_err(format_error).map_err(VisitError::Driver)?;
         let kind = record_kind(&h);
         let state = if h.is_deleted() {
             chessdb::lifecycle::RecordState::MarkedDeleted
         } else {
             chessdb::lifecycle::RecordState::Active
         };
-        catalogue.observe_state(Some(kind), state)?;
+        catalogue.observe_state(Some(kind), state).map_err(VisitError::Driver)?;
         if state == chessdb::lifecycle::RecordState::Active && scope.accepts(kind) {
-            visit(reader.read(GameId::from(id), cancel)?)?;
-            catalogue.delivered()?;
+            visit(reader.read(GameId::from(id), cancel).map_err(VisitError::Driver)?).map_err(VisitError::Visitor)?;
+            catalogue.delivered().map_err(VisitError::Driver)?;
         }
     }
-    cancel.check()?;
+    cancel.check().map_err(VisitError::Driver)?;
     Ok(catalogue)
 }

@@ -2249,20 +2249,14 @@ impl chessdb::read::RecordStream for NativeQuerySession<'_> {
     fn stream_records<V>(
         &self,
         scope: q::Eligibility,
-        mut visit: impl FnMut(chessdb::read::ReadRecord<Self::Coverage>) -> std::result::Result<(), V>,
+        visit: impl FnMut(chessdb::read::ReadRecord<Self::Coverage>) -> std::result::Result<(), V>,
     ) -> std::result::Result<chessdb::read::RecordCatalogue, chessdb::read::VisitError<Self::Error, V>> {
         use chessdb::read::VisitError;
-        let mut failure = None;
-        let result = crate::logical::stream_open_database(self.db, scope, self.read_cancel(), |record| {
-            visit(record).map_err(|e| {
-                failure = Some(e);
-                chessdb::record::Error::Cancelled
-            })
-        });
-        if let Some(e) = failure {
-            return Err(VisitError::Visitor(e));
-        }
-        result.map_err(|e| VisitError::Driver(e.into()))
+        crate::logical::stream_open_database(self.db, scope, self.read_cancel(), visit).map_err(|e| match e {
+            VisitError::Request(e) => VisitError::Request(e),
+            VisitError::Driver(e) => VisitError::Driver(e.into()),
+            VisitError::Visitor(e) => VisitError::Visitor(e),
+        })
     }
 }
 
@@ -2289,37 +2283,55 @@ impl chessdb::header::HeaderReader for NativeQuerySession<'_> {
         use chessdb::{read::VisitError, record::Error as E};
         request.validate(self).map_err(VisitError::Request)?;
         let fields = request.fields;
-        let mut failure = None;
-        let result = (|| -> Result<()> {
-            self.read_cancel().check()?;
-            let query = q::Query::new(q::Expr::All(
-                fields.iter().map(|f| q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Present(*f)))).collect(),
-            ));
-            let cancelled = || self.read_cancel().check().is_err();
-            let mut values = HeaderValues::new(self.db, &query, q::Cancellation(Some(&cancelled)))?;
-            for &id in request.ids {
-                self.read_cancel().check()?;
-                let native = u32::try_from(id).map_err(|_| E::NotFound)?;
-                if native == 0 || native > self.db.records() {
-                    return Err(E::NotFound.into());
-                }
-                let header = self.db.header_ref(native)?;
-                if header.is_deleted() {
-                    return Err(E::NotFound.into());
-                }
-                values.with_view(header, |view, _| {
-                    visitor.header(id, chessdb::header::Projection::new(fields, view)).map_err(|e| {
-                        failure = Some(e);
-                        E::Cancelled.into()
-                    })
-                })?;
+        fn active<'a>(db: &'a Database, id: GameId) -> Result<GameHeaderRef<'a>> {
+            let native = u32::try_from(id).map_err(|_| E::NotFound)?;
+            if native == 0 || native > db.records() {
+                return Err(E::NotFound.into());
             }
-            Ok(())
-        })();
-        if let Some(e) = failure {
-            return Err(VisitError::Visitor(e));
+            let h = db.header_ref(native)?;
+            if h.is_deleted() {
+                return Err(E::NotFound.into());
+            }
+            Ok(h)
         }
-        result.map_err(VisitError::Driver)
+        let check = || self.read_cancel().check().map_err(|e| VisitError::Driver(e.into()));
+        check()?;
+        if fields.iter().all(|f| {
+            matches!(
+                f,
+                q::Field::Number(_)
+                    | q::Field::Date
+                    | q::Field::EcoCode
+                    | q::Field::Score
+                    | q::Field::Rating(_, _)
+                    | q::Field::AwardMethod
+                    | q::Field::ReportedCount(_)
+            )
+        }) {
+            for &id in request.ids {
+                check()?;
+                let scalar = ScalarFacts(active(self.db, id).map_err(VisitError::Driver)?);
+                visitor.header(id, chessdb::header::Projection::new(fields, &scalar)).map_err(VisitError::Visitor)?;
+            }
+            return Ok(());
+        }
+        let query = q::Query::new(q::Expr::All(
+            fields.iter().map(|f| q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Present(*f)))).collect(),
+        ));
+        let cancelled = || self.read_cancel().check().is_err();
+        let mut values =
+            HeaderValues::new(self.db, &query, q::Cancellation(Some(&cancelled))).map_err(VisitError::Driver)?;
+        for &id in request.ids {
+            check()?;
+            let header = active(self.db, id).map_err(VisitError::Driver)?;
+            // Keep the sink error in the inner Result, independent of the
+            // native View's own decoding/error bookkeeping.
+            values
+                .with_view(header, |view, _| Ok(visitor.header(id, chessdb::header::Projection::new(fields, view))))
+                .map_err(VisitError::Driver)?
+                .map_err(VisitError::Visitor)?;
+        }
+        Ok(())
     }
 }
 
