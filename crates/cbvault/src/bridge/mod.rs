@@ -1254,26 +1254,35 @@ impl Database {
     ) -> Result<GameRef<'a>> {
         let id = header.id();
         let at = self.move_offset(&header)?;
-        // The move frame is needed only while decoding. Temporarily move
-        // scratch out so the decoder may mutate the rest of GameBuf, then
-        // restore it before propagating any ordinary error.
-        let mut record = std::mem::take(&mut buf.move_scratch);
-        let decoded = (|| -> Result<()> {
-            match &self.backend {
-                Backend::Classic(_) => {
+        // The positioned source may borrow reusable scratch during decoding;
+        // restore it on both success and ordinary error. Mapped frames need
+        // neither that scratch nor a second segment lookup.
+        let decoded = match &self.backend {
+            Backend::Classic(_) => {
+                let mut record = std::mem::take(&mut buf.move_scratch);
+                let decoded = (|| -> Result<()> {
                     let bytes = convert::move_record(self.moves()?, at, &mut record)?;
                     let game = GameMoves::parse(&self.members.moves, bytes)?;
                     buf.walk(id, at, &game)?;
                     walk::resolve_names(&header, self.require_classic_entities()?, buf)
+                })();
+                buf.move_scratch = record;
+                decoded
+            }
+            Backend::TwoCbh(_) => {
+                let seg = self.moves_segment()?;
+                if let Some(frame) = seg.mapped_record_view(at)? {
+                    return self.game_from_native_frame(header, buf, want_annotations, frame);
                 }
-                Backend::TwoCbh(_) => {
-                    let seg = self.moves_segment()?;
+                let mut record = std::mem::take(&mut buf.move_scratch);
+                let decoded = (|| -> Result<()> {
                     let frame = seg.record_view_into(at, &mut record)?;
                     self.decode_native_frame(&header, buf, frame)
-                }
+                })();
+                buf.move_scratch = record;
+                decoded
             }
-        })();
-        buf.move_scratch = record;
+        };
         decoded?;
         buf.view(id, header, self, want_annotations)
     }

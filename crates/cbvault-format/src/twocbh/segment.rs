@@ -110,6 +110,9 @@ impl Segment {
         if offset < self.first || offset.checked_add(16).is_none_or(|end| end > self.len) {
             return Err(Error::corrupt(&self.path, offset, "2CBH segment: no record head here"));
         }
+        if let Some(head) = self.file.slice_at(offset, 16) {
+            return self.total_from_head(offset, head);
+        }
         let mut head = [0u8; 16];
         self.file.read_into(offset, &mut head)?;
         self.total_from_head(offset, &head)
@@ -173,6 +176,21 @@ impl Segment {
     /// the caller's storage without retaining a separate frame wrapper.
     pub fn record_view_into<'a>(&'a self, offset: u64, scratch: &'a mut Vec<u8>) -> Result<Record<'a>> {
         Record::parse(&self.path, offset, self.record_bytes_into(offset, scratch)?)
+    }
+
+    /// A validated direct mapping view, when the segment is mapped.
+    /// Returns None for positioned sources; malformed mapped frames remain
+    /// errors, rather than triggering a second read or bypassing validation.
+    pub fn mapped_record_view(&self, offset: u64) -> Result<Option<Record<'_>>> {
+        if self.file.as_slice().is_none() {
+            return Ok(None);
+        }
+        let total = self.checked_record_len(offset)?;
+        let bytes = self
+            .file
+            .slice_at(offset, total)
+            .ok_or_else(|| Error::corrupt(&self.path, offset, "2CBH segment: record outside mapping"))?;
+        Record::parse(&self.path, offset, bytes).map(Some)
     }
 
     fn record_bytes_into<'a>(&'a self, offset: u64, scratch: &'a mut Vec<u8>) -> Result<&'a [u8]> {
