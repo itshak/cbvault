@@ -928,13 +928,19 @@ pub fn convert_parallel(db: &Database, sink: &mut impl GameSink, threads: usize,
 
     let keys = sink.wants_keys();
     let want_annotations = sink.wants_annotations();
-    let capacity = (threads.saturating_mul(2)).max(4);
+    let workers = threads.min(ranges.len());
+    let capacity = workers.saturating_mul(2).min(ranges.len()).max(1);
 
-    let free_chunks = std::sync::Mutex::new((0..capacity).map(|_| Chunk::new(batch, keys)).collect::<Vec<_>>());
-
+    // A claimed chunk remains in flight through synchronous delivery. The
+    // free-list is the admission bound: never allocate a replacement arena
+    // because a writer has removed (but not yet returned) a completed chunk.
+    // Claimed indices are consecutive, and delivered strictly in order,
+    // so at most capacity live indices occupy a collision-free ring.
     struct ReorderState {
-        ready: std::collections::BTreeMap<usize, Chunk>,
-        in_flight: usize,
+        ready: Vec<Option<Chunk>>,
+        free: Vec<Chunk>,
+        next: usize,
+        cancelled: bool,
     }
 
     struct ReorderBuffer {
@@ -944,13 +950,15 @@ pub fn convert_parallel(db: &Database, sink: &mut impl GameSink, threads: usize,
     }
 
     let reorder = ReorderBuffer {
-        state: std::sync::Mutex::new(ReorderState { ready: std::collections::BTreeMap::new(), in_flight: 0 }),
+        state: std::sync::Mutex::new(ReorderState {
+            ready: std::iter::repeat_with(|| None).take(capacity).collect(),
+            free: (0..capacity).map(|_| Chunk::new(batch, keys)).collect(),
+            next: 0,
+            cancelled: false,
+        }),
         chunk_ready: std::sync::Condvar::new(),
         slot_available: std::sync::Condvar::new(),
     };
-
-    let cancelled = std::sync::atomic::AtomicBool::new(false);
-    let next_chunk_idx = std::sync::atomic::AtomicUsize::new(0);
 
     let mut writer = Writer {
         db,
@@ -960,81 +968,90 @@ pub fn convert_parallel(db: &Database, sink: &mut impl GameSink, threads: usize,
     };
 
     let pool_threads = rayon::ThreadPoolBuilder::new()
-        .num_threads(threads)
+        .num_threads(workers)
         .build()
         .map_err(|e| Error::corrupt(db.base(), 0, format!("thread pool creation failed: {e}")))?;
 
     let mut deliver_err: Option<Error> = None;
 
     pool_threads.in_place_scope(|s| {
-        for _ in 0..threads {
+        for _ in 0..workers {
             s.spawn(|_| {
                 loop {
-                    if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
-                        break;
-                    }
                     let mut state = reorder.state.lock().unwrap();
-                    while state.in_flight >= capacity && !cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+                    while state.free.is_empty() && state.next < ranges.len() && !state.cancelled {
                         state = reorder.slot_available.wait(state).unwrap();
                     }
-                    if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+                    if state.cancelled || state.next >= ranges.len() {
                         break;
                     }
-                    let chunk_idx = next_chunk_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    if chunk_idx >= ranges.len() {
-                        break;
-                    }
-                    state.in_flight += 1;
+                    let chunk_idx = state.next;
+                    state.next += 1;
+                    let mut chunk = state.free.pop().expect("available chunk");
                     drop(state);
 
                     let (first, last) = ranges[chunk_idx];
-                    let mut chunk = free_chunks.lock().unwrap().pop().unwrap_or_else(|| Chunk::new(batch, keys));
-                    chunk.decode(db, first, last, want_annotations);
-
+                    let decoded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        chunk.decode(db, first, last, want_annotations);
+                    }));
                     let mut state = reorder.state.lock().unwrap();
-                    state.ready.insert(chunk_idx, chunk);
-                    reorder.chunk_ready.notify_all();
+                    if let Err(panic) = decoded {
+                        state.cancelled = true;
+                        reorder.chunk_ready.notify_all();
+                        reorder.slot_available.notify_all();
+                        drop(state);
+                        std::panic::resume_unwind(panic);
+                    }
+                    if state.cancelled {
+                        break;
+                    }
+                    let slot = &mut state.ready[chunk_idx % capacity];
+                    assert!(slot.is_none(), "live chunk ring collision");
+                    *slot = Some(chunk);
+                    reorder.chunk_ready.notify_one();
                 }
             });
         }
 
-        for chunk_idx in 0..ranges.len() {
-            if sink.cancelled() {
-                cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
-                reorder.slot_available.notify_all();
-                reorder.chunk_ready.notify_all();
-                writer.stats.complete = false;
-                break;
-            }
+        // A sink panic must wake every worker waiting for a returned arena
+        // before the scope joins its children. Cancellation is changed under
+        // the same mutex used for the condition waits (no lost wake).
+        let delivered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            for chunk_idx in 0..ranges.len() {
+                if sink.cancelled() {
+                    writer.stats.complete = false;
+                    break;
+                }
 
-            let mut state = reorder.state.lock().unwrap();
-            while !state.ready.contains_key(&chunk_idx) && !cancelled.load(std::sync::atomic::Ordering::Relaxed) {
-                state = reorder.chunk_ready.wait(state).unwrap();
-            }
-            let chunk = state.ready.remove(&chunk_idx);
-            if let Some(chunk) = chunk {
-                state.in_flight -= 1;
-                reorder.slot_available.notify_all();
+                let mut state = reorder.state.lock().unwrap();
+                let slot = chunk_idx % capacity;
+                while state.ready[slot].is_none() && !state.cancelled {
+                    state = reorder.chunk_ready.wait(state).unwrap();
+                }
+                if state.cancelled {
+                    writer.stats.complete = false;
+                    break;
+                }
+                let chunk = state.ready[slot].take().expect("ready chunk");
                 drop(state);
 
                 if let Err(e) = writer.deliver(sink, &chunk, want_annotations) {
                     deliver_err = Some(e);
-                    cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
-                    reorder.slot_available.notify_all();
-                    reorder.chunk_ready.notify_all();
                     break;
                 }
-                free_chunks.lock().unwrap().push(chunk);
-            } else {
-                drop(state);
-                break;
+                let mut state = reorder.state.lock().unwrap();
+                state.free.push(chunk);
+                reorder.slot_available.notify_one();
             }
-        }
-
-        // Signal workers to terminate in case writer stopped early
-        cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+        }));
+        let mut state = reorder.state.lock().unwrap();
+        state.cancelled = true;
         reorder.slot_available.notify_all();
         reorder.chunk_ready.notify_all();
+        drop(state);
+        if let Err(panic) = delivered {
+            std::panic::resume_unwind(panic);
+        }
     });
 
     if let Some(e) = deliver_err {
@@ -1051,6 +1068,9 @@ fn chunks(total: u32, batch: u32) -> Vec<(u32, u32)> {
     while first <= total {
         let last = first.saturating_add(batch - 1).min(total);
         out.push((first, last));
+        if last == total {
+            break;
+        }
         first = last + 1;
     }
     out

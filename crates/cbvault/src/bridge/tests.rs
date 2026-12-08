@@ -839,6 +839,43 @@ fn the_parallel_conversion_recycles_its_chunks() {
     assert!(sink.games.iter().all(|g| !g.keys.is_empty()));
 }
 
+#[test]
+fn classic_parallel_bounded_ring_survives_slow_delivery_and_sink_panic() {
+    let db = fixture("bridge-ring", 256);
+    let database = Database::open(db.base()).expect("open");
+    struct Slow {
+        seen: u32,
+        fail: bool,
+    }
+    impl GameSink for Slow {
+        fn wants_keys(&self) -> bool {
+            true
+        }
+        fn game(&mut self, game: GameRef<'_>) {
+            self.seen += 1;
+            assert_eq!(self.seen, game.id);
+            assert_eq!(game.keys.len(), game.moves.len() + 1);
+            if self.seen.is_multiple_of(4) {
+                std::thread::sleep(std::time::Duration::from_micros(100));
+            }
+            if self.fail && self.seen == 17 {
+                panic!("test sink failed");
+            }
+        }
+    }
+    let mut sink = Slow { seen: 0, fail: false };
+    let stats = convert_parallel(&database, &mut sink, 4, 2).unwrap();
+    assert!(stats.complete);
+    assert_eq!(stats.games, 256);
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut sink = Slow { seen: 0, fail: true };
+        let _ = convert_parallel(&database, &mut sink, 4, 2);
+    }));
+    assert!(failed.is_err());
+    let mut sink = Slow { seen: 0, fail: false };
+    assert_eq!(convert_parallel(&database, &mut sink, 4, 2).unwrap().games, 256);
+}
+
 /// A sink that stops after `stop_after` games: the shape a live-set position
 /// search takes when it has its answer and wants no further decode.
 #[derive(Default)]
