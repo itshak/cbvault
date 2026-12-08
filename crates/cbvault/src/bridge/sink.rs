@@ -299,6 +299,9 @@ impl<'a> Head for GameHeaderRef<'a> {
     fn elo(&self) -> (i32, i32) {
         self.elo()
     }
+    fn classic_move_count(&self) -> bool {
+        self.as_twocbh().is_none()
+    }
     fn move_count(&self) -> i32 {
         self.move_count()
     }

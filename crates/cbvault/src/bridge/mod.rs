@@ -1707,22 +1707,27 @@ impl Iterator for RecordBatch<'_> {
     }
 }
 
-impl chessdb::BorrowedRecords for Database {
-    type Error = cbvault_format::error::Error;
-    type Scratch = GameBuf;
-    type Header<'a> = GameHeaderRef<'a>;
-    type Record<'a> = GameRef<'a>;
-    fn header(&self, id: chessdb::GameId) -> Result<Self::Header<'_>> {
-        let id = u32::try_from(id).map_err(|_| Error::corrupt(self.base(), 0, "record id outside native range"))?;
-        self.header_ref(id)
-    }
-    fn record<'a>(&'a self, id: chessdb::GameId, scratch: &'a mut GameBuf) -> Result<Self::Record<'a>> {
+impl Database {
+    /// Native borrowed record access, with the format-specific header and scratch.
+    pub fn borrowed_game<'a>(&'a self, id: chessdb::GameId, scratch: &'a mut GameBuf) -> Result<GameRef<'a>> {
         let id = u32::try_from(id).map_err(|_| Error::corrupt(self.base(), 0, "record id outside native range"))?;
         let h = self.header_ref(id)?;
         if h.is_deleted() || !matches!(h.kind(), RecordKind::Game | RecordKind::Analysis) {
             return Err(Error::corrupt(self.base(), u64::from(id), "record not eligible for borrowed playable access"));
         }
         self.game_with_header(h, scratch, scratch.wants_annotations())
+    }
+}
+
+impl chessdb::MainlineView for GameRef<'_> {
+    fn start(&self) -> chessdb::record::Result<gigachess::Board> {
+        match self.start_fen {
+            Some(f) => chessdb::record::fen_with_variant(f, self.start_chess960),
+            None => Ok(gigachess::Board::startpos()),
+        }
+    }
+    fn moves(&self) -> chessdb::VariationLine<'_> {
+        chessdb::VariationLine::from_words(self.moves)
     }
 }
 

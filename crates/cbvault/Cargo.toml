@@ -22,6 +22,7 @@ categories = ["games", "parser-implementations"]
 
 [dependencies]
 chessdb = { version = "0.2.1", features = ["serde"] }
+chessdb-exec = "0.2.1"
 serde = { version = "1", features = ["derive"] }
 cbvault-format.workspace = true
 cbvault-chess.workspace = true
@@ -63,6 +64,3 @@ harness = false
 
 [lints]
 workspace = true
-
-[features]
-shared-active = ["chessdb/active-lanes"]

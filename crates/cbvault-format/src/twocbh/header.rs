@@ -352,6 +352,9 @@ impl Head for GameHeader {
     fn elo(&self) -> (i32, i32) {
         (i32::from(GameHeader::white_elo(self)), i32::from(GameHeader::black_elo(self)))
     }
+    fn classic_move_count(&self) -> bool {
+        false
+    }
     fn move_count(&self) -> i32 {
         i32::from(GameHeader::move_count(self))
     }

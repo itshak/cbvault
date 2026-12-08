@@ -1177,11 +1177,11 @@ fn nested_and_sibling_variation_persistence_in_both_generations() {
     ];
     // Canonical branch-local endpoints, not merely matching record IDs.
     for db in [&db_cbh, &db_2cbh] {
-        use chessdb::{BorrowedRecords, BorrowedVariations, GameId};
+        use chessdb::GameId;
         let mut scratch = cbvault::bridge::GameBuf::default();
-        let header = db.header(GameId(1)).unwrap();
+        let header = db.header_ref(1).unwrap();
         assert_eq!(header.id(), 1);
-        let record = db.record(GameId(1), &mut scratch).unwrap();
+        let record = db.borrowed_game(GameId(1), &mut scratch).unwrap();
         let moves = record.moves.iter().map(|&w| gigachess::Move::from_word(w).to_uci_string()).collect::<Vec<_>>();
         assert_eq!(moves, ["e2e4", "e7e5", "g1f3", "b8c6", "d2d3"]);
         let mut lines = Vec::new();
@@ -1294,7 +1294,7 @@ fn classic_record_scope_and_missing_metadata() {
 #[test]
 fn exact_castling_free_variant_identity_is_native_in_both_generations() {
     use cbvault::query::{NativeQuerySession, contracts as q};
-    use chessdb::{BorrowedRecords, GameId};
+    use chessdb::GameId;
     use gigachess::{Color, Role, Variant, fen::parse_fen_with_variant};
     let fen = "4k3/8/8/8/8/8/8/4K3 w - - 0 1";
     let standard = parse_fen_with_variant(fen, Variant::Standard).unwrap();
@@ -1340,7 +1340,7 @@ fn exact_castling_free_variant_identity_is_native_in_both_generations() {
                 .unwrap(),
             )));
             assert_eq!(session.page(&query, &req, q::Cancellation::default()).unwrap().ids, [expected]);
-            assert_eq!(db.record(expected, &mut scratch).unwrap().start_chess960, variant);
+            assert_eq!(db.borrowed_game(expected, &mut scratch).unwrap().start_chess960, variant);
         }
     }
 }

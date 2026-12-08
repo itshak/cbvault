@@ -81,8 +81,8 @@ impl std::error::Error for NativeQueryError {
 }
 pub(super) type Result<T> = std::result::Result<T, NativeQueryError>;
 
-fn new_diagnostics(header_only: bool) -> q::ExecutionDiagnostics {
-    let mut d = q::ExecutionDiagnostics::default();
+fn new_diagnostics(header_only: bool) -> chessdb_exec::query::ExecutionDiagnostics {
+    let mut d = chessdb_exec::query::ExecutionDiagnostics::default();
     d.header_only = header_only;
     d.annotation_payload_records = Some(0);
     d.annotation_topology_records = Some(0);
@@ -180,14 +180,12 @@ impl q::Capabilities for NativeCapabilities {
                         | q::TextField::Round
                         | q::TextField::Annotator
                         | q::TextField::Source
-                ) | q::Field::Number(
-                    q::NumberField::Year
-                        | q::NumberField::WhiteElo
-                        | q::NumberField::BlackElo
-                        | q::NumberField::ReportedMainlineMoves
-                ) | q::Field::EcoCode
+                ) | q::Field::Number(q::NumberField::Year)
+                    | q::Field::EcoCode
                     | q::Field::Date
                     | q::Field::Score
+                    | q::Field::AwardMethod
+                    | q::Field::ReportedCount(q::CountUnit::FullMoves)
             )
     }
     fn eligibility(&self, s: q::Eligibility) -> bool {
@@ -321,7 +319,7 @@ impl<'db> NativeQuerySession<'db> {
         query: &q::Query,
         request: &q::PageRequest,
         cancel: q::Cancellation<'_>,
-    ) -> Result<q::MeasuredPage> {
+    ) -> Result<chessdb_exec::query::MeasuredPage> {
         cancel.check()?;
         if query.projection() != q::Projection::Ids {
             return Err(q::QueryError::Unsupported("use record_witnesses for evidence").into());
@@ -334,16 +332,16 @@ impl<'db> NativeQuerySession<'db> {
         {
             return self.native_date_page(query, request, *range, cancel);
         }
-        let mut collector = q::PageCollector::new(self.snapshot, query, request)?;
+        let mut collector = chessdb_exec::query::PageCollector::new(self.snapshot, query, request)?;
         let resume = collector.ordered_resume_after();
         let first_id = if let Some(after) = resume {
             if after.0 >= u64::from(self.db.records()) {
                 // Validate the query even if the cursor exhausts the range.
                 Self::validate_scope(query)?;
-                let plan = q::ReplayPlan::new(query, &self.capabilities())?;
+                let plan = chessdb_exec::query::ReplayPlan::new(query, &self.capabilities())?;
                 let mut diagnostics = new_diagnostics(!plan.needs_replay() && !query.references_annotations());
                 diagnostics.resumed_id_scan = true;
-                return Ok(q::MeasuredPage { page: collector.finish(), diagnostics });
+                return Ok(chessdb_exec::query::MeasuredPage { page: collector.finish()?, diagnostics });
             }
             u32::try_from(after.0 + 1).map_err(|_| q::QueryError::ResourceLimit)?
         } else {
@@ -354,7 +352,7 @@ impl<'db> NativeQuerySession<'db> {
             Ok(!collector.ordered_id_complete())
         })?;
         diagnostics.resumed_id_scan = resume.is_some();
-        Ok(q::MeasuredPage { page: collector.finish(), diagnostics })
+        Ok(chessdb_exec::query::MeasuredPage { page: collector.finish()?, diagnostics })
     }
     fn native_date_page(
         &self,
@@ -362,7 +360,7 @@ impl<'db> NativeQuerySession<'db> {
         request: &q::PageRequest,
         range: q::DateRange,
         cancel: q::Cancellation<'_>,
-    ) -> Result<q::MeasuredPage> {
+    ) -> Result<chessdb_exec::query::MeasuredPage> {
         // Bind cursor/validate capabilities before touching any record.
         let boundary = request.validated_boundary(self.snapshot, query, None)?;
         Self::validate_scope(query)?;
@@ -436,7 +434,7 @@ impl<'db> NativeQuerySession<'db> {
             more,
             request.wants_total().then_some(d.matches),
         )?;
-        Ok(q::MeasuredPage { page, diagnostics: d })
+        Ok(chessdb_exec::query::MeasuredPage { page, diagnostics: d })
     }
     /// Exact complete ascending ID membership. Unlike a page, this
     /// intentionally materializes all matching IDs, without occurrences.
@@ -445,13 +443,13 @@ impl<'db> NativeQuerySession<'db> {
         &self,
         query: &q::Query,
         cancel: q::Cancellation<'_>,
-    ) -> Result<(Vec<GameId>, q::ExecutionDiagnostics)> {
+    ) -> Result<(Vec<GameId>, chessdb_exec::query::ExecutionDiagnostics)> {
         if query.sort() != q::Sort::Id || query.projection() != q::Projection::Ids {
             return Err(q::QueryError::Unsupported("complete ID search requires ID sort and ID projection").into());
         }
         if Self::scalar_metadata(query) {
             Self::validate_scope(query)?;
-            let plan = q::CompiledMetadata::new(query, &self.capabilities())?;
+            let plan = chessdb_exec::query::CompiledMetadata::new(query, &self.capabilities())?;
             return self.scalar_range(&plan, query.eligibility(), 1, self.db.records(), None, cancel);
         }
         let mut ids = Vec::new();
@@ -465,9 +463,18 @@ impl<'db> NativeQuerySession<'db> {
         fn scalar(e: &q::Expr<q::RecordAtom>) -> bool {
             match e {
                 q::Expr::True | q::Expr::False => true,
-                q::Expr::Atom(q::RecordAtom::Metadata(m)) => m
-                    .fields()
-                    .all(|f| matches!(f, q::Field::Number(_) | q::Field::Date | q::Field::EcoCode | q::Field::Score)),
+                q::Expr::Atom(q::RecordAtom::Metadata(m)) => m.fields().all(|f| {
+                    matches!(
+                        f,
+                        q::Field::Number(_)
+                            | q::Field::Date
+                            | q::Field::EcoCode
+                            | q::Field::Score
+                            | q::Field::Rating(_, _)
+                            | q::Field::ReportedCount(_)
+                            | q::Field::AwardMethod
+                    )
+                }),
                 q::Expr::All(v) | q::Expr::Any(v) => v.iter().all(scalar),
                 q::Expr::Not(e) => scalar(e),
                 _ => false,
@@ -478,21 +485,21 @@ impl<'db> NativeQuerySession<'db> {
 
     fn scalar_range(
         &self,
-        plan: &q::CompiledMetadata,
+        plan: &chessdb_exec::query::CompiledMetadata,
         eligibility: q::Eligibility,
         first: u32,
         last: u32,
         retain: Option<usize>,
         cancel: q::Cancellation<'_>,
-    ) -> Result<(Vec<GameId>, q::ExecutionDiagnostics)> {
+    ) -> Result<(Vec<GameId>, chessdb_exec::query::ExecutionDiagnostics)> {
         struct Scan<'a, 'c> {
-            plan: &'a q::CompiledMetadata,
+            plan: &'a chessdb_exec::query::CompiledMetadata,
             eligible: Eligible,
             retain: Option<usize>,
             cancel: q::Cancellation<'c>,
             scratch: String,
             ids: Vec<GameId>,
-            d: q::ExecutionDiagnostics,
+            d: chessdb_exec::query::ExecutionDiagnostics,
         }
         impl Scan<'_, '_> {
             #[inline]
@@ -559,13 +566,13 @@ impl<'db> NativeQuerySession<'db> {
         last: u32,
         retain: Option<usize>,
         cancel: q::Cancellation<'_>,
-    ) -> Result<(Vec<GameId>, q::ExecutionDiagnostics)> {
+    ) -> Result<(Vec<GameId>, chessdb_exec::query::ExecutionDiagnostics)> {
         cancel.check()?;
         if query.sort() != q::Sort::Id || query.projection() != q::Projection::Ids {
             return Err(q::QueryError::Unsupported("bulk search requires ID sort and ID projection").into());
         }
         Self::validate_scope(query)?;
-        let plan = q::ReplayPlan::new(query, &self.capabilities())?;
+        let plan = chessdb_exec::query::ReplayPlan::new(query, &self.capabilities())?;
         let mut total = new_diagnostics(!plan.needs_replay() && !query.references_annotations());
         let first = first.max(1);
         let last = if last == 0 { self.db.records() } else { last.min(self.db.records()) };
@@ -573,7 +580,7 @@ impl<'db> NativeQuerySession<'db> {
             return Ok((Vec::new(), total));
         }
         let scalar = if Self::scalar_metadata(query) {
-            Some(q::CompiledMetadata::new(query, &self.capabilities())?)
+            Some(chessdb_exec::query::CompiledMetadata::new(query, &self.capabilities())?)
         } else {
             None
         };
@@ -628,10 +635,10 @@ impl<'db> NativeQuerySession<'db> {
         last_id: u32,
         cancel: q::Cancellation<'_>,
         mut accept: impl FnMut(GameId, &View<'_, '_>) -> Result<bool>,
-    ) -> Result<q::ExecutionDiagnostics> {
+    ) -> Result<chessdb_exec::query::ExecutionDiagnostics> {
         cancel.check()?;
         Self::validate_scope(query)?;
-        let plan = q::ReplayPlan::new(query, &self.capabilities())?;
+        let plan = chessdb_exec::query::ReplayPlan::new(query, &self.capabilities())?;
         let mut diagnostics = new_diagnostics(!plan.needs_replay() && !query.references_annotations());
         let material = plan.material_existence();
         // Membership-only fragment/exact predicates need boards, not outgoing
@@ -749,8 +756,8 @@ impl<'db> NativeQuerySession<'db> {
         target: &q::ExactPosition,
         request: &q::PageRequest,
         cancel: q::Cancellation<'_>,
-    ) -> Result<q::ExplorerPage> {
-        self.opening_mode(query, target, request, cancel, q::ExplorerOutput::Combined)
+    ) -> Result<chessdb_exec::query::ExplorerPage> {
+        self.opening_mode(query, target, request, cancel, chessdb_exec::query::ExplorerOutput::Combined)
     }
     /// Exact continuation aggregates independent of ranking and pagination.
     pub fn opening_statistics(
@@ -761,7 +768,13 @@ impl<'db> NativeQuerySession<'db> {
     ) -> Result<q::OpeningStatistics> {
         let selection = query.clone().with_sort(q::Sort::Id);
         Ok(self
-            .opening_mode(&selection, target, &q::PageRequest::new(1)?, cancel, q::ExplorerOutput::Statistics)?
+            .opening_mode(
+                &selection,
+                target,
+                &q::PageRequest::new(1)?,
+                cancel,
+                chessdb_exec::query::ExplorerOutput::Statistics,
+            )?
             .into_statistics(&selection, target))
     }
     /// Exact explorer membership count, without rankings or score aggregation.
@@ -772,14 +785,22 @@ impl<'db> NativeQuerySession<'db> {
         cancel: q::Cancellation<'_>,
     ) -> Result<u64> {
         let selection = query.clone().with_sort(q::Sort::Id);
-        Ok(self.opening_mode(&selection, target, &q::PageRequest::count_only(), cancel, q::ExplorerOutput::Rows)?.total)
+        Ok(self
+            .opening_mode(
+                &selection,
+                target,
+                &q::PageRequest::count_only(),
+                cancel,
+                chessdb_exec::query::ExplorerOutput::Rows,
+            )?
+            .total)
     }
     /// Exact query membership count, without ranking or collecting witnesses.
     pub fn count(&self, query: &q::Query, cancel: q::Cancellation<'_>) -> Result<u64> {
         let selection = query.clone().with_sort(q::Sort::Id);
         if Self::scalar_metadata(&selection) {
             Self::validate_scope(&selection)?;
-            let plan = q::CompiledMetadata::new(&selection, &self.capabilities())?;
+            let plan = chessdb_exec::query::CompiledMetadata::new(&selection, &self.capabilities())?;
             return Ok(self
                 .scalar_range(&plan, selection.eligibility(), 1, self.db.records(), Some(0), cancel)?
                 .1
@@ -797,7 +818,7 @@ impl<'db> NativeQuerySession<'db> {
         request: &q::PageRequest,
         cancel: q::Cancellation<'_>,
     ) -> Result<q::OpeningRows> {
-        Ok(self.opening_mode(query, target, request, cancel, q::ExplorerOutput::Rows)?.into_rows())
+        Ok(self.opening_mode(query, target, request, cancel, chessdb_exec::query::ExplorerOutput::Rows)?.into_rows())
     }
     fn opening_mode(
         &self,
@@ -805,17 +826,23 @@ impl<'db> NativeQuerySession<'db> {
         target: &q::ExactPosition,
         request: &q::PageRequest,
         cancel: q::Cancellation<'_>,
-        output: q::ExplorerOutput,
-    ) -> Result<q::ExplorerPage> {
+        output: chessdb_exec::query::ExplorerOutput,
+    ) -> Result<chessdb_exec::query::ExplorerPage> {
         cancel.check()?;
         if query.eligibility() == q::Eligibility::GuidingTexts {
             return Err(q::QueryError::Unsupported("guiding texts have no opening position").into());
         }
-        let mut collector =
-            q::ExplorerCollector::new_mode(self.snapshot, query, target, request, &self.capabilities(), output)?;
+        let mut collector = chessdb_exec::query::ExplorerCollector::new_mode(
+            self.snapshot,
+            query,
+            target,
+            request,
+            &self.capabilities(),
+            output,
+        )?;
         let first_id = if let Some(after) = collector.ordered_resume_after() {
             if after.0 >= u64::from(self.db.records()) {
-                return Ok(collector.finish());
+                return Ok(collector.finish()?);
             }
             u32::try_from(after.0 + 1).map_err(|_| q::QueryError::ResourceLimit)?
         } else {
@@ -861,7 +888,7 @@ impl<'db> NativeQuerySession<'db> {
             }
         }
         cancel.check()?;
-        Ok(collector.finish())
+        Ok(collector.finish()?)
     }
     /// Visit borrowed logical annotations from one native record without
     /// replaying moves. Native attachment indices are retained until a
@@ -927,7 +954,7 @@ impl<'db> NativeQuerySession<'db> {
     ) -> Result<Option<Vec<q::Witness>>> {
         cancel.check()?;
         Self::validate_scope(query)?;
-        let plan = q::ReplayPlan::new(query, &self.witness_capabilities())?;
+        let plan = chessdb_exec::query::ReplayPlan::new(query, &self.witness_capabilities())?;
         let native = u32::try_from(id).map_err(|_| q::QueryError::Invalid("record id outside native range"))?;
         let h = self.db.header_ref(native)?;
         if !Eligible(query.eligibility()).accepts(native, &h) {
@@ -954,7 +981,7 @@ struct HeaderValues<'db, 'c> {
     db: &'db Database,
     cancel: q::Cancellation<'c>,
     annotation_scratch: std::cell::RefCell<AnnotationScratch<'db>>,
-    annotation_predicates: Vec<q::annotation::Compiled>,
+    annotation_predicates: Vec<chessdb_exec::annotation::Compiled>,
     players: Option<&'db FoldedTable>,
     tournaments: Option<&'db FoldedTable>,
     annotators: Option<&'db FoldedTable>,
@@ -1006,7 +1033,7 @@ impl<'db, 'c> HeaderValues<'db, 'c> {
             scratch: String::new(),
         })
     }
-    fn set_annotation_predicates(&mut self, predicates: Vec<&q::annotation::Compiled>) {
+    fn set_annotation_predicates(&mut self, predicates: Vec<&chessdb_exec::annotation::Compiled>) {
         self.annotation_predicates = predicates.into_iter().cloned().collect();
         self.annotation_scratch.get_mut().truths.resize(self.annotation_predicates.len(), None);
     }
@@ -1137,7 +1164,7 @@ struct Branch {
     prefix: Vec<q::Persistence>,
 }
 struct ReplaySink<'state, 'plan, 'cancel> {
-    state: &'state mut q::ReplayState<'plan>,
+    state: &'state mut chessdb_exec::query::ReplayState<'plan>,
     cancel: q::Cancellation<'cancel>,
     id: GameId,
     labels: Option<q::MoveLabels>,
@@ -1258,8 +1285,8 @@ impl MoveSink for ReplaySink<'_, '_, '_> {
 /// No occurrence collection or general Boolean lane bookkeeping for a
 /// validated single material existential.
 struct MaterialSink<'a, 'p, 'c> {
-    plan: &'p q::MaterialExistence<'a>,
-    state: Option<q::MaterialExistenceState<'a>>,
+    plan: &'p chessdb_exec::query::MaterialExistence<'a>,
+    state: Option<chessdb_exec::query::MaterialExistenceState<'a>>,
     cancel: q::Cancellation<'c>,
     ply: u32,
     last: Option<Board>,
@@ -1312,7 +1339,7 @@ impl MoveSink for MaterialSink<'_, '_, '_> {
 fn replay_material(
     replay: &mut crate::bridge::search::SelectedReplay<'_>,
     h: GameHeaderRef<'_>,
-    plan: &q::MaterialExistence<'_>,
+    plan: &chessdb_exec::query::MaterialExistence<'_>,
     cancel: q::Cancellation<'_>,
 ) -> Result<bool> {
     let mut sink = MaterialSink { plan, state: None, cancel, ply: 0, last: None, done: false, overflow: false };
@@ -1329,7 +1356,7 @@ fn replay_material(
 // occurrence paths. Keep the shared replay evaluator, but avoid copying a
 // terminal board for pure board membership and polling the same lanes twice.
 struct MainlineMembership<'s, 'p, 'c> {
-    state: &'s mut q::ReplayState<'p>,
+    state: &'s mut chessdb_exec::query::ReplayState<'p>,
     cancel: q::Cancellation<'c>,
     id: GameId,
     labels: Option<q::MoveLabels>,
@@ -1417,7 +1444,7 @@ impl MoveSink for MainlineMembership<'_, '_, '_> {
 fn replay_mainline_membership(
     replay: &mut crate::bridge::search::SelectedReplay<'_>,
     h: GameHeaderRef<'_>,
-    state: &mut q::ReplayState<'_>,
+    state: &mut chessdb_exec::query::ReplayState<'_>,
     cancel: q::Cancellation<'_>,
     board_only: bool,
 ) -> Result<()> {
@@ -1444,7 +1471,7 @@ fn replay_mainline_membership(
 fn replay_mainline(
     replay: &mut crate::bridge::search::SelectedReplay<'_>,
     h: GameHeaderRef<'_>,
-    state: &mut q::ReplayState<'_>,
+    state: &mut chessdb_exec::query::ReplayState<'_>,
     cancel: q::Cancellation<'_>,
 ) -> Result<()> {
     let checkers = state.needs_checkers();
@@ -1734,7 +1761,7 @@ struct View<'a, 'db> {
     db: &'a Database,
     cancel: q::Cancellation<'a>,
     annotation_scratch: &'a std::cell::RefCell<AnnotationScratch<'db>>,
-    annotation_predicates: &'a [q::annotation::Compiled],
+    annotation_predicates: &'a [chessdb_exec::annotation::Compiled],
     header: GameHeaderRef<'a>,
     white: q::Fact<&'a str>,
     black: q::Fact<&'a str>,
@@ -1753,7 +1780,7 @@ struct View<'a, 'db> {
     eco: Option<&'a str>,
     round: &'a str,
 }
-impl q::annotation::BorrowedAnnotations for View<'_, '_> {
+impl chessdb_exec::annotation::BorrowedAnnotations for View<'_, '_> {
     fn visit_annotations(
         &self,
         demand: q::annotation::Demand,
@@ -1787,11 +1814,12 @@ impl View<'_, '_> {
         })
     }
 }
-impl q::MetadataView for View<'_, '_> {
-    fn annotation(&self, p: &q::annotation::Compiled, scratch: &mut String) -> q::Result<q::Truth> {
+impl chessdb_exec::query::EvaluationView for View<'_, '_> {
+    fn annotation(&self, p: &chessdb_exec::annotation::Compiled, scratch: &mut String) -> q::Result<q::Truth> {
         use q::annotation::Scope;
-        let scoped =
-            |p: &q::annotation::Compiled| matches!(p.predicate().scope, Scope::MainlineMove | Scope::VariationMove);
+        let scoped = |p: &chessdb_exec::annotation::Compiled| {
+            matches!(p.predicate().scope, Scope::MainlineMove | Scope::VariationMove)
+        };
         let resolve = scoped(p);
         // A single leaf stays on the allocation-free fast path.
         if self.annotation_predicates.len() > 1
@@ -1854,7 +1882,8 @@ impl q::MetadataView for View<'_, '_> {
         }
         Ok(truth)
     }
-
+}
+impl q::MetadataView for View<'_, '_> {
     fn text(&self, f: q::TextField) -> q::Fact<&str> {
         match f {
             q::TextField::White => self.white,
@@ -1912,6 +1941,16 @@ impl q::MetadataView for View<'_, '_> {
     }
     fn time_controls(&self) -> q::Fact<q::TimeControls> {
         native_time_controls(self.flags)
+    }
+    #[inline]
+    fn rating(&self, side: q::PlayerSide, kind: q::RatingKind) -> q::Fact<u32> {
+        q::MetadataView::rating(&ScalarFacts(self.header), side, kind)
+    }
+    fn reported_count(&self, unit: q::CountUnit) -> q::Fact<q::ReportedCount> {
+        q::MetadataView::reported_count(&ScalarFacts(self.header), unit)
+    }
+    fn award_method(&self) -> q::Fact<q::AwardMethod> {
+        q::MetadataView::award_method(&ScalarFacts(self.header))
     }
     fn number(&self, f: q::NumberField) -> q::Fact<u32> {
         q::MetadataView::number(&ScalarFacts(self.header), f)
@@ -1990,23 +2029,54 @@ impl<H: Head> q::MetadataView for ScalarFacts<H> {
                 q::Fact::Unsupported => q::Fact::Unsupported,
             };
         }
-        if f == q::NumberField::ReportedMainlineMoves {
-            return if self.0.kind() == RecordKind::Text {
-                q::Fact::Missing
-            } else {
-                u32::try_from(self.0.move_count()).map_or(q::Fact::Undecodable, q::Fact::Value)
-            };
+        q::Fact::Unsupported
+    }
+    #[inline]
+    fn rating(&self, side: q::PlayerSide, kind: q::RatingKind) -> q::Fact<u32> {
+        if kind != q::RatingKind::ELO {
+            return q::Fact::Unsupported;
         }
         if self.0.kind() != RecordKind::Game {
             return q::Fact::Missing;
         }
         let (w, b) = self.0.elo();
-        let v = match f {
-            q::NumberField::WhiteElo => w,
-            q::NumberField::BlackElo => b,
-            _ => return q::Fact::Unsupported,
+        let n = match side {
+            q::PlayerSide::White => w,
+            q::PlayerSide::Black => b,
         };
-        if v <= 0 { q::Fact::Missing } else { q::Fact::Value(v as u32) }
+        if n <= 0 { q::Fact::Missing } else { q::Fact::Value(n as u32) }
+    }
+    fn reported_count(&self, unit: q::CountUnit) -> q::Fact<q::ReportedCount> {
+        use chessdb::metadata::CountPrecision;
+        if unit != q::CountUnit::FullMoves {
+            return q::Fact::Unsupported;
+        }
+        if self.0.kind() == RecordKind::Text {
+            return q::Fact::Missing;
+        }
+        u32::try_from(self.0.move_count()).map_or(q::Fact::Undecodable, |value| {
+            let precision = if !self.0.classic_move_count() {
+                CountPrecision::Unspecified
+            } else if value == 255 {
+                CountPrecision::Saturated
+            } else {
+                CountPrecision::Exact
+            };
+            q::Fact::Value(q::ReportedCount { value, unit, precision })
+        })
+    }
+    fn award_method(&self) -> q::Fact<q::AwardMethod> {
+        use cbvault_format::game::GameResult as R;
+        use q::{AwardMethod as A, Fact};
+        if self.0.kind() != RecordKind::Game {
+            return Fact::Missing;
+        }
+        match self.0.result() {
+            R::BlackWins | R::WhiteWins | R::Draw => Fact::Value(A::NonForfeit),
+            R::BlackWinsForfeit | R::WhiteWinsForfeit | R::DrawForfeit => Fact::Value(A::Forfeit),
+            R::Line | R::BothLost => Fact::Missing,
+            R::Unknown(_) => Fact::Undecodable,
+        }
     }
 }
 
@@ -2028,7 +2098,7 @@ impl chessdb::read::DatabaseDriver for DatabaseFactory {
     }
 }
 
-impl chessdb::read::ReadDatabase for Database {
+impl chessdb::read::Database for Database {
     type Error = NativeQueryError;
     type Session<'a> = NativeQuerySession<'a>;
     fn read<T>(
@@ -2050,14 +2120,13 @@ impl NativeQuerySession<'_> {
     }
 }
 
-impl chessdb::read::ReadSession for NativeQuerySession<'_> {
+impl chessdb::read::Session for NativeQuerySession<'_> {
     type Error = NativeQueryError;
-    type Scratch = crate::logical::LogicalScratch;
-    type Coverage = crate::logical::NativeCoverage;
     fn profiles(&self) -> &[chessdb::profile::SupportedProfile] {
         use chessdb::profile::{Profile as P, SupportedProfile as S};
         const PROFILES: &[S] = &[
-            S::experimental(P::Read),
+            S::experimental(P::RecordBrowse),
+            S::experimental(P::RecordRead),
             S::experimental(P::HeaderProjection),
             S::experimental(P::QueryPages),
             S::experimental(P::QueryWitnesses),
@@ -2066,6 +2135,8 @@ impl chessdb::read::ReadSession for NativeQuerySession<'_> {
             S::experimental(P::OpeningRows),
             S::experimental(P::OpeningCount),
             S::experimental(P::RecordStream),
+            S::experimental(P::BorrowedMainline),
+            S::experimental(P::BorrowedVariations),
         ];
         PROFILES
     }
@@ -2078,6 +2149,8 @@ impl chessdb::read::ReadSession for NativeQuerySession<'_> {
     fn consistency(&self) -> chessdb::read::Consistency {
         chessdb::read::Consistency::ImmutableByContract
     }
+}
+impl chessdb::read::RecordBrowse for NativeQuerySession<'_> {
     fn supports_browse_count(&self, scope: q::Eligibility) -> bool {
         self.supports_eligibility(scope)
     }
@@ -2088,6 +2161,10 @@ impl chessdb::read::ReadSession for NativeQuerySession<'_> {
         let cancelled = || self.read_cancel().check().is_err();
         self.page(&q::Query::new(q::Expr::True).with_eligibility(scope), request, q::Cancellation(Some(&cancelled)))
     }
+}
+impl chessdb::read::RecordRead for NativeQuerySession<'_> {
+    type Scratch = crate::logical::LogicalScratch;
+    type Coverage = crate::logical::NativeCoverage;
     fn read_record(
         &self,
         id: GameId,
@@ -2129,14 +2206,24 @@ impl chessdb::read::OpeningCount for NativeQuerySession<'_> {
 }
 
 impl chessdb::read::RecordStream for NativeQuerySession<'_> {
-    fn stream_records(
+    type Coverage = crate::logical::NativeCoverage;
+    fn stream_records<V>(
         &self,
         scope: q::Eligibility,
-        visit: impl FnMut(
-            chessdb::read::ReadRecord<<Self as chessdb::read::ReadSession>::Coverage>,
-        ) -> chessdb::record::Result<()>,
-    ) -> Result<chessdb::read::RecordCatalogue> {
-        Ok(crate::logical::stream_open_database(self.db, scope, self.read_cancel(), visit)?)
+        mut visit: impl FnMut(chessdb::read::ReadRecord<Self::Coverage>) -> std::result::Result<(), V>,
+    ) -> std::result::Result<chessdb::read::RecordCatalogue, chessdb::read::VisitError<Self::Error, V>> {
+        use chessdb::read::VisitError;
+        let mut failure = None;
+        let result = crate::logical::stream_open_database(self.db, scope, self.read_cancel(), |record| {
+            visit(record).map_err(|e| {
+                failure = Some(e);
+                chessdb::record::Error::Cancelled
+            })
+        });
+        if let Some(e) = failure {
+            return Err(VisitError::Visitor(e));
+        }
+        result.map_err(|e| VisitError::Driver(e.into()))
     }
 }
 
@@ -2155,38 +2242,86 @@ impl chessdb::header::HeaderReader for NativeQuerySession<'_> {
     fn max_header_batch(&self) -> std::num::NonZeroUsize {
         std::num::NonZeroUsize::new(10_000).unwrap()
     }
-    fn visit_headers(
+    fn visit_headers<V: chessdb::header::Visitor>(
         &self,
-        ids: &[GameId],
-        fields: &[q::Field],
-        visitor: &mut impl chessdb::header::Visitor,
-    ) -> Result<()> {
-        use chessdb::record::Error as E;
-        self.read_cancel().check()?;
-        chessdb::header::validate_request(self, ids, fields)?;
-        // Existing demand-based native name/index projection, reused once per batch.
-        let query = q::Query::new(if fields.is_empty() {
-            q::Expr::True
-        } else {
-            q::Expr::All(
-                fields.iter().map(|f| q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Present(*f)))).collect(),
-            )
-        });
-        let cancelled = || self.read_cancel().check().is_err();
-        let mut values = HeaderValues::new(self.db, &query, q::Cancellation(Some(&cancelled)))?;
-        for &id in ids {
+        request: chessdb::header::Request<'_>,
+        visitor: &mut V,
+    ) -> std::result::Result<(), chessdb::read::VisitError<Self::Error, V::Error>> {
+        use chessdb::{read::VisitError, record::Error as E};
+        request.validate(self).map_err(VisitError::Request)?;
+        let fields = request.fields;
+        let mut failure = None;
+        let result = (|| -> Result<()> {
             self.read_cancel().check()?;
-            let native = u32::try_from(id).map_err(|_| E::NotFound)?;
-            if native == 0 || native > self.db.records() {
-                return Err(E::NotFound.into());
+            let query = q::Query::new(q::Expr::All(
+                fields.iter().map(|f| q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Present(*f)))).collect(),
+            ));
+            let cancelled = || self.read_cancel().check().is_err();
+            let mut values = HeaderValues::new(self.db, &query, q::Cancellation(Some(&cancelled)))?;
+            for &id in request.ids {
+                self.read_cancel().check()?;
+                let native = u32::try_from(id).map_err(|_| E::NotFound)?;
+                if native == 0 || native > self.db.records() {
+                    return Err(E::NotFound.into());
+                }
+                let header = self.db.header_ref(native)?;
+                if header.is_deleted() {
+                    return Err(E::NotFound.into());
+                }
+                values.with_view(header, |view, _| {
+                    visitor.header(id, chessdb::header::Projection::new(fields, view)).map_err(|e| {
+                        failure = Some(e);
+                        E::Cancelled.into()
+                    })
+                })?;
             }
-            let header = self.db.header_ref(native)?;
-            if header.is_deleted() {
-                return Err(E::NotFound.into());
-            }
-            values
-                .with_view(header, |view, _| Ok(visitor.header(id, chessdb::header::Projection::new(fields, view))?))?;
+            Ok(())
+        })();
+        if let Some(e) = failure {
+            return Err(VisitError::Visitor(e));
         }
+        result.map_err(VisitError::Driver)
+    }
+}
+
+impl chessdb::BorrowedMainline for NativeQuerySession<'_> {
+    type Scratch = crate::bridge::GameBuf;
+    type Mainline<'a>
+        = crate::bridge::GameRef<'a>
+    where
+        Self: 'a;
+    fn borrowed_mainline<'a>(&'a self, id: GameId, scratch: &'a mut Self::Scratch) -> Result<Self::Mainline<'a>> {
+        self.read_cancel().check()?;
+        let game = self.db.borrowed_game(id, scratch)?;
+        self.read_cancel().check()?;
+        Ok(game)
+    }
+}
+impl chessdb::BorrowedVariations for NativeQuerySession<'_> {
+    type Scratch = crate::bridge::GameBuf;
+    fn visit_variations(
+        &self,
+        id: GameId,
+        scratch: &mut Self::Scratch,
+        mut visit: impl FnMut(&[u32], chessdb::VariationLine<'_>) -> Result<()>,
+    ) -> Result<()> {
+        self.read_cancel().check()?;
+        let mut failure = None;
+        let result = self.db.visit_variations(id, scratch, |path, line| {
+            if let Err(e) = self.read_cancel().check() {
+                failure = Some(e.into());
+                return Err(Error::corrupt(self.db.base(), 0, "cancelled visitor"));
+            }
+            visit(path, line).map_err(|e| {
+                failure = Some(e);
+                Error::corrupt(self.db.base(), 0, "visitor stopped")
+            })
+        });
+        if let Some(e) = failure {
+            return Err(e);
+        }
+        result?;
+        self.read_cancel().check()?;
         Ok(())
     }
 }

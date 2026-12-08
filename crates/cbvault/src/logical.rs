@@ -8,16 +8,16 @@ use std::path::Path;
 #[derive(Clone, Debug)]
 struct NativeMetadata {
     pub date: PartialDate,
-    pub white_elo: Option<u16>,
-    pub black_elo: Option<u16>,
+    pub white_elo: Fact<u32>,
+    pub black_elo: Fact<u32>,
     pub result: Fact<Score>,
     pub eco: Option<String>,
     pub round: Option<String>,
 }
 fn metadata(h: crate::bridge::GameHeaderRef<'_>) -> NativeMetadata {
     let d = h.played_date();
-    let (white, black) = h.elo();
-    let rating = |x: i32| u16::try_from(x).ok().filter(|&x| x > 0);
+    let scalar = crate::query::native::ScalarFacts(h);
+    use chessdb::metadata::{MetadataView, PlayerSide, RatingKind};
     let (round, sub) = h.round();
     NativeMetadata {
         date: PartialDate {
@@ -25,8 +25,8 @@ fn metadata(h: crate::bridge::GameHeaderRef<'_>) -> NativeMetadata {
             month: (1..=12).contains(&d.month()).then_some(d.month()),
             day: (1..=31).contains(&d.day()).then_some(d.day()),
         },
-        white_elo: rating(white),
-        black_elo: rating(black),
+        white_elo: scalar.rating(PlayerSide::White, RatingKind::ELO),
+        black_elo: scalar.rating(PlayerSide::Black, RatingKind::ELO),
         result: chessdb::metadata::MetadataView::score(&crate::query::native::ScalarFacts(h)),
         eco: h.eco().pgn(),
         round: (round > 0).then(|| if sub > 0 { format!("{round}.{sub}") } else { round.to_string() }),
@@ -37,20 +37,9 @@ fn metadata(h: crate::bridge::GameHeaderRef<'_>) -> NativeMetadata {
 /// change to existing score-only query execution. Native codes remain
 /// private evidence, and a forfeit does not establish that no play occurred.
 pub fn score_facts(h: &crate::bridge::GameHeaderRef<'_>) -> chessdb::metadata::ScoreFacts {
-    use cbvault_format::game::{GameResult as R, RecordKind as K};
-    use chessdb::metadata::{AwardMethod, MetadataView, ScoreFacts};
-    let score = crate::query::native::ScalarFacts(*h).score();
-    let award_method = if h.kind() == K::Game {
-        match h.result() {
-            R::BlackWins | R::Draw | R::WhiteWins => Fact::Value(AwardMethod::NonForfeit),
-            R::BlackWinsForfeit | R::DrawForfeit | R::WhiteWinsForfeit => Fact::Value(AwardMethod::Forfeit),
-            R::Line | R::BothLost => Fact::Missing,
-            R::Unknown(_) => Fact::Undecodable,
-        }
-    } else {
-        Fact::Missing
-    };
-    ScoreFacts { score, award_method }
+    use chessdb::metadata::{MetadataView, ScoreFacts};
+    let scalar = crate::query::native::ScalarFacts(*h);
+    ScoreFacts { score: scalar.score(), award_method: scalar.award_method() }
 }
 
 /// Body kind is independent of deletion status. Unknown kinds are never
@@ -268,7 +257,7 @@ impl LogicalScratch {
         let flags = if h.as_twocbh().is_some() { meta.tournament.as_ref().map(|t| t.event_type) } else { None };
         // Only logical exchange pays for these optional facts. Header-only
         // search and native game decoding keep their existing paths.
-        use chessdb::metadata::{AdditionalMetadata, CountPrecision, CountUnit, ReportedCount};
+        use chessdb::metadata::{AdditionalMetadata, CountUnit};
         let event_date = meta.tournament.as_ref().map_or(Fact::Missing, |t| {
             let d = t.start;
             chessdb::metadata::date_fact(
@@ -277,17 +266,10 @@ impl LogicalScratch {
                 (d.day() != 0).then_some(d.day()),
             )
         });
-        let reported = u32::try_from(h.move_count()).map_or(Fact::Undecodable, |value| {
-            let precision = if h.as_twocbh().is_some() {
-                // Modern signed count precision is not established.
-                CountPrecision::Unspecified
-            } else if value == 255 {
-                CountPrecision::Saturated
-            } else {
-                CountPrecision::Exact
-            };
-            Fact::Value(ReportedCount { value, unit: CountUnit::FullMoves, precision })
-        });
+        let reported = chessdb::metadata::MetadataView::reported_count(
+            &crate::query::native::ScalarFacts(h),
+            CountUnit::FullMoves,
+        );
         let additional = Box::new(AdditionalMetadata {
             event_date,
             award_method: score_facts(&h).award_method,
@@ -467,7 +449,6 @@ impl LogicalScratch {
             source,
             eco: scalar.eco_code(),
             chess960: board.is_chess960(),
-            moves: u32::try_from(h.move_count()).ok(),
             round: positive(meta.round.0),
             subround: positive(meta.round.1),
             time_controls: native_time_controls(flags.map_or(Fact::Missing, Fact::Value)),

@@ -888,8 +888,8 @@ fn scoped_application_read_profile_preserves_native_coverage_and_snapshot() {
     use chessdb::{
         GameId,
         read::{
-            ClassifiedError, Consistency, ErrorKind, OpeningCount, OpeningRows, OpeningStatistics, ProjectionCoverage,
-            ReadDatabase, ReadSession, SearchCount,
+            ClassifiedError, Consistency, Database as ReadDatabase, ErrorKind, OpeningCount, OpeningRows,
+            OpeningStatistics, ProjectionCoverage, RecordBrowse, RecordRead, SearchCount, Session,
         },
         record::Cancel,
     };

@@ -57,11 +57,14 @@ for ext in ("cbh","2cbh"):
                     paired_ratio=statistics.median(ratio),ci95=interval(ratio),
                     median_p95_ns=statistics.median(r["p95_ns"] for r in rows[k]),
                     median_p99_ns=statistics.median(r["p99_ns"] for r in rows[k]))
-            if not special:
-                for k in ("A","B"):
-                    v,_=native.checked_json([arms[k]/binary,db,manifest["games"],op,n,"--alloc"])
-                    assert tuple(v[f] for f in ("count","units","fingerprint"))==reference
-                    statistics_by_arm[k]["allocation_calls"]=v["allocation_calls"]
+            for k in ("A","B"):
+                cmd=[arms[k]/binary,db,manifest["games"],op]
+                if not special:cmd.append(n)
+                v,_=native.checked_json([*cmd,"--alloc"])
+                assert tuple(v[f] for f in ("count","units","fingerprint"))==reference
+                statistics_by_arm[k]["allocation_calls"]=v["allocation_calls"]
+                if "allocation_bytes" in v:
+                    statistics_by_arm[k]["allocation_bytes"]=v["allocation_bytes"]
             report["cells"].append(dict(format=ext,op=op,threads=n,signature=reference,stats=statistics_by_arm,samples=rows))
             a.report.parent.mkdir(parents=True,exist_ok=True)
             a.report.write_text(json.dumps(report,indent=2)+"\n")

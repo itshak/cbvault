@@ -139,6 +139,8 @@ fn twocbh_records(name: &str, records: Vec<Game>) -> cbvault_fixtures::TempDb {
         let annotator = if g.annotator == 1 { kasparov } else { -1 };
         rec[0x30..0x38].copy_from_slice(&annotator.to_le_bytes());
         rec[0x38..0x40].copy_from_slice(&(-1i64).to_le_bytes());
+        twocbh::set_teams(rec, -1, -1);
+        rec[0x50..0x58].copy_from_slice(&(-1i64).to_le_bytes());
         rec[0x58] = g.result;
         twocbh::set_elos(rec, g.elo.0 as i16, g.elo.1 as i16);
         rec[0x80..0x82].copy_from_slice(&g.eco.to_le_bytes());
@@ -161,7 +163,7 @@ fn white(last: &str) -> FixtureCriteria {
 }
 
 /// The checks both generations must pass alike.
-fn shared_checks(db: &Database) {
+fn shared_checks(db: &Database, classic_count: bool) {
     let q = FixtureCriteria::default;
     assert_eq!(ids(db, &q()), [1, 2, 3, 4, 5], "an empty query is every game, and only games");
 
@@ -197,7 +199,10 @@ fn shared_checks(db: &Database) {
     assert_eq!(ids(db, &eco("A00-E99/99")), [1, 2, 3, 4], "a game without ECO is outside every range");
 
     // Moves.
-    assert_eq!(ids(db, &FixtureCriteria { moves: Some(Range::new(0, 22)), ..q() }), [3, 4, 5]);
+    // A modern raw count has no established precision guarantee; it
+    // cannot prove a bound on the true count. Classic values below the cap can.
+    let expected: &[u32] = if classic_count { &[3, 4, 5] } else { &[] };
+    assert_eq!(ids(db, &FixtureCriteria { moves: Some(Range::new(0, 22)), ..q() }), expected);
 
     // Elo, in each mode, and the difference.
     let elo = |low, high, mode| FixtureCriteria { elo: Some(FixtureElo { range: Range::new(low, high), mode }), ..q() };
@@ -251,7 +256,7 @@ fn shared_checks(db: &Database) {
     };
     let mut all = all;
     all.results.draw = true;
-    assert_eq!(ids(db, &all), [3]);
+    assert_eq!(ids(db, &all), if classic_count { vec![3] } else { vec![] });
 
     // A caller can intersect typed membership with an external selection.
     assert_eq!(ids(db, &white("Anderssen")).into_iter().filter(|id| [2, 3, 4].contains(id)).collect::<Vec<_>>(), [2]);
@@ -268,7 +273,7 @@ fn shared_checks(db: &Database) {
 fn every_game_data_field_works_on_a_classic_database() {
     let temp = classic_db("query-classic");
     let db = Database::open(temp.base()).expect("open");
-    shared_checks(&db);
+    shared_checks(&db, true);
     assert_eq!(ids(&db, &FixtureCriteria { text_records: true, ..FixtureCriteria::default() }), [6]);
     let blitz = FixtureCriteria { time_control: Some(TimeControl::Blitz), ..FixtureCriteria::default() };
     assert!(
@@ -281,7 +286,7 @@ fn every_game_data_field_works_on_a_classic_database() {
 fn every_game_data_field_works_on_a_twocbh_database() {
     let temp = twocbh_db("query-twocbh");
     let db = Database::open(temp.base().with_extension("2cbh")).expect("open");
-    shared_checks(&db);
+    shared_checks(&db, false);
     let tc = |t| FixtureCriteria { time_control: Some(t), ..FixtureCriteria::default() };
     assert_eq!(ids(&db, &tc(TimeControl::Blitz)), [3, 4]);
     assert_eq!(ids(&db, &tc(TimeControl::Classical)), [1, 2, 5]);
@@ -647,8 +652,9 @@ fn shared_expression_native_header_pages() {
         assert!(
             session.page(&wrong, &q::PageRequest::new(10).unwrap(), q::Cancellation::default()).unwrap().ids.is_empty()
         );
-        let missing = q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Missing(q::Field::Number(
-            q::NumberField::WhiteElo,
+        let missing = q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Missing(q::Field::Rating(
+            q::PlayerSide::White,
+            q::RatingKind::ELO,
         ))));
         assert_eq!(
             session
@@ -1012,7 +1018,7 @@ fn canonical_session_validates_projection_and_negation_before_empty_scan() {
 #[test]
 fn canonical_eligibility_and_borrowed_analysis_metadata() {
     use cbvault::query::{NativeQuerySession, contracts as q};
-    use chessdb::{BorrowedRecords, BorrowedVariations, GameId};
+    use chessdb::GameId;
     let temp = cbvault_fixtures::TempDb::create("native_analysis_eligibility");
     let mut b = twocbh::Builder::new();
     let white = b.player("White", "Test");
@@ -1041,12 +1047,12 @@ fn canonical_eligibility_and_borrowed_analysis_metadata() {
         );
     }
     let mut scratch = cbvault::bridge::GameBuf::default();
-    let record = db.record(GameId(2), &mut scratch).unwrap();
+    let record = db.borrowed_game(GameId(2), &mut scratch).unwrap();
     assert_eq!(record.analysis_title, "Native study");
     assert_eq!(record.analysis_author, "Analyst, Ada");
     assert!(record.white.is_empty() && record.black.is_empty() && record.event.is_empty());
     for id in [GameId(3), GameId(4)] {
-        assert!(db.record(id, &mut scratch).is_err());
+        assert!(db.borrowed_game(id, &mut scratch).is_err());
         assert!(db.visit_variations(id, &mut scratch, |_, _| Ok(())).is_err());
     }
 }
@@ -1162,5 +1168,111 @@ fn native_date_page_preserves_missing_partial_and_corrupt_facts() {
                 Err(NativeQueryError::Contract(q::QueryError::Undecodable(_)))
             ));
         }
+    }
+}
+
+#[test]
+fn canonical_rating_award_count_projection_and_sink_errors() {
+    use chessdb::{
+        BorrowedMainline, GameId, MainlineView,
+        header::{HeaderReader, Projection, Request, Value, Visitor},
+        metadata::{
+            AwardMethod, CountPrecision, CountUnit, Fact, Field, MetadataView, PlayerSide, RatingKind, ReportedCount,
+        },
+        query::{self as q, Eligibility},
+        read::{Database as ReadDatabase, RecordStream, VisitError},
+        record::Cancel,
+    };
+    #[derive(Debug, PartialEq, Eq)]
+    struct SinkFailure(GameId);
+    struct Sink {
+        classic: bool,
+        visited: Vec<GameId>,
+        stop: bool,
+    }
+    impl Visitor for Sink {
+        type Error = SinkFailure;
+        fn header<V: MetadataView>(&mut self, id: GameId, v: Projection<'_, V>) -> Result<(), SinkFailure> {
+            if self.stop && id == GameId(2) {
+                return Err(SinkFailure(id));
+            }
+            assert_eq!(v.get(Field::AwardMethod), Some(Value::AwardMethod(Fact::Value(AwardMethod::NonForfeit))));
+            let rating = if id == GameId(1) { 2600 } else { 2500 };
+            assert_eq!(
+                v.get(Field::Rating(PlayerSide::White, RatingKind::ELO)),
+                Some(Value::Number(Fact::Value(rating)))
+            );
+            assert_eq!(
+                v.get(Field::ReportedCount(CountUnit::FullMoves)),
+                Some(Value::ReportedCount(Fact::Value(ReportedCount {
+                    value: if id == GameId(1) { 30 } else { 40 },
+                    unit: CountUnit::FullMoves,
+                    precision: if self.classic { CountPrecision::Exact } else { CountPrecision::Unspecified },
+                })))
+            );
+            assert_eq!(v.get(Field::Score), None);
+            self.visited.push(id);
+            Ok(())
+        }
+    }
+    for (classic, temp) in
+        [(true, classic_db("canonical-projection-classic")), (false, twocbh_db("canonical-projection-modern"))]
+    {
+        let db = Database::open(temp.base()).unwrap();
+        let cancel = Cancel::default();
+        ReadDatabase::read(&db, &cancel, |s| {
+            let fields = [
+                Field::AwardMethod,
+                Field::Rating(PlayerSide::White, RatingKind::ELO),
+                Field::ReportedCount(CountUnit::FullMoves),
+            ];
+            let ids = [GameId(1), GameId(1), GameId(2)];
+            let mut sink = Sink { classic, visited: vec![], stop: false };
+            s.visit_headers(Request::indexed(&ids, &fields), &mut sink).unwrap();
+            assert_eq!(sink.visited, ids);
+            sink.visited.clear();
+            sink.stop = true;
+            assert!(matches!(
+                s.visit_headers(Request::indexed(&ids, &fields), &mut sink),
+                Err(VisitError::Visitor(SinkFailure(GameId(2))))
+            ));
+            assert_eq!(sink.visited, [GameId(1), GameId(1)]);
+            sink.visited.clear();
+            let unsupported = [fields[0], Field::ReportedCount(CountUnit::Plies)];
+            assert!(matches!(
+                s.visit_headers(Request::indexed(&ids, &unsupported), &mut sink),
+                Err(VisitError::Request(_))
+            ));
+            assert!(sink.visited.is_empty());
+            let mut scratch = Default::default();
+            let main = s.borrowed_mainline(GameId(1), &mut scratch)?;
+            assert_eq!(main.start().unwrap(), Board::startpos());
+            assert_eq!(MainlineView::moves(&main).len(), 2);
+            let mut delivered = vec![];
+            let err = s.stream_records(Eligibility::Games, |r| {
+                let id = r.record.game.header.id;
+                if id == GameId(2) {
+                    return Err(SinkFailure(id));
+                }
+                delivered.push(id);
+                assert_eq!(r.record.rating(PlayerSide::White, RatingKind::ELO), Fact::Value(2600));
+                assert_eq!(r.record.award_method(), Fact::Value(AwardMethod::NonForfeit));
+                Ok(())
+            });
+            assert!(matches!(err, Err(VisitError::Visitor(SinkFailure(GameId(2))))), "{err:?}");
+            assert_eq!(delivered, [GameId(1)]);
+            let q = q::Query::new(q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Rating {
+                side: PlayerSide::White,
+                kind: RatingKind::ELO,
+                min: Some(2600),
+                max: None,
+            })));
+            let p = s.page_measured(&q, &q::PageRequest::new(10).unwrap().with_total(), q::Cancellation::default())?;
+            assert_eq!(p.page.ids, [GameId(1), GameId(3)]);
+            assert!(p.diagnostics.header_only);
+            assert_eq!(p.diagnostics.replayed_records, 0);
+            Ok(())
+        })
+        .unwrap();
     }
 }

@@ -1,7 +1,44 @@
 //! Identical source on the rank-qualified baseline and metadata candidate.
 use cbvault::{bridge::Database, query::NativeQuerySession};
 use chessdb::{GameId, query as q, record::Cancel};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::Instant;
+
+struct CountAlloc;
+static ARMED: AtomicBool = AtomicBool::new(false);
+static BYTES: AtomicU64 = AtomicU64::new(0);
+static ALLOCS: AtomicU64 = AtomicU64::new(0);
+#[allow(unsafe_code)]
+unsafe impl GlobalAlloc for CountAlloc {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        if ARMED.load(Relaxed) {
+            ALLOCS.fetch_add(1, Relaxed);
+            BYTES.fetch_add(l.size() as u64, Relaxed);
+        }
+        unsafe { System.alloc(l) }
+    }
+    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        if ARMED.load(Relaxed) {
+            ALLOCS.fetch_add(1, Relaxed);
+            BYTES.fetch_add(l.size() as u64, Relaxed);
+        }
+        unsafe { System.alloc_zeroed(l) }
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+        if ARMED.load(Relaxed) {
+            ALLOCS.fetch_add(1, Relaxed);
+            BYTES.fetch_add(n as u64, Relaxed);
+        }
+        unsafe { System.realloc(p, l, n) }
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        unsafe { System.dealloc(p, l) }
+    }
+}
+#[global_allocator]
+static ALLOC: CountAlloc = CountAlloc;
+
 fn hash(h: &mut u64, bytes: &[u8]) {
     for b in bytes {
         *h = (*h ^ u64::from(*b)).wrapping_mul(1099511628211);
@@ -18,6 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut seed = 0x58b0a13du64;
     let mut lat = Vec::with_capacity(2048);
     let c = Cancel::default();
+    ARMED.store(a.get(4).is_some_and(|v| v == "--alloc"), Relaxed);
     let start = Instant::now();
     if op == "logical-owned" {
         for _ in 0..2048 {
@@ -52,13 +90,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let seconds = start.elapsed().as_secs_f64();
+    ARMED.store(false, Relaxed);
     lat.sort_unstable();
     let pct = |p: usize| lat.get(lat.len().saturating_sub(1) * p / 100).copied().unwrap_or(0);
     println!(
-        "{{\"count\":{count},\"units\":{units},\"fingerprint\":\"{digest:016x}\",\"seconds\":{seconds:.9},\"p50_ns\":{},\"p95_ns\":{},\"p99_ns\":{}}}",
+        "{{\"count\":{count},\"units\":{units},\"fingerprint\":\"{digest:016x}\",\"seconds\":{seconds:.9},\"p50_ns\":{},\"p95_ns\":{},\"p99_ns\":{},\"allocation_calls\":{},\"allocation_bytes\":{}}}",
         pct(50),
         pct(95),
-        pct(99)
+        pct(99),
+        ALLOCS.load(Relaxed),
+        BYTES.load(Relaxed)
     );
     Ok(())
 }

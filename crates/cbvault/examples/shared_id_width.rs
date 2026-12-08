@@ -97,7 +97,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         let t = Instant::now();
-        black_box(q::ReplayPlan::new(&query, &session.capabilities())?);
+        black_box(chessdb_exec::query::ReplayPlan::new(&query, &session.capabilities())?);
         println!("compile_ns={}", t.elapsed().as_nanos());
     }
     for _ in 0..3 {
@@ -107,7 +107,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (r, c, b) = measured(wide);
         assert!(r?.0.iter().zip(&expected).all(|(x, &y)| x.0 == u64::from(y)));
         println!("wide_alloc_calls={c} bytes_requested={b}");
-        let (r, c, b) = measured(|| q::ReplayPlan::new(&query, &session.capabilities()));
+        let (r, c, b) = measured(|| chessdb_exec::query::ReplayPlan::new(&query, &session.capabilities()));
         black_box(r?);
         println!("compile_alloc_calls={c} bytes_requested={b}");
     }

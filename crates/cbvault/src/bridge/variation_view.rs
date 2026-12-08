@@ -2,7 +2,7 @@
 use super::{Database, GameBuf, search::SelectedReplay};
 use cbvault_chess::decode::MoveSink;
 use cbvault_format::{error::Error, game::RecordKind};
-use chessdb::{BorrowedVariations, GameId, VariationLine};
+use chessdb::{GameId, VariationLine};
 use gigachess::Board;
 use std::path::Path;
 
@@ -87,8 +87,9 @@ impl<F: FnMut(&[u32], VariationLine<'_>) -> Result<()>> MoveSink for Lines<'_, F
         false
     }
 }
-impl BorrowedVariations for Database {
-    fn visit_variations(
+impl Database {
+    /// Visit native alternatives without constructing an owned game tree.
+    pub fn visit_variations(
         &self,
         id: GameId,
         scratch: &mut GameBuf,
