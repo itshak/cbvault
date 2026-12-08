@@ -1355,20 +1355,11 @@ impl Database {
                 };
                 let entities = self.require_classic_entities()?.wire();
                 let writer = buf.pgn_writer.get_or_insert_with(|| Box::new(crate::pgn::PgnWriter::new()));
-                let mut out = Vec::new();
                 let h_ref = header.as_classic().expect("classic header");
-                writer
-                    .write_game_with_options(
-                        &mut out,
-                        &h_ref,
-                        entities,
-                        &game,
-                        anns.as_ref(),
-                        cbj_entry.as_ref(),
-                        options,
-                    )
+                let rendered = writer
+                    .render_game_with_options(&h_ref, entities, &game, anns.as_ref(), cbj_entry.as_ref(), options)
                     .map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))?;
-                String::from_utf8(out).map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))
+                Ok(rendered.to_owned())
             }
             Backend::TwoCbh(t) => {
                 let seg = self.moves_segment()?;
@@ -1389,11 +1380,10 @@ impl Database {
                 };
                 let anns = anns_rec.map(cbvault_format::twocbh::Annotations::from_record);
                 let writer = buf.pgn_writer.get_or_insert_with(|| Box::new(crate::pgn::PgnWriter::new()));
-                let mut out = Vec::new();
-                writer
-                    .write_game_v2_with_options(&mut out, &h, &t.entities, &game, anns.as_ref(), options)
+                let rendered = writer
+                    .render_game_v2_with_options(&h, &t.entities, &game, anns.as_ref(), options)
                     .map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))?;
-                String::from_utf8(out).map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))
+                Ok(rendered.to_owned())
             }
         }
     }
