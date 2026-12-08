@@ -110,6 +110,9 @@ struct Tree {
     cur: u32,
     parent_of_last: u32,
     branches: Vec<u32>,
+    // True if the source ever opened a variation; only proven linear games
+    // may use contiguous stored-order emission.
+    has_branches: bool,
     /// Whether the move just reported takes a check/mate suffix: a real move
     /// whose body rendered. A pass (`--`) and an unrenderable move (`??`) do
     /// not, exactly as the export wrote them before the split.
@@ -140,6 +143,7 @@ impl Tree {
         self.cur = 0;
         self.parent_of_last = 0;
         self.branches.clear();
+        self.has_branches = false;
     }
 
     /// The main line's last move in stored order — where the annotations past
@@ -231,6 +235,7 @@ impl MoveSink for Tree {
     }
 
     fn branch(&mut self) {
+        self.has_branches = true;
         self.branches.push(self.parent_of_last);
     }
 
@@ -249,8 +254,7 @@ impl MoveSink for Tree {
 /// Writes move `n` and, when due, its number: the note before the number and
 /// the notes after the SAN belong to the caller ([`emit`]).
 #[inline]
-fn write_move(out: &mut String, tree: &Tree, n: u32, force_number: bool) {
-    let node = &tree.nodes[n as usize];
+fn write_move(out: &mut String, node: &Node, force_number: bool) {
     // The number, the SAN and the space after it, in one reservation: this
     // runs 869,502,065 times over the reference database.
     out.reserve(node.san.len() + 8);
@@ -328,6 +332,22 @@ fn push_ascii(out: &mut String, bytes: &[u8]) {
 /// deeply nested game costs heap and not stack. `notes` writes what follows
 /// each move's number and SAN: its comments, NAGs and graphics.
 fn emit(tree: &Tree, notes: &mut impl Notes, out: &mut String, steps: &mut Vec<EmitStep>) -> Result<()> {
+    if !tree.has_branches {
+        // Without any branch, stored and PGN order are identical. Walk the
+        // contiguous SAN records, not the child links or traversal stack.
+        for (i, node) in tree.nodes[1..].iter().enumerate() {
+            let at = At { stored: i as u32, pgn: i as u32 };
+            notes.before(at, out)?;
+            write_move(out, node, i == 0);
+            notes.after(at, out)?;
+            out.push(' ');
+        }
+        return Ok(());
+    }
+    emit_branching(tree, notes, out, steps)
+}
+
+fn emit_branching(tree: &Tree, notes: &mut impl Notes, out: &mut String, steps: &mut Vec<EmitStep>) -> Result<()> {
     use EmitStep::*;
     // Writes move `n`, its number when due and its notes. Comments do not
     // force the following number: ChessBase's export writes `e5` after a
@@ -341,7 +361,7 @@ fn emit(tree: &Tree, notes: &mut impl Notes, out: &mut String, steps: &mut Vec<E
         let at = At { stored: n - 1, pgn: pgn_order };
         pgn_order += 1;
         notes.before(at, out)?;
-        write_move(out, tree, n, force_number);
+        write_move(out, &tree.nodes[n as usize], force_number);
         notes.after(at, out)?;
         out.push(' ');
         Ok(())
@@ -1242,6 +1262,54 @@ impl PgnWriter {
 mod tests {
     use super::*;
     use std::fmt::Write as _;
+
+    #[test]
+    fn contiguous_emission_matches_linked_traversal_with_notes() {
+        struct Probe;
+        impl Notes for Probe {
+            fn before(&mut self, at: At, out: &mut String) -> Result<bool> {
+                out.push_str(&format!("{{before {} {}}} ", at.stored, at.pgn));
+                Ok(true)
+            }
+            fn after(&mut self, at: At, out: &mut String) -> Result<bool> {
+                out.push_str(&format!(" {{after {} {}}}", at.stored, at.pgn));
+                Ok(true)
+            }
+        }
+        for black_first in [false, true] {
+            for count in [0usize, 1, 2, 3, 128, 300] {
+                let mut tree = Tree::new();
+                for i in 0..count {
+                    let mut san = San::new();
+                    san.push_str(if i % 3 == 0 { "--" } else { "Qxd3+" });
+                    let parent = i;
+                    let id = (i + 1) as u32;
+                    tree.nodes[parent].first_child = id;
+                    tree.nodes[parent].last_child = id;
+                    tree.nodes.push(Node {
+                        san,
+                        fullmove: 42 + (i / 2) as u16,
+                        white: (i % 2 == 0) != black_first,
+                        first_child: NONE,
+                        last_child: NONE,
+                        next_sibling: NONE,
+                    });
+                }
+                let mut actual = String::new();
+                let mut expected = String::new();
+                let mut steps = Vec::new();
+                emit(&tree, &mut Probe, &mut actual, &mut steps).unwrap();
+                emit_branching(&tree, &mut Probe, &mut expected, &mut steps).unwrap();
+                assert_eq!(actual, expected);
+                tree.branch();
+                actual.clear();
+                emit(&tree, &mut Probe, &mut actual, &mut steps).unwrap();
+                assert_eq!(actual, expected);
+                tree.clear();
+                assert!(!tree.has_branches);
+            }
+        }
+    }
 
     /// The hand-written number writers agree with `core::fmt` on the values
     /// the format can hold.
