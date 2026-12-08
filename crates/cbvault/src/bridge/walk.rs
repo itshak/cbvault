@@ -200,6 +200,38 @@ impl MoveSink for MainlineOnly<'_> {
     }
 }
 
+// Full keyed streaming does not need the dynamically selected predicate
+// or cache-demand checks in Line. Keep hashes for the mainline only,
+// exactly as Line with keep=true and predicate=None.
+struct MainlineKeys<'a> {
+    moves: &'a mut Vec<u16>,
+    keys: &'a mut Vec<u64>,
+    main: bool,
+}
+impl MoveSink for MainlineKeys<'_> {
+    #[inline]
+    fn play(&mut self, _: &Board, mv: u16, main: bool) {
+        if main {
+            self.moves.push(mv);
+        }
+        self.main = main;
+    }
+    #[inline]
+    fn played(&mut self, board: &Board) {
+        if self.main {
+            self.keys.push(board.zobrist());
+        }
+    }
+    fn branch(&mut self) {}
+    fn resume(&mut self) {}
+    fn wants_variation_caches(&self) -> bool {
+        false
+    }
+    fn wants_zobrist(&self) -> bool {
+        true
+    }
+}
+
 /// Every buffer one walk needs, owned by the caller and reused from game to
 /// game and from conversion to conversion.
 ///
@@ -438,6 +470,10 @@ impl GameBuf {
 
         let keep = self.want_keys;
         let MovesBuf { moves, keys } = &mut self.line;
+        if keep && predicate.is_none() {
+            walk_from(what, game, &start, &mut MainlineKeys { moves, keys, main: true })?;
+            return Ok(true);
+        }
         let mut line = Line { moves, keys, keep, main: true, predicate, stopped: false, stop_all: false };
         walk_from(what, game, &start, &mut line)?;
         Ok(!line.stop_all)
@@ -493,6 +529,10 @@ impl GameBuf {
 
         let keep = self.want_keys;
         let MovesBuf { moves, keys } = &mut self.line;
+        if keep && predicate.is_none() {
+            cbvault_chess::v2::walk_v2_from(what, game, &start, &mut MainlineKeys { moves, keys, main: true })?;
+            return Ok(true);
+        }
         let mut line = Line { moves, keys, keep, main: true, predicate, stopped: false, stop_all: false };
         cbvault_chess::v2::walk_v2_from(what, game, &start, &mut line)?;
         Ok(!line.stop_all)
