@@ -33,6 +33,26 @@ fn metadata(h: crate::bridge::GameHeaderRef<'_>) -> NativeMetadata {
     }
 }
 
+/// Optional borrowed result projection. No move decoding, allocation, or
+/// change to existing score-only query execution. Native codes remain
+/// private evidence, and a forfeit does not establish that no play occurred.
+pub fn score_facts(h: &crate::bridge::GameHeaderRef<'_>) -> chessdb::metadata::ScoreFacts {
+    use cbvault_format::game::{GameResult as R, RecordKind as K};
+    use chessdb::metadata::{AwardMethod, MetadataView, ScoreFacts};
+    let score = crate::query::native::ScalarFacts(*h).score();
+    let award_method = if h.kind() == K::Game {
+        match h.result() {
+            R::BlackWins | R::Draw | R::WhiteWins => Fact::Value(AwardMethod::NonForfeit),
+            R::BlackWinsForfeit | R::DrawForfeit | R::WhiteWinsForfeit => Fact::Value(AwardMethod::Forfeit),
+            R::Line | R::BothLost => Fact::Missing,
+            R::Unknown(_) => Fact::Undecodable,
+        }
+    } else {
+        Fact::Missing
+    };
+    ScoreFacts { score, award_method }
+}
+
 /// Body kind is independent of deletion status. Unknown kinds are never
 /// converted into live games.
 pub fn record_kind(h: &crate::bridge::GameHeaderRef<'_>) -> records::RecordKind {
@@ -246,6 +266,34 @@ impl LogicalScratch {
         let source = meta.source.take().and_then(|s| named(s.title));
         let annotator = meta.annotator.take().and_then(named);
         let flags = if h.as_twocbh().is_some() { meta.tournament.as_ref().map(|t| t.event_type) } else { None };
+        // Only logical exchange pays for these optional facts. Header-only
+        // search and native game decoding keep their existing paths.
+        use chessdb::metadata::{AdditionalMetadata, CountPrecision, CountUnit, ReportedCount};
+        let event_date = meta.tournament.as_ref().map_or(Fact::Missing, |t| {
+            let d = t.start;
+            chessdb::metadata::date_fact(
+                (d.year() != 0).then_some(d.year()),
+                (d.month() != 0).then_some(d.month()),
+                (d.day() != 0).then_some(d.day()),
+            )
+        });
+        let reported = u32::try_from(h.move_count()).map_or(Fact::Undecodable, |value| {
+            let precision = if h.as_twocbh().is_some() {
+                // Modern signed count precision is not established.
+                CountPrecision::Unspecified
+            } else if value == 255 {
+                CountPrecision::Saturated
+            } else {
+                CountPrecision::Exact
+            };
+            Fact::Value(ReportedCount { value, unit: CountUnit::FullMoves, precision })
+        });
+        let additional = Box::new(AdditionalMetadata {
+            event_date,
+            award_method: score_facts(&h).award_method,
+            counts: [Fact::Unsupported, reported],
+            ..Default::default()
+        });
         let (event, site) = meta.tournament.take().map(|t| (named(t.title), named(t.place))).unwrap_or_default();
         let m = metadata(h);
         let mut tags = std::collections::BTreeMap::new();
@@ -424,7 +472,7 @@ impl LogicalScratch {
             subround: positive(meta.round.1),
             time_controls: native_time_controls(flags.map_or(Fact::Missing, Fact::Value)),
             provenance: Some(provenance),
-            additional: None,
+            additional: Some(additional),
         };
         attributes.validate_playable(&game)?;
         projection::validate_game(&game, cancel)?;
