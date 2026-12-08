@@ -353,15 +353,22 @@ fn emit(tree: &Tree, notes: &mut impl Notes, out: &mut String, steps: &mut Vec<E
     steps.push(EmitStep::Line { node: 0, force_number: true });
     while let Some(step) = steps.pop() {
         match step {
-            Line { node, force_number } => {
-                let main = nodes[node as usize].first_child;
-                if main == NONE {
-                    continue;
-                }
-                write(out, main, force_number)?;
-                match nodes[main as usize].next_sibling {
-                    NONE => steps.push(Line { node: main, force_number: false }),
-                    alt => steps.push(Alternatives { main, alt }),
+            Line { mut node, mut force_number } => {
+                // Continue through an uninterrupted line without a stack
+                // roundtrip per ply. Only alternatives need pending steps.
+                loop {
+                    let main = nodes[node as usize].first_child;
+                    if main == NONE {
+                        break;
+                    }
+                    write(out, main, force_number)?;
+                    let alt = nodes[main as usize].next_sibling;
+                    if alt != NONE {
+                        steps.push(Alternatives { main, alt });
+                        break;
+                    }
+                    node = main;
+                    force_number = false;
                 }
             }
             Alternatives { main, alt } => {

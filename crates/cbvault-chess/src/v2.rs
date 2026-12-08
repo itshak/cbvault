@@ -259,7 +259,7 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
                 })?;
                 let mv_word = if w == movetable::NULL_MOVE { NULL_MOVE } else { mv.word() };
 
-                saved = (tokens.peek() == Some(&Token::Alternative)).then_some(board);
+                saved = if tokens.peek() == Some(&Token::Alternative) { Some(board) } else { None };
 
                 sink.play(&board, mv_word, main);
 

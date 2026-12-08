@@ -181,6 +181,25 @@ impl MoveSink for Line<'_, '_> {
     }
 }
 
+/// A full validated native walk with no board-cache demand and no
+/// early stop. The decoder still checks every variation.
+struct MainlineOnly<'a>(&'a mut Vec<u16>);
+impl MoveSink for MainlineOnly<'_> {
+    #[inline]
+    fn play(&mut self, _: &Board, mv: u16, main: bool) {
+        if main {
+            self.0.push(mv);
+        }
+    }
+    #[inline]
+    fn played(&mut self, _: &Board) {}
+    fn branch(&mut self) {}
+    fn resume(&mut self) {}
+    fn wants_variation_caches(&self) -> bool {
+        false
+    }
+}
+
 /// Every buffer one walk needs, owned by the caller and reused from game to
 /// game and from conversion to conversion.
 ///
@@ -384,6 +403,15 @@ impl GameBuf {
         // reference database's 199,418 games in the first 200,000.
         self.fen.clear();
 
+        // Select the no-key, no-predicate standard-start walk once per game.
+        // The decoder initializes its own standard board; do not construct
+        // another just to inspect its variant or unused root hash.
+        if matches!(start, Start::Standard) && !self.want_keys && predicate.is_none() {
+            self.start_chess960 = false;
+            walk_from(what, game, &start, &mut MainlineOnly(&mut self.line.moves))?;
+            return Ok(true);
+        }
+
         let board = if !matches!(start, Start::Standard) {
             let board = start_board_cached(&start, &mut self.starts)?;
             if self.want_keys {
@@ -432,6 +460,12 @@ impl GameBuf {
         let start = cbvault_chess::v2::decode_v2_start(game)?;
         self.line.clear();
         self.fen.clear();
+
+        if matches!(start, Start::Standard) && !self.want_keys && predicate.is_none() {
+            self.start_chess960 = false;
+            cbvault_chess::v2::walk_v2_from(what, game, &start, &mut MainlineOnly(&mut self.line.moves))?;
+            return Ok(true);
+        }
 
         let board = if !matches!(start, Start::Standard) {
             let board = start_board_cached(&start, &mut self.starts)?;
