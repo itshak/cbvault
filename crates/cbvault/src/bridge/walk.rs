@@ -181,6 +181,26 @@ impl MoveSink for Line<'_, '_> {
     }
 }
 
+// Specialize the common complete, moves-only walk. The decoder still
+// validates every variation, but no dynamic predicate, key cache or
+// per-move stopped flag is needed.
+struct MainlineOnly<'a>(&'a mut Vec<u16>);
+impl MoveSink for MainlineOnly<'_> {
+    #[inline]
+    fn play(&mut self, _: &Board, mv: u16, main: bool) {
+        if main {
+            self.0.push(mv);
+        }
+    }
+    #[inline]
+    fn played(&mut self, _: &Board) {}
+    fn branch(&mut self) {}
+    fn resume(&mut self) {}
+    fn wants_variation_caches(&self) -> bool {
+        false
+    }
+}
+
 /// Every buffer one walk needs, owned by the caller and reused from game to
 /// game and from conversion to conversion.
 ///
@@ -349,6 +369,21 @@ impl GameBuf {
         (!self.fen.is_empty()).then_some(self.fen.as_str())
     }
 
+    // Prepare the same public start fields without constructing a redundant
+    // standard board. The native walker constructs/validates its own board.
+    fn prepare_moves_only(&mut self, start: &Start) -> Result<()> {
+        self.line.clear();
+        self.fen.clear();
+        self.start_chess960 = if matches!(start, Start::Standard) {
+            false
+        } else {
+            let board = start_board_cached(start, &mut self.starts)?;
+            self.fen.push_str(&board.to_fen());
+            board.is_chess960()
+        };
+        Ok(())
+    }
+
     /// Decodes the main line of one game — and, when this buffer keeps keys,
     /// the Polyglot key of every position of that line — into this buffer,
     /// which is emptied first.
@@ -377,6 +412,11 @@ impl GameBuf {
     ) -> Result<bool> {
         let what = Walked::at(id, at);
         let start = start_as_played(what, game)?;
+        if !self.want_keys && predicate.is_none() {
+            self.prepare_moves_only(&start)?;
+            walk_from(what, game, &start, &mut MainlineOnly(&mut self.line.moves))?;
+            return Ok(true);
+        }
         self.line.clear();
         // The FEN is cleared for every game, not only for the ones that write
         // one: a set-up game's FEN would otherwise stay in the buffer and be
@@ -430,6 +470,11 @@ impl GameBuf {
     ) -> Result<bool> {
         let what = Walked::at(id, at);
         let start = cbvault_chess::v2::decode_v2_start(game)?;
+        if !self.want_keys && predicate.is_none() {
+            self.prepare_moves_only(&start)?;
+            cbvault_chess::v2::walk_v2_from(what, game, &start, &mut MainlineOnly(&mut self.line.moves))?;
+            return Ok(true);
+        }
         self.line.clear();
         self.fen.clear();
 

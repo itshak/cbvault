@@ -153,6 +153,18 @@ fn test_2cbh_bridge_read_and_pgn() {
     assert_eq!(game1.site, "Philadelphia");
     assert_eq!(game1.moves.len(), 10);
 
+    let mut keyed = GameBuf::with_capacity(256);
+    keyed.set_wants(true, false);
+    for id in [1, 4] {
+        let a = db.game_with(id, &mut buf, false).unwrap();
+        let b = db.game_with(id, &mut keyed, false).unwrap();
+        assert_eq!(a.moves, b.moves);
+        assert_eq!(a.start_fen, b.start_fen);
+        assert_eq!(a.start_chess960, b.start_chess960);
+        assert!(a.keys.is_empty());
+        assert_eq!(b.keys.len(), b.moves.len() + 1);
+    }
+
     // 4. Export single game PGN
     let pgn1 = db.game_pgn(1, &mut buf).expect("game 1 exports to PGN");
     assert!(pgn1.contains("[White \"Kasparov, Garry\"]"), "{pgn1}");
@@ -540,8 +552,16 @@ fn v2_id_only_scan_matches_named_scan_across_batches() {
     }
     builder.write_to(&temp);
     let db = Database::open(temp.base()).unwrap();
-    for filter in [Filter::All, Filter::WhiteEloAtLeast(2000), Filter::WhiteEloAtLeast(3100)] {
+    for filter in [
+        Filter::All,
+        Filter::WhiteEloAtLeast(2000),
+        Filter::WhiteEloAtLeast(3100),
+        Filter::WhiteEloAtLeast(2000).and(Filter::BlackEloAtLeast(1800)),
+        Filter::BlackEloAtLeast(1800).and(Filter::WhiteEloAtLeast(2000)),
+    ] {
         let full = cbvault::bridge::scan_ids(&db, &filter, 1).unwrap();
+        let generic = Filter::All.and(filter.clone());
+        assert_eq!(full.ids(), cbvault::bridge::scan_ids(&db, &generic, 1).unwrap().ids());
         for threads in [1, 4] {
             let ctx = cbvault::bridge::SearchContext::new(threads).unwrap();
             let plan = ctx.prepare_id_pages(&db, &filter).unwrap();

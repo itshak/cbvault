@@ -373,6 +373,49 @@ fn classic_id_only_scan_matches_named_scan() {
 }
 
 #[test]
+fn specialized_rating_scan_agrees_with_generic_boolean_and_oracle() {
+    let fixture = fixture("specialized-classic-ratings", 128);
+    let db = Database::open(fixture.base()).unwrap();
+    for (w, b) in [(0, 0), (2000, 0), (2700, 2700), (3000, 1), (-1, -1)] {
+        let filter = Filter::WhiteEloAtLeast(w).and(Filter::BlackEloAtLeast(b));
+        let reversed = Filter::BlackEloAtLeast(b).and(Filter::WhiteEloAtLeast(w));
+        let generic = Filter::All.and(filter.clone());
+        let expected: Vec<_> = db
+            .record_batch(1, 128)
+            .unwrap()
+            .filter(|h| {
+                h.kind() == cbvault_format::game::RecordKind::Game && !h.is_deleted() && filter.matches(h.id(), h)
+            })
+            .map(|h| h.id())
+            .collect();
+        for f in [&filter, &reversed, &generic] {
+            for threads in [1, 4] {
+                assert_eq!(search::scan(&db, f, threads).unwrap().ids(), expected);
+                assert_eq!(search::scan_ids(&db, f, threads).unwrap().ids(), expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn complete_moves_only_matches_keyed_classic_variation_walk() {
+    let fixture = fixture("specialized-classic-walk", 16);
+    let db = Database::open(fixture.base()).unwrap();
+    let mut plain = GameBuf::with_capacity(256);
+    let mut keyed = GameBuf::with_capacity(256);
+    keyed.set_wants(true, false);
+    for id in 1..=16 {
+        let a = db.game_with(id, &mut plain, false).unwrap();
+        let b = db.game_with(id, &mut keyed, false).unwrap();
+        assert_eq!(a.moves, b.moves);
+        assert_eq!(a.start_fen, b.start_fen);
+        assert_eq!(a.start_chess960, b.start_chess960);
+        assert!(a.keys.is_empty());
+        assert_eq!(b.keys.len(), b.moves.len() + 1);
+    }
+}
+
+#[test]
 fn a_game_is_what_the_conversion_hands_a_sink() {
     let db = fixture("bridge-game", 16);
     let database = Database::open(db.base()).expect("open");

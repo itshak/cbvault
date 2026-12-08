@@ -17,6 +17,7 @@ p.add_argument("--tier",required=True)
 p.add_argument("--fixtures",type=pathlib.Path,required=True)
 p.add_argument("--base",type=pathlib.Path,required=True)
 p.add_argument("--head",type=pathlib.Path,required=True)
+p.add_argument("--control",type=pathlib.Path,help="Unmodified consolidated candidate")
 p.add_argument("--report",type=pathlib.Path,required=True)
 p.add_argument("--repetitions",type=int,default=30)
 a=p.parse_args()
@@ -25,6 +26,7 @@ native=SourceFileLoader("native_bench",str(pathlib.Path(__file__).with_name("nat
 manifest=json.loads(native.MANIFEST.read_text())["tiers"][a.tier]
 rng=random.Random(19471)
 arms={"A":a.base,"A2":a.base,"B":a.head}
+if a.control is not None: arms["C"]=a.control
 report={"tier":a.tier,"repetitions":a.repetitions,"cells":[]}
 def interval(x):
     values=sorted(statistics.median(rng.choices(x,k=len(x))) for _ in range(3000))
@@ -58,7 +60,7 @@ for ext in ("cbh","2cbh"):
                     median_p95_ns=statistics.median(r["p95_ns"] for r in rows[k]),
                     median_p99_ns=statistics.median(r["p99_ns"] for r in rows[k]))
             if not special:
-                for k in ("A","B"):
+                for k in (k for k in arms if k!="A2"):
                     v,_=native.checked_json([arms[k]/binary,db,manifest["games"],op,n,"--alloc"])
                     assert tuple(v[f] for f in ("count","units","fingerprint"))==reference
                     statistics_by_arm[k]["allocation_calls"]=v["allocation_calls"]

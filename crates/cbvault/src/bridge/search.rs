@@ -939,6 +939,28 @@ impl HeaderPredicate for LiveEloAtLeast {
     }
 }
 
+struct LiveBothEloAtLeast(i32, i32);
+impl HeaderPredicate for LiveBothEloAtLeast {
+    #[inline(always)]
+    fn accepts<H: Head>(&self, _: u32, h: &H) -> bool {
+        if h.kind() != RecordKind::Game || h.is_deleted() {
+            return false;
+        }
+        let (w, b) = h.elo();
+        w >= self.0 && b >= self.1
+    }
+}
+fn both_elo_minimums(filter: &Filter) -> Option<(i32, i32)> {
+    let Filter::AllOf(a, b) = filter else {
+        return None;
+    };
+    match (a.as_ref(), b.as_ref()) {
+        (Filter::WhiteEloAtLeast(w), Filter::BlackEloAtLeast(b))
+        | (Filter::BlackEloAtLeast(b), Filter::WhiteEloAtLeast(w)) => Some((*w, *b)),
+        _ => None,
+    }
+}
+
 pub(crate) fn visit_filter_ids(
     db: &Database,
     first: u32,
@@ -949,7 +971,10 @@ pub(crate) fn visit_filter_ids(
     match filter {
         Filter::All => visit_matching_ids(db, first, last, &LiveGames, visit),
         Filter::EloAtLeast(min) => visit_matching_ids(db, first, last, &LiveEloAtLeast(*min), visit),
-        _ => visit_matching_ids(db, first, last, filter, visit),
+        _ => match both_elo_minimums(filter) {
+            Some((w, b)) => visit_matching_ids(db, first, last, &LiveBothEloAtLeast(w, b), visit),
+            None => visit_matching_ids(db, first, last, filter, visit),
+        },
     }
 }
 
@@ -1300,6 +1325,22 @@ fn scan_ranges<'db>(
     threads: usize,
     pool: Option<&rayon::ThreadPool>,
 ) -> Result<Scan<'db>> {
+    match filter {
+        Filter::All => scan_ranges_predicate(db, ranges, &LiveGames, threads, pool),
+        Filter::EloAtLeast(min) => scan_ranges_predicate(db, ranges, &LiveEloAtLeast(*min), threads, pool),
+        _ => match both_elo_minimums(filter) {
+            Some((w, b)) => scan_ranges_predicate(db, ranges, &LiveBothEloAtLeast(w, b), threads, pool),
+            None => scan_ranges_predicate(db, ranges, filter, threads, pool),
+        },
+    }
+}
+fn scan_ranges_predicate<'db>(
+    db: &'db Database,
+    ranges: &[(u32, u32)],
+    predicate: &impl HeaderPredicate,
+    threads: usize,
+    pool: Option<&rayon::ThreadPool>,
+) -> Result<Scan<'db>> {
     let classic_entities = db.entity_source().as_classic();
     let v2_entities = db.entity_source().as_twocbh();
     let scan_chunk = |&(first, last): &(u32, u32)| -> Result<Vec<Match<'db>>> {
@@ -1312,16 +1353,13 @@ fn scan_ranges<'db>(
             let mut players = HashMap::new();
             let mut tournaments = HashMap::new();
             for id in first..=last {
-                let header = GameHeaderRef::from(window.get(id).ok_or(Error::NoSuchGame { id })?);
-                if !matches!(header.kind(), RecordKind::Game) || header.is_deleted() {
-                    continue;
-                }
-                if !filter.matches(id, &header) {
+                let header = window.get(id).ok_or(Error::NoSuchGame { id })?;
+                if !predicate.accepts(id, &header) {
                     continue;
                 }
                 out.push(Match {
                     id,
-                    header,
+                    header: GameHeaderRef::from(header),
                     white: native_search_name(entities, Entity::Player, header.white(), &mut players)?,
                     black: native_search_name(entities, Entity::Player, header.black(), &mut players)?,
                     event: native_search_name(entities, Entity::Tournament, header.tournament(), &mut tournaments)?,
@@ -1332,10 +1370,7 @@ fn scan_ranges<'db>(
             let mut players = HashMap::new();
             let mut tournaments = HashMap::new();
             for header in batch.by_ref() {
-                if !matches!(header.kind(), RecordKind::Game) || header.is_deleted() {
-                    continue;
-                }
-                if !filter.matches(header.id(), &header) {
+                if !predicate.accepts(header.id(), &header) {
                     continue;
                 }
                 out.push(Match {
