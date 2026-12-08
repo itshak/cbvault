@@ -13,6 +13,13 @@ use crate::game::{Date, Eco, GameResult, Head, RecordKind};
 
 use super::bytes::{NAME_FIELD, RECORD_SIZE};
 
+/// Count active games directly in a validated fixed-size record window.
+/// No record copies or entity decoding. Equivalent to kind == Game and
+/// !is_deleted for every possible native flag value.
+pub fn count_active_games(records: &[[u8; RECORD_SIZE]]) -> usize {
+    records.iter().map(|b| usize::from(b[2] == 1 && b[0] & 0x82 == 0)).sum()
+}
+
 /// The decoded header of one `.2cbh` record (a game, or the file header).
 #[derive(Clone, Copy, Debug)]
 pub struct GameHeader {
@@ -357,5 +364,19 @@ impl Head for GameHeader {
     }
     fn bytes(&self) -> &[u8] {
         GameHeader::bytes(self)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn active_count_matches_header_classification_exhaustively() {
+    for flags in 0u8..=255 {
+        for kind in 0u8..=255 {
+            let mut b = [0u8; RECORD_SIZE];
+            b[0] = flags;
+            b[2] = kind;
+            let h = GameHeader::from_bytes(1, &b);
+            assert_eq!(count_active_games(&[b]), usize::from(h.kind() == RecordKind::Game && !h.is_deleted()));
+        }
     }
 }

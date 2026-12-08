@@ -1244,8 +1244,22 @@ impl<'db> IdPagePlan<'db> {
 
 pub(super) fn count_games(db: &Database) -> Result<u64> {
     let mut count = 0;
-    for (first, last) in ranges_of(db, 1, 0) {
-        visit_filter_ids(db, first, last, &Filter::All, |_| count += 1)?;
+    match db.header_source() {
+        super::HeaderSource::Classic(_) => {
+            for (first, last) in ranges_of(db, 1, 0) {
+                let batch = db.record_batch(first, last)?;
+                count += cbvault_format::cbh::record::count_active_games(
+                    batch.records.as_slice().as_chunks::<{ cbvault_format::cbh::RECORD_SIZE }>().0,
+                ) as u64;
+            }
+        }
+        super::HeaderSource::TwoCbh(_) => {
+            let mut scratch = Vec::new();
+            for (first, last) in ranges_of(db, 1, 0) {
+                let window = db.v2_header_window(first, last, &mut scratch)?;
+                count += cbvault_format::twocbh::header::count_active_games(window.bytes) as u64;
+            }
+        }
     }
     Ok(count)
 }
