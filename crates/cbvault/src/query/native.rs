@@ -211,6 +211,35 @@ impl q::Capabilities for NativeCapabilities {
         )
     }
 }
+/// Cold-selected concrete scalar membership; all semantic facts use the
+/// same canonical calendar and score projections as the general evaluator.
+trait NativeScalarPredicate {
+    fn evaluate<H: Head>(&self, h: H) -> q::Result<q::Truth>;
+}
+struct NativeDate(chessdb::metadata::CompiledDateRange);
+impl NativeScalarPredicate for NativeDate {
+    #[inline]
+    fn evaluate<H: Head>(&self, h: H) -> q::Result<q::Truth> {
+        let d = h.played_date();
+        self.0.evaluate_parts(
+            (d.year() != 0).then_some(d.year()),
+            (d.month() != 0).then_some(d.month()),
+            (d.day() != 0).then_some(d.day()),
+        )
+    }
+}
+struct NativeScore(q::Score);
+impl NativeScalarPredicate for NativeScore {
+    #[inline]
+    fn evaluate<H: Head>(&self, h: H) -> q::Result<q::Truth> {
+        match q::MetadataView::score(&ScalarFacts(h)) {
+            q::Fact::Value(s) => Ok(q::Truth::known(s == self.0)),
+            q::Fact::Missing => Ok(q::Truth::Unknown),
+            q::Fact::Undecodable => Err(q::QueryError::Undecodable("metadata field")),
+            q::Fact::Unsupported => Err(q::QueryError::Unsupported("metadata field")),
+        }
+    }
+}
 struct Eligible(q::Eligibility);
 impl HeaderPredicate for Eligible {
     fn accepts<H: Head>(&self, _: u32, h: &H) -> bool {
@@ -324,13 +353,22 @@ impl<'db> NativeQuerySession<'db> {
         if query.projection() != q::Projection::Ids {
             return Err(q::QueryError::Unsupported("use record_witnesses for evidence").into());
         }
-        // A narrow native specialization: exact indexed date membership in
-        // physical ID order. Other expressions/sorts retain the qualified path.
-        if query.sort() == q::Sort::Id
-            && query.eligibility() == q::Eligibility::Games
-            && let q::Expr::Atom(q::RecordAtom::Metadata(q::MetadataAtom::Date(range))) = query.expression()
-        {
-            return self.native_date_page(query, request, *range, cancel);
+        // Select scalar execution once, outside the concrete native scan.
+        if query.sort() == q::Sort::Id && query.eligibility() == q::Eligibility::Games {
+            match query.expression() {
+                q::Expr::Atom(q::RecordAtom::Metadata(q::MetadataAtom::Date(range))) => {
+                    return self.native_scalar_page(
+                        query,
+                        request,
+                        NativeDate(chessdb::metadata::CompiledDateRange::new(*range)?),
+                        cancel,
+                    );
+                }
+                q::Expr::Atom(q::RecordAtom::Metadata(q::MetadataAtom::Score(score))) => {
+                    return self.native_scalar_page(query, request, NativeScore(*score), cancel);
+                }
+                _ => (),
+            }
         }
         let mut collector = chessdb_exec::query::PageCollector::new(self.snapshot, query, request)?;
         let resume = collector.ordered_resume_after();
@@ -354,19 +392,17 @@ impl<'db> NativeQuerySession<'db> {
         diagnostics.resumed_id_scan = resume.is_some();
         Ok(chessdb_exec::query::MeasuredPage { page: collector.finish()?, diagnostics })
     }
-    fn native_date_page(
+    fn native_scalar_page<P: NativeScalarPredicate>(
         &self,
         query: &q::Query,
         request: &q::PageRequest,
-        range: q::DateRange,
+        predicate: P,
         cancel: q::Cancellation<'_>,
     ) -> Result<chessdb_exec::query::MeasuredPage> {
-        // Bind cursor/validate capabilities before touching any record.
-        let boundary = request.validated_boundary(self.snapshot, query, None)?;
+        let prepared = request.prepare(self.snapshot, query, None)?;
         Self::validate_scope(query)?;
         q::validate_capabilities(query, &self.capabilities())?;
-        let plan = chessdb::metadata::CompiledDateRange::new(range)?;
-        let after = boundary.map(|k| k.id().0);
+        let after = prepared.boundary().map(|k| k.id().0);
         let resume = if request.wants_total() { None } else { after };
         let first = resume.map_or(1, |id| id.saturating_add(1));
         let last = self.db.records();
@@ -374,66 +410,69 @@ impl<'db> NativeQuerySession<'db> {
         d.resumed_id_scan = resume.is_some();
         let mut keys = Vec::with_capacity(request.limit());
         let mut more = false;
+        let mut scratch = Vec::new();
+        // The closure's predicate is monomorphized separately for the two
+        // formats. No enum-wrapped GameHeaderRef or generic replay state.
+        fn one<H: Head, P: NativeScalarPredicate>(
+            h: H,
+            p: &P,
+            after: Option<u64>,
+            request: &q::PageRequest,
+            keys: &mut Vec<q::SortKey>,
+            more: &mut bool,
+            d: &mut chessdb_exec::query::ExecutionDiagnostics,
+        ) -> Result<bool> {
+            if !Eligible(q::Eligibility::Games).accepts(h.id(), &h) {
+                return Ok(true);
+            }
+            d.eligible_headers += 1;
+            if p.evaluate(h)? != q::Truth::Yes {
+                d.header_rejected += 1;
+                return Ok(true);
+            }
+            d.header_accepted += 1;
+            d.matches += 1;
+            let id = GameId(u64::from(h.id()));
+            if !request.is_count_only() && after.is_none_or(|a| id.0 > a) {
+                if keys.len() < request.limit() {
+                    keys.push(q::SortKey::by_id(id));
+                } else {
+                    *more = true;
+                }
+            }
+            Ok(!*more || request.wants_total())
+        }
         if first <= u64::from(last) {
-            let cancelled = || cancel.check().is_err();
-            for (lo, hi) in ranges_sized(self.db, first as u32, last, 8192) {
-                let mut error = None;
-                let (_, complete) =
-                    visit_query_records(self.db, lo, hi, &Eligible(query.eligibility()), cancelled, |h| {
-                        let result = (|| -> Result<bool> {
-                            cancel.check()?;
-                            d.eligible_headers += 1;
-                            let date = h.played_date();
-                            let truth = plan.evaluate_parts(
-                                (date.year() != 0).then_some(date.year()),
-                                (date.month() != 0).then_some(date.month()),
-                                (date.day() != 0).then_some(date.day()),
-                            )?;
-                            if truth != q::Truth::Yes {
-                                d.header_rejected += 1;
-                                return Ok(true);
+            'ranges: for (lo, hi) in ranges_sized(self.db, first as u32, last, 8192) {
+                cancel.check()?;
+                match self.db.header_source() {
+                    crate::bridge::HeaderSource::Classic(_) => {
+                        for h in self.db.record_batch(lo, hi)? {
+                            if h.id().is_multiple_of(256) {
+                                cancel.check()?;
                             }
-                            d.header_accepted += 1;
-                            d.matches += 1;
-                            let id = GameId(u64::from(h.id()));
-                            if !request.is_count_only() && after.is_none_or(|a| id.0 > a) {
-                                if keys.len() < request.limit() {
-                                    keys.push(q::Sort::Id.key(id, &ScalarFacts(h))?);
-                                } else {
-                                    more = true;
-                                }
-                            }
-                            Ok(!more || request.wants_total())
-                        })();
-                        match result {
-                            Ok(v) => v,
-                            Err(e) => {
-                                error = Some(e);
-                                false
+                            if !one(h, &predicate, after, request, &mut keys, &mut more, &mut d)? {
+                                break 'ranges;
                             }
                         }
-                    })?;
-                if let Some(e) = error {
-                    return Err(e);
-                }
-                cancel.check()?;
-                if more && !request.wants_total() {
-                    break;
-                }
-                if !complete {
-                    return Err(q::QueryError::Backend("native date scan").into());
+                    }
+                    crate::bridge::HeaderSource::TwoCbh(_) => {
+                        let window = self.db.v2_header_window(lo, hi, &mut scratch)?;
+                        for id in lo..=hi {
+                            if id.is_multiple_of(256) {
+                                cancel.check()?;
+                            }
+                            let h = window.get(id).ok_or(Error::NoSuchGame { id })?;
+                            if !one(h, &predicate, after, request, &mut keys, &mut more, &mut d)? {
+                                break 'ranges;
+                            }
+                        }
+                    }
                 }
             }
         }
         cancel.check()?;
-        let page = request.finish_ordered(
-            self.snapshot,
-            query,
-            None,
-            &keys,
-            more,
-            request.wants_total().then_some(d.matches),
-        )?;
+        let page = prepared.finish_ordered(keys.into_iter(), more, request.wants_total().then_some(d.matches))?;
         Ok(chessdb_exec::query::MeasuredPage { page, diagnostics: d })
     }
     /// Exact complete ascending ID membership. Unlike a page, this
