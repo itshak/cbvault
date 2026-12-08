@@ -703,7 +703,7 @@ pub fn resolve_names(header: &GameHeaderRef<'_>, entities: &Entities, buf: &mut 
 
 /// Resolves 2CBH entity names from `.2lid` into `buf`.
 pub fn resolve_names_v2(
-    header: &GameHeaderRef<'_>,
+    header: &cbvault_format::twocbh::GameHeader,
     entities: &cbvault_format::twocbh::Entities,
     buf: &mut GameBuf,
 ) -> Result<()> {
@@ -740,25 +740,22 @@ pub fn resolve_names_v2(
         }
     }
 
-    let h_v2 = header.as_twocbh();
     if header.kind() == cbvault_format::game::RecordKind::Analysis {
-        if let Some(h) = h_v2 {
-            if h.analysis_title() >= 0
-                && let Some(title) = entities.title(h.analysis_title())?
-            {
-                buf.analysis_title.push_str(&title);
-            }
-            if h.analysis_author() >= 0
-                && let Some((last, first)) =
-                    entities.player_name_into(h.analysis_author(), &mut buf.native_entity_scratch)?
-            {
-                buf.analysis_author.push_str(&last);
-                if !first.is_empty() {
-                    if !buf.analysis_author.is_empty() {
-                        buf.analysis_author.push_str(", ");
-                    }
-                    buf.analysis_author.push_str(&first);
+        if header.analysis_title() >= 0
+            && let Some(title) = entities.title(header.analysis_title())?
+        {
+            buf.analysis_title.push_str(&title);
+        }
+        if header.analysis_author() >= 0
+            && let Some((last, first)) =
+                entities.player_name_into(header.analysis_author(), &mut buf.native_entity_scratch)?
+        {
+            buf.analysis_author.push_str(&last);
+            if !first.is_empty() {
+                if !buf.analysis_author.is_empty() {
+                    buf.analysis_author.push_str(", ");
                 }
+                buf.analysis_author.push_str(&first);
             }
         }
     } else {

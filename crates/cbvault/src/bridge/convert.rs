@@ -170,7 +170,8 @@ impl<'db> Walker<'db> {
             return self.failed(id, e, sink);
         }
         if let Some(entities_v2) = self.db.entity_source().as_twocbh()
-            && let Err(e) = walk::resolve_names_v2(&header, entities_v2, &mut self.buf)
+            && let Err(e) =
+                walk::resolve_names_v2(header.as_twocbh().expect("native header"), entities_v2, &mut self.buf)
         {
             return self.failed(id, e, sink);
         }
