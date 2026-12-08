@@ -1,0 +1,22 @@
+# Native ChessBase query performance transfer
+
+## Why
+Share native performance evidence without forced shared execution.
+
+## What Changes
+Create a living WIP experiment backlog.
+
+## Capabilities
+- New: cross-driver-performance-transfer
+
+## Impact
+Proposal only; no production, dependency or release change.
+
+**Status: WORK IN PROGRESS.** [ScidVault 609d077 performance report](https://github.com/forceply/scidvault/blob/609d07720d64ffd145c8c6f5e4ff24432c1eb3d2/docs/qualification/native-performance-refinement.md), [independent run 48014570927](https://github.com/forceply/scidvault/actions/runs/48014570927), [comparative run 48011190082](https://github.com/forceply/scidvault/actions/runs/48011190082).
+
+F01: membership-only target descriptors 24→1 byte on 64-bit; actual paths retained for witnesses. Rich 1k games any-text 31.080→27.834 ms, absent-text 39.969→38.516 ms, mixed scope 44.765→42.867 ms, exact parity. Demand-directed text decoding.
+F02: format-specific direct packed Elo/date projections; all 65,536 SCID rating words match general projection; keep shared fact/calendar/sort semantics.
+F03: folded exact names, dense CSR postings, immutable-handle lifetime; 100k event first page 4.130→0.785 µs; player first 1932.459→1.366 µs; build 2.781 ms, retained 1,334,360 B. Actual scoped 1339-game event first 217.188→13.001 µs, one-time build 269.169 µs.
+F04: cancellation-aware traversal interrupts long records and tails, uncancelled path specializes polling away.
+F06: native bounded ranked collector and standardized sort keys; all seven non-ID sorts agree, some 100k timings 1–2% slower. No adoption waiver. Separate count-free pages, exact counts, opening rows and aggregates.
+These are ScidVault observations, not transferable speed claims.
