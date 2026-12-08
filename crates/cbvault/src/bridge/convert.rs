@@ -497,8 +497,8 @@ fn v2_deliver(
     chunk: &V2Chunk,
     want_annotations: bool,
     stats: &mut ConvertStats,
+    annotation_scratch: &mut Vec<u8>,
 ) {
-    let mut annotation_scratch = Vec::new();
     for (index, entry) in chunk.entries.iter().enumerate() {
         if sink.cancelled() {
             stats.complete = false;
@@ -516,7 +516,7 @@ fn v2_deliver(
             }
             V2Entry::Game(row) => {
                 let frame = if row.annotated && want_annotations {
-                    let result = v2_read_annotations(db, row.header.annotations_offset(), &mut annotation_scratch);
+                    let result = v2_read_annotations(db, row.header.annotations_offset(), annotation_scratch);
                     match result {
                         Ok(anns) => Some(anns),
                         Err(e) => {
@@ -623,7 +623,11 @@ fn convert_parallel_v2(db: &Database, sink: &mut impl GameSink, threads: usize, 
         drop(done);
         let mut next = 0;
         let mut expected = 0;
-        let mut ready = std::collections::BTreeMap::new();
+        // Every outstanding index belongs to [expected, next), whose
+        // length is bounded by the number of admitted arenas. Ordered
+        // delivery makes modulo-capacity slots collision-free.
+        let mut ready: Vec<Option<V2Chunk>> = std::iter::repeat_with(|| None).take(capacity).collect();
+        let mut annotation_scratch = Vec::new();
         let disconnected = || Error::corrupt(db.base(), 0, "v2 conversion worker disconnected");
         for _ in 0..capacity {
             if sink.cancelled() {
@@ -638,18 +642,21 @@ fn convert_parallel_v2(db: &Database, sink: &mut impl GameSink, threads: usize, 
                 stats.complete = false;
                 break;
             }
-            if !ready.contains_key(&expected) {
+            if ready[expected % capacity].is_none() {
                 match results.recv_timeout(std::time::Duration::from_millis(5)) {
                     Ok(Ok((idx, chunk))) => {
-                        ready.insert(idx, chunk);
+                        let slot = &mut ready[idx % capacity];
+                        assert!(slot.is_none(), "live modern chunk ring collision");
+                        *slot = Some(chunk);
                     }
                     Ok(Err(panic)) => std::panic::resume_unwind(panic),
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(disconnected()),
                 }
             }
-            while let Some(chunk) = ready.remove(&expected) {
-                v2_deliver(db, sink, &chunk, want_annotations, stats);
+            while expected < ranges.len() {
+                let Some(chunk) = ready[expected % capacity].take() else { break };
+                v2_deliver(db, sink, &chunk, want_annotations, stats, &mut annotation_scratch);
                 if !stats.complete {
                     break;
                 }
