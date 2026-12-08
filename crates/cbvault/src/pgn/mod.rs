@@ -999,6 +999,18 @@ impl PgnWriter {
         cbj: Option<&CbjEntry>,
         options: PgnOptions,
     ) -> io::Result<()> {
+        out.write_all(self.render_game_with_options(header, entities, game, anns, cbj, options)?.as_bytes())
+    }
+
+    pub(crate) fn render_game_with_options<H: Head>(
+        &mut self,
+        header: &H,
+        entities: &Entities,
+        game: &GameMoves<'_>,
+        anns: Option<&GameAnnotations<'_>>,
+        cbj: Option<&CbjEntry>,
+        options: PgnOptions,
+    ) -> io::Result<&str> {
         if header.kind() != RecordKind::Game && header.kind() != RecordKind::Analysis {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -1060,7 +1072,7 @@ impl PgnWriter {
         }
         self.game.push('\n');
         self.game.push('\n');
-        out.write_all(self.game.as_bytes())
+        Ok(&self.game)
     }
 
     /// Writes a 2CBH game as PGN: tags, movetext with variations, and result.
@@ -1085,6 +1097,17 @@ impl PgnWriter {
         anns: Option<&cbvault_format::twocbh::Annotations<'_>>,
         options: PgnOptions,
     ) -> io::Result<()> {
+        out.write_all(self.render_game_v2_with_options(header, entities, game, anns, options)?.as_bytes())
+    }
+
+    pub(crate) fn render_game_v2_with_options(
+        &mut self,
+        header: &cbvault_format::twocbh::GameHeader,
+        entities: &cbvault_format::twocbh::Entities,
+        game: &cbvault_format::twocbh::moves::GameMoves<'_>,
+        anns: Option<&cbvault_format::twocbh::Annotations<'_>>,
+        options: PgnOptions,
+    ) -> io::Result<&str> {
         if header.kind() != RecordKind::Game && header.kind() != RecordKind::Analysis {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -1134,7 +1157,7 @@ impl PgnWriter {
         }
         self.game.push('\n');
         self.game.push('\n');
-        out.write_all(self.game.as_bytes())
+        Ok(&self.game)
     }
 
     /// Fills the writer's index and `[%evp …]` from a 2CBH game's annotations.
