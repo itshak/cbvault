@@ -1,3 +1,4 @@
+//! Exhaustive packed-move validation against the published GigaChess dependency.
 // Compare every packed word against the existing canonical validator on
 // independently generated and adversarial legal starting positions.
 use gigachess::{Board, Move, Variant, fen::parse_fen_with_variant};
