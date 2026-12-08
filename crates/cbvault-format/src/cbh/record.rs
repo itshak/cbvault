@@ -14,13 +14,6 @@ use crate::game::{Date, Eco, GameResult, Head, RecordKind};
 /// Size of a `.cbh` record, and of the file header before the first one.
 pub const RECORD_SIZE: usize = 46;
 
-/// Count active games directly in a validated fixed-size record window.
-/// No record copies or entity decoding. Equivalent to kind == Game and
-/// !is_deleted for every possible native flag value.
-pub fn count_active_games(records: &[[u8; RECORD_SIZE]]) -> usize {
-    records.iter().map(|b| usize::from(b[0] & 0x83 == 1)).sum()
-}
-
 /// The decoded header of one `.cbh` record (a game or a guiding text).
 ///
 /// The record keeps its raw 46 bytes, so [`GameHeader::bytes`] hands them to
@@ -537,16 +530,5 @@ mod tests {
         }
         let r = game(&[(0x09, &[0, 0, 3]), (0x0c, &[0, 0, 4]), (0x1b, &[1])]);
         assert_eq!(shared(&r), (3, 4, GameResult::Draw, None, 0, RECORD_SIZE));
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn active_count_matches_header_classification_exhaustively() {
-    for flags in 0u8..=255 {
-        let mut b = [0u8; RECORD_SIZE];
-        b[0] = flags;
-        let h = GameHeader::from_bytes(1, &b);
-        assert_eq!(count_active_games(&[b]), usize::from(h.kind() == RecordKind::Game && !h.is_deleted()));
     }
 }

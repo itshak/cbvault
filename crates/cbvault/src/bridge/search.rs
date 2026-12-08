@@ -1191,9 +1191,27 @@ impl<'db> IdPagePlan<'db> {
             }
             let (white, black, event) = if let Some(e) = source.as_classic() {
                 (
-                    classic_search_name(e, Entity::Player, header.white() as u32, &mut classic_players)?,
-                    classic_search_name(e, Entity::Player, header.black() as u32, &mut classic_players)?,
-                    classic_search_name(e, Entity::Tournament, header.tournament() as u32, &mut classic_tournaments)?,
+                    classic_search_name(
+                        e,
+                        Entity::Player,
+                        header.white() as u32,
+                        &mut classic_players,
+                        e.name_is_mapped(Entity::Player),
+                    )?,
+                    classic_search_name(
+                        e,
+                        Entity::Player,
+                        header.black() as u32,
+                        &mut classic_players,
+                        e.name_is_mapped(Entity::Player),
+                    )?,
+                    classic_search_name(
+                        e,
+                        Entity::Tournament,
+                        header.tournament() as u32,
+                        &mut classic_tournaments,
+                        e.name_is_mapped(Entity::Tournament),
+                    )?,
                 )
             } else if let Some(e) = source.as_twocbh() {
                 (
@@ -1252,10 +1270,7 @@ pub(super) fn count_games(db: &Database) -> Result<u64> {
     match db.header_source() {
         super::HeaderSource::Classic(_) => {
             for (first, last) in ranges_of(db, 1, 0) {
-                let batch = db.record_batch(first, last)?;
-                count += cbvault_format::cbh::record::count_active_games(
-                    batch.records.as_slice().as_chunks::<{ cbvault_format::cbh::RECORD_SIZE }>().0,
-                ) as u64;
+                visit_filter_ids(db, first, last, &Filter::All, |_| count += 1)?;
             }
         }
         super::HeaderSource::TwoCbh(_) => {
@@ -1297,8 +1312,9 @@ fn classic_search_name<'db>(
     entity: Entity,
     id: u32,
     cache: &mut HashMap<u32, EntityName<'db>>,
+    mapped: bool,
 ) -> Result<EntityName<'db>> {
-    if entities.name_is_mapped(entity) {
+    if mapped {
         let name = entities.name(entity, id)?.unwrap_or(BLANK);
         return Ok(EntityName::classic(if entity == Entity::Tournament { Name::of(name.last()) } else { name }));
     }
@@ -1388,6 +1404,8 @@ fn scan_ranges_predicate<'db>(
             let mut batch = db.record_batch(first, last)?;
             let mut players = HashMap::new();
             let mut tournaments = HashMap::new();
+            let players_mapped = entities.name_is_mapped(Entity::Player);
+            let tournaments_mapped = entities.name_is_mapped(Entity::Tournament);
             for header in batch.by_ref() {
                 if !predicate.accepts(header.id(), &header) {
                     continue;
@@ -1395,9 +1413,15 @@ fn scan_ranges_predicate<'db>(
                 out.push(Match {
                     id: header.id(),
                     header: GameHeaderRef::from(header),
-                    white: classic_search_name(entities, Entity::Player, header.white(), &mut players)?,
-                    black: classic_search_name(entities, Entity::Player, header.black(), &mut players)?,
-                    event: classic_search_name(entities, Entity::Tournament, header.tournament(), &mut tournaments)?,
+                    white: classic_search_name(entities, Entity::Player, header.white(), &mut players, players_mapped)?,
+                    black: classic_search_name(entities, Entity::Player, header.black(), &mut players, players_mapped)?,
+                    event: classic_search_name(
+                        entities,
+                        Entity::Tournament,
+                        header.tournament(),
+                        &mut tournaments,
+                        tournaments_mapped,
+                    )?,
                 });
             }
         }
