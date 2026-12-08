@@ -805,14 +805,19 @@ fn collect_chunks<T: Send>(
     if threads <= 1 || ranges.len() <= 1 {
         return ranges.iter().map(f).collect();
     }
+    // Collect indexed chunks directly into a bounded, ordered vector.
+    // Collecting Rayon Result<T> directly takes an unindexed collection
+    // path with scheduler-dependent temporary allocation counts.
+    // The result vector retains source order and its first source error.
+    let collect = || ranges.par_iter().map(&f).collect::<Vec<_>>().into_iter().collect();
     if let Some(pool) = pool {
-        return pool.install(|| ranges.par_iter().map(f).collect());
+        return pool.install(collect);
     }
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .build()
         .map_err(|e| Error::corrupt(db.base(), 0, format!("thread pool creation failed: {e}")))?;
-    pool.install(|| ranges.par_iter().map(f).collect())
+    pool.install(collect)
 }
 
 /// Scans the header records of the whole database for the games `filter`
@@ -1244,8 +1249,22 @@ impl<'db> IdPagePlan<'db> {
 
 pub(super) fn count_games(db: &Database) -> Result<u64> {
     let mut count = 0;
-    for (first, last) in ranges_of(db, 1, 0) {
-        visit_filter_ids(db, first, last, &Filter::All, |_| count += 1)?;
+    match db.header_source() {
+        super::HeaderSource::Classic(_) => {
+            for (first, last) in ranges_of(db, 1, 0) {
+                let batch = db.record_batch(first, last)?;
+                count += cbvault_format::cbh::record::count_active_games(
+                    batch.records.as_slice().as_chunks::<{ cbvault_format::cbh::RECORD_SIZE }>().0,
+                ) as u64;
+            }
+        }
+        super::HeaderSource::TwoCbh(_) => {
+            let mut scratch = Vec::new();
+            for (first, last) in ranges_of(db, 1, 0) {
+                let window = db.v2_header_window(first, last, &mut scratch)?;
+                count += cbvault_format::twocbh::header::count_active_games(window.bytes) as u64;
+            }
+        }
     }
     Ok(count)
 }
