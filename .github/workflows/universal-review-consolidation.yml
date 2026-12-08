@@ -1,7 +1,7 @@
 name: Consolidated ChessDB paired native qualification
 on:
   push:
-    branches: [implementation/universal-review-consolidation, experiment/metadata-contract-adoption, experiment/native-scalar-projection, experiment/checked-move-validation-adoption]
+    branches: [implementation/universal-review-consolidation, experiment/metadata-contract-adoption, experiment/native-scalar-projection, experiment/checked-move-validation-adoption, experiment/scidvault-scope-transfer]
     paths:
       - "crates/**"
       - "Cargo.lock"

@@ -282,6 +282,21 @@ impl Database {
         indices: &[u32],
         cancel: q::Cancellation<'_>,
     ) -> std::result::Result<Vec<Option<ResolvedAnnotationMove>>, ResolveError> {
+        self.resolve_annotation_indices_with(replay, h, indices, cancel, |path, local, ply, stored, word| {
+            ResolvedAnnotationMove { variation: path.to_vec(), local_index: local, ply, stored_index: stored, word }
+        })
+    }
+
+    // The same validated traversal projects either real witness coordinates
+    // or a compact membership observation. Keep all path/resource checks.
+    pub(crate) fn resolve_annotation_indices_with<T>(
+        &self,
+        replay: &mut SelectedReplay<'_>,
+        h: &GameHeaderRef<'_>,
+        indices: &[u32],
+        cancel: q::Cancellation<'_>,
+        project: impl FnMut(&[u32], u32, u32, u32, u16) -> T,
+    ) -> std::result::Result<Vec<Option<T>>, ResolveError> {
         cancel.check()?;
         if indices.is_empty() {
             return Ok(Vec::new());
@@ -301,13 +316,14 @@ impl Database {
             invalid: false,
             cancel,
             path_bytes: 0,
+            project,
         };
         replay.walk(*h, &mut sink)?;
         cancel.check()?;
         if sink.invalid {
             return Err(Error::corrupt(self.base(), 0, "annotation attachment path or resource limit").into());
         }
-        sink.found.resize(indices.len(), None);
+        sink.found.resize_with(indices.len(), || None);
         Ok(sink.found)
     }
 }
@@ -327,20 +343,21 @@ impl From<q::QueryError> for ResolveError {
     }
 }
 
-struct Resolve<'a> {
+struct Resolve<'a, T, F> {
     targets: &'a [u32],
     next: usize,
     stored: u32,
     local: u32,
     path: Vec<u32>,
     pending: Vec<Vec<u32>>,
-    candidate: Option<ResolvedAnnotationMove>,
-    found: Vec<Option<ResolvedAnnotationMove>>,
+    candidate: Option<T>,
+    found: Vec<Option<T>>,
     invalid: bool,
     cancel: q::Cancellation<'a>,
     path_bytes: usize,
+    project: F,
 }
-impl MoveSink for Resolve<'_> {
+impl<T, F: FnMut(&[u32], u32, u32, u32, u16) -> T> MoveSink for Resolve<'_, T, F> {
     fn play(&mut self, _: &Board, word: u16, _: bool) {
         if self.targets.get(self.next) == Some(&self.stored) {
             let Some(ply) = self
@@ -358,13 +375,7 @@ impl MoveSink for Resolve<'_> {
                 self.invalid = true;
                 return;
             }
-            self.candidate = Some(ResolvedAnnotationMove {
-                variation: self.path.clone(),
-                local_index: self.local,
-                ply,
-                stored_index: self.stored,
-                word,
-            });
+            self.candidate = Some((self.project)(&self.path, self.local, ply, self.stored, word));
         }
         match (self.stored.checked_add(1), self.local.checked_add(1)) {
             (Some(stored), Some(local)) => {

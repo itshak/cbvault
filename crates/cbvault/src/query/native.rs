@@ -1618,16 +1618,19 @@ fn annotation_error(e: &Error) -> q::QueryError {
 }
 /// Emit one borrowed logical annotation. A path is supplied only after
 /// successful selective resolution; unresolved indices stay explicit.
-fn emit_annotation(
+fn emit_annotation_values(
     fact: crate::bridge::AnnotationFact<'_>,
-    resolved: Option<&crate::bridge::ResolvedAnnotationMove>,
     demand: q::annotation::Demand,
-    visit: &mut impl FnMut(q::annotation::AnnotationRef<'_>) -> q::Result<()>,
+    mut visit: impl FnMut(
+        q::annotation::Value<'_>,
+        q::annotation::Placement,
+        q::annotation::NativeProvenance<'_>,
+    ) -> q::Result<()>,
     cancel: q::Cancellation<'_>,
 ) -> q::Result<()> {
     use crate::bridge::{AnnotationAttachment, Generation};
     use cbvault_format::game::annotations::{Annotation as A, Kind as K, decode};
-    use q::annotation::{AnnotationRef, Attachment, Kind, NativeProvenance, Placement, Value};
+    use q::annotation::{Kind, NativeProvenance, Placement, Value};
     let position = match fact.attachment {
         AnnotationAttachment::Record => -1,
         AnnotationAttachment::StoredMove(index) => {
@@ -1645,17 +1648,9 @@ fn emit_annotation(
         .and_then(|base| base.checked_add(u64::from(fact.item_offset)))
         .ok_or(q::QueryError::ResourceLimit)?;
     cancel.check()?;
-    let mut emit = |value, code, placement| {
-        let attachment = match position {
-            -1 => Attachment::Record,
-            0.. => match resolved {
-                Some(m) => Attachment::Move { path: &m.variation, ply: m.ply, placement },
-                None => Attachment::UnresolvedMove { stored_index: position as u32, placement },
-            },
-            _ => return Err(q::QueryError::Undecodable("annotation attachment")),
-        };
-        visit(AnnotationRef::new(attachment, value, Some(NativeProvenance::new(format, code, offset))))
-    };
+    // Keep the old attachment range check even on the scope-only path.
+    let _ = position;
+    let mut emit = |value, code, placement| visit(value, placement, NativeProvenance::new(format, code, offset));
     match fact.annotation {
         A::Text { before, text, .. } => {
             let code = if before { 0x82 } else { 2 };
@@ -1702,13 +1697,38 @@ fn emit_annotation(
     }
     Ok(())
 }
-struct AnnotationTopology<'db> {
+fn emit_annotation(
+    fact: crate::bridge::AnnotationFact<'_>,
+    resolved: Option<&crate::bridge::ResolvedAnnotationMove>,
+    demand: q::annotation::Demand,
+    visit: &mut impl FnMut(q::annotation::AnnotationRef<'_>) -> q::Result<()>,
+    cancel: q::Cancellation<'_>,
+) -> q::Result<()> {
+    use crate::bridge::AnnotationAttachment;
+    use q::annotation::{AnnotationRef, Attachment};
+    emit_annotation_values(
+        fact,
+        demand,
+        |value, placement, provenance| {
+            let attachment = match fact.attachment {
+                AnnotationAttachment::Record => Attachment::Record,
+                AnnotationAttachment::StoredMove(index) => match resolved {
+                    Some(m) => Attachment::Move { path: &m.variation, ply: m.ply, placement },
+                    None => Attachment::UnresolvedMove { stored_index: index, placement },
+                },
+            };
+            visit(AnnotationRef::new(attachment, value, Some(provenance)))
+        },
+        cancel,
+    )
+}
+struct AnnotationTopology<'db, T> {
     replay: crate::bridge::search::SelectedReplay<'db>,
     indices: Vec<u32>,
-    resolved: Vec<Option<crate::bridge::ResolvedAnnotationMove>>,
+    resolved: Vec<Option<T>>,
     ready: bool,
 }
-impl<'db> AnnotationTopology<'db> {
+impl<'db, T> AnnotationTopology<'db, T> {
     fn new(db: &'db Database) -> Self {
         Self {
             replay: crate::bridge::search::SelectedReplay::new(db),
@@ -1725,7 +1745,7 @@ impl<'db> AnnotationTopology<'db> {
 }
 struct AnnotationScratch<'db> {
     bytes: Vec<u8>,
-    topology: AnnotationTopology<'db>,
+    topology: AnnotationTopology<'db, q::annotation::ObservedScope>,
     error: Option<Error>,
     truths: Vec<Option<q::Truth>>,
     inspected: bool,
@@ -1752,10 +1772,38 @@ fn visit_native_annotations(
     db: &Database,
     header: &GameHeaderRef<'_>,
     bytes: &mut Vec<u8>,
-    topology: &mut AnnotationTopology<'_>,
+    topology: &mut AnnotationTopology<'_, crate::bridge::ResolvedAnnotationMove>,
     demand: q::annotation::Demand,
     resolve: bool,
     mut visit: impl FnMut(q::annotation::AnnotationRef<'_>) -> q::Result<()>,
+    cancel: q::Cancellation<'_>,
+) -> Result<bool> {
+    visit_projected_native_annotations(
+        db,
+        header,
+        bytes,
+        topology,
+        resolve,
+        |path, local, ply, stored, word| crate::bridge::ResolvedAnnotationMove {
+            variation: path.to_vec(),
+            local_index: local,
+            ply,
+            stored_index: stored,
+            word,
+        },
+        |fact, m| emit_annotation(fact, m, demand, &mut visit, cancel),
+        cancel,
+    )
+}
+#[allow(clippy::too_many_arguments)]
+fn visit_projected_native_annotations<T>(
+    db: &Database,
+    header: &GameHeaderRef<'_>,
+    bytes: &mut Vec<u8>,
+    topology: &mut AnnotationTopology<'_, T>,
+    resolve: bool,
+    project: impl FnMut(&[u32], u32, u32, u32, u16) -> T,
+    mut visit: impl FnMut(crate::bridge::AnnotationFact<'_>, Option<&T>) -> q::Result<()>,
     cancel: q::Cancellation<'_>,
 ) -> Result<bool> {
     use crate::bridge::{AnnotationAttachment, annotation_view::ResolveError};
@@ -1767,7 +1815,7 @@ fn visit_native_annotations(
         |indices| {
             if resolve && !topology.ready {
                 topology.resolved = db
-                    .resolve_annotation_indices(&mut topology.replay, header, indices, cancel)
+                    .resolve_annotation_indices_with(&mut topology.replay, header, indices, cancel, project)
                     .map_err(|e| match e {
                         ResolveError::Native(e) => NativeQueryError::Database(e),
                         ResolveError::Contract(e) => NativeQueryError::Contract(e),
@@ -1788,7 +1836,7 @@ fn visit_native_annotations(
                 }
                 _ => None,
             };
-            emit_annotation(fact, m, demand, &mut visit, cancel)?;
+            visit(fact, m)?;
             Ok::<(), NativeQueryError>(())
         },
         || Ok(cancel.check()?),
@@ -1819,36 +1867,43 @@ struct View<'a, 'db> {
     eco: Option<&'a str>,
     round: &'a str,
 }
-impl chessdb_exec::annotation::BorrowedAnnotations for View<'_, '_> {
-    fn visit_annotations(
-        &self,
-        demand: q::annotation::Demand,
-        visit: impl FnMut(q::annotation::AnnotationRef<'_>) -> q::Result<()>,
-        cancel: q::Cancellation<'_>,
-    ) -> q::Result<bool> {
-        self.read_annotations(demand, false, visit, cancel)
-    }
-}
 impl View<'_, '_> {
     fn read_annotations(
         &self,
         demand: q::annotation::Demand,
         resolve: bool,
-        visit: impl FnMut(q::annotation::AnnotationRef<'_>) -> q::Result<()>,
+        mut visit: impl FnMut(q::annotation::ObservedScope, q::annotation::Value<'_>) -> q::Result<()>,
         cancel: q::Cancellation<'_>,
     ) -> q::Result<bool> {
+        use q::annotation::ObservedScope as S;
         let mut state = self.annotation_scratch.borrow_mut();
         state.inspected = true;
         let AnnotationScratch { bytes, topology, error, .. } = &mut *state;
-        visit_native_annotations(self.db, &self.header, bytes, topology, demand, resolve, visit, cancel).map_err(|e| {
-            match e {
-                NativeQueryError::Contract(e) => e,
-                NativeQueryError::Logical(_) => q::QueryError::Backend("unexpected logical error in native annotation"),
-                NativeQueryError::Database(e) => {
-                    let portable = annotation_error(&e);
-                    *error = Some(e);
-                    portable
-                }
+        visit_projected_native_annotations(
+            self.db,
+            &self.header,
+            bytes,
+            topology,
+            resolve,
+            |path, _, _, _, _| if path.is_empty() { S::MainlineMove } else { S::VariationMove },
+            |fact, observed| {
+                let scope = match fact.attachment {
+                    crate::bridge::AnnotationAttachment::Record => S::Record,
+                    crate::bridge::AnnotationAttachment::StoredMove(_) => {
+                        observed.copied().unwrap_or(S::UnresolvedMove)
+                    }
+                };
+                emit_annotation_values(fact, demand, |value, _, _| visit(scope, value), cancel)
+            },
+            cancel,
+        )
+        .map_err(|e| match e {
+            NativeQueryError::Contract(e) => e,
+            NativeQueryError::Logical(_) => q::QueryError::Backend("unexpected logical error in native annotation"),
+            NativeQueryError::Database(e) => {
+                let portable = annotation_error(&e);
+                *error = Some(e);
+                portable
             }
         })
     }
@@ -1884,10 +1939,10 @@ impl chessdb_exec::query::EvaluationView for View<'_, '_> {
             let complete = self.read_annotations(
                 q::annotation::Demand::new(text, symbols),
                 resolve,
-                |item| {
+                |scope, value| {
                     for (_, scan) in &mut scans {
                         if !scan.matched() {
-                            scan.observe(item, scratch, self.cancel)?;
+                            scan.observe_scope(scope, value, scratch, self.cancel)?;
                         }
                     }
                     Ok(())
@@ -1910,8 +1965,8 @@ impl chessdb_exec::query::EvaluationView for View<'_, '_> {
         let complete = self.read_annotations(
             p.demand(),
             resolve,
-            |item| {
-                if scan.matched() { Ok(()) } else { scan.observe(item, scratch, self.cancel) }
+            |scope, value| {
+                if scan.matched() { Ok(()) } else { scan.observe_scope(scope, value, scratch, self.cancel) }
             },
             self.cancel,
         )?;
