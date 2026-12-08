@@ -1,0 +1,79 @@
+name: Normalized native regression attribution
+on:
+  push:
+    branches: [experiment/normalized-native-attribution]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [rich, scale]
+        seed: [19471, 4824]
+    env:
+      TIER: ${{ matrix.tier }}
+      SEED: ${{ matrix.seed }}
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.97.1 --profile minimal
+      - name: Verify corpus and baseline
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          { rustc +1.97.1 -vV; uname -a; lscpu; git rev-parse HEAD; } > evidence/environment.txt
+          baseline=a3b1da762ee865e103e9992fd5cf465dd1da2357
+          git fetch --no-tags --depth=1 origin "$baseline"
+          git worktree add --detach "$RUNNER_TEMP/base" "$baseline"
+          git -C "$RUNNER_TEMP/base" rev-parse HEAD >> evidence/environment.txt
+          git worktree add --detach "$RUNNER_TEMP/rebuild" "$baseline"
+          previous=fc43ce09d4a95314da63c4f50020c4bd35fe7b5b
+          git fetch --no-tags --depth=1 origin "$previous"
+          git worktree add --detach "$RUNNER_TEMP/previous" "$previous"
+          for arm in base rebuild previous; do
+            git -C "$RUNNER_TEMP/$arm" rev-parse HEAD HEAD^{tree} >> evidence/environment.txt
+          done
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > evidence/member-hashes.json
+          python3 - <<'VERIFY'
+          import json,os
+          expected=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]["members"]
+          assert json.load(open("evidence/member-hashes.json"))==expected
+          VERIFY
+          rm "$RUNNER_TEMP/fixture.tar.zst"
+      - name: Build identical workload source in each revision
+        run: |
+          set -euo pipefail
+          for arm in base rebuild previous head; do
+            work="$GITHUB_WORKSPACE"
+            if [[ "$arm" != head ]]; then
+              work="$RUNNER_TEMP/$arm"
+              cmp crates/cbvault/examples/native_workload.rs "$work/crates/cbvault/examples/native_workload.rs"
+              cp crates/cbvault/examples/metadata_projection_probe.rs "$work/crates/cbvault/examples/"
+            fi
+            cp "$work/Cargo.lock" "evidence/$arm.lock"
+            mkdir "$RUNNER_TEMP/$arm-bin"
+            (cd "$work"; cargo +1.97.1 build --locked --release -p cbvault --example native_workload --example metadata_projection_probe --target-dir "$RUNNER_TEMP/build-$arm")
+            cp "$RUNNER_TEMP/build-$arm/release/examples/"{native_workload,metadata_projection_probe} "$RUNNER_TEMP/$arm-bin/"
+            sha256sum "$RUNNER_TEMP/$arm-bin/"* > "evidence/$arm-binaries.sha256"
+            nm -S --size-sort --demangle "$RUNNER_TEMP/$arm-bin/native_workload" > "evidence/$arm-symbols.txt"
+            rm -rf "$RUNNER_TEMP/build-$arm"
+          done
+      - name: Paired A/A and A/B metadata and native workloads
+        run: |
+          python3 scripts/bench-corpus/metadata-pair.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --base "$RUNNER_TEMP/base-bin" --head "$RUNNER_TEMP/head-bin" --report evidence/report.json --repetitions 40 --seed "$SEED" --previous "$RUNNER_TEMP/previous-bin" --rebuild "$RUNNER_TEMP/rebuild-bin" --diagnostic
+      - name: Classify attribution evidence (not release acceptance)
+        run: python3 scripts/bench-corpus/regression-attribution.py evidence/report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: normalized-attribution-${{ matrix.tier }}-${{ matrix.seed }}
+          path: evidence/
