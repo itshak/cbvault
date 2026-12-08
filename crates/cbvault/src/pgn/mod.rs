@@ -539,7 +539,8 @@ fn write_tags_v2(
 ) -> Result<()> {
     // Native names are variable-length Unicode. Write borrowed/owned
     // entity text directly, never through the classic fixed-width NameBuf.
-    let tournament = if header.kind() != RecordKind::Analysis && header.tournament() >= 0 {
+    let analysis = header.kind() == RecordKind::Analysis;
+    let tournament = if !analysis && header.tournament() >= 0 {
         entities.tournament_name_into(header.tournament(), &mut names.native_entity_scratch)?
     } else {
         None
@@ -552,11 +553,8 @@ fn write_tags_v2(
     push_tag(out, "[Date \"", str_from_bytes(&header.played_date().text()));
     push_round(out, (i32::from(header.round()), i32::from(header.subround())), names);
     for (head, id) in [("[White \"", header.white()), ("[Black \"", header.black())] {
-        let player = if header.kind() != RecordKind::Analysis && id >= 0 {
-            entities.player_name_into(id, &mut names.native_entity_scratch)?
-        } else {
-            None
-        };
+        let player =
+            if !analysis && id >= 0 { entities.player_name_into(id, &mut names.native_entity_scratch)? } else { None };
         push_escaped_player(out, head, player.as_ref().map(|(last, first)| (last.as_ref(), first.as_ref())));
     }
 
@@ -578,7 +576,7 @@ fn write_tags_v2(
         {
             push_escaped_player(out, "[Annotator \"", Some((&last, &first)));
         }
-        if header.kind() != RecordKind::Analysis {
+        if !analysis {
             if header.white_team() >= 0
                 && let Some(team) = entities.team_info(header.white_team())?
             {

@@ -1301,6 +1301,9 @@ impl Database {
         let Backend::TwoCbh(t) = &self.backend else {
             return Err(Error::corrupt(self.base(), u64::from(header.id()), "native frame for classic database"));
         };
+        let header = header
+            .as_twocbh()
+            .ok_or_else(|| Error::corrupt(self.base(), u64::from(header.id()), "classic header for native frame"))?;
         let game = cbvault_format::twocbh::moves::GameMoves::from_record(&self.members.moves, frame)?;
         buf.walk_v2(header.id(), header.moves_offset(), &game)?;
         walk::resolve_names_v2(header, &t.entities, buf)
@@ -1365,7 +1368,7 @@ impl Database {
                 let seg = self.moves_segment()?;
                 let seg_rec = seg.record_view_into(at, &mut buf.move_scratch)?;
                 let game = cbvault_format::twocbh::moves::GameMoves::from_record(&self.members.moves, seg_rec)?;
-                let h = header.as_twocbh().copied().expect("2cbh header");
+                let h = header.as_twocbh().expect("2cbh header");
                 let anns_rec = if want_annotations && h.annotations_offset() != 0 {
                     let seg = self.annotations_segment()?.ok_or_else(|| {
                         Error::corrupt(
@@ -1381,7 +1384,7 @@ impl Database {
                 let anns = anns_rec.map(cbvault_format::twocbh::Annotations::from_record);
                 let writer = buf.pgn_writer.get_or_insert_with(|| Box::new(crate::pgn::PgnWriter::new()));
                 let rendered = writer
-                    .render_game_v2_with_options(&h, &t.entities, &game, anns.as_ref(), options)
+                    .render_game_v2_with_options(h, &t.entities, &game, anns.as_ref(), options)
                     .map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))?;
                 Ok(rendered.to_owned())
             }

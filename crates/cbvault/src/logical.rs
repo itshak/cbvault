@@ -241,13 +241,13 @@ impl LogicalScratch {
             .map_err(native_error)?;
         let line = mainline.ok_or_else(|| Error::Corrupt("missing mainline".into()))?;
         let start_bytes = board.to_board96().map_err(|e| Error::Corrupt(e.to_string()))?;
-        let start = if start_bytes
-            == cbvault_chess::start::standard_board().to_board96().map_err(|e| Error::Corrupt(e.to_string()))?
-        {
-            Start::Standard
-        } else {
-            Start::Board96(start_bytes.to_vec())
-        };
+        // Board96 equality is unchanged, including clocks and variant.
+        // The standard bytes are immutable and need not be re-encoded
+        // for every owned record.
+        static STANDARD: std::sync::OnceLock<[u8; 96]> = std::sync::OnceLock::new();
+        let standard = STANDARD
+            .get_or_init(|| cbvault_chess::start::standard_board().to_board96().expect("canonical standard board"));
+        let start = if &start_bytes == standard { Start::Standard } else { Start::Board96(start_bytes.to_vec()) };
         let named = |s: String| (!s.is_empty()).then_some(s);
         let entity = |name: Option<String>| Entity { id: None, name: name.and_then(named) };
         let player = |p: &Player| {
