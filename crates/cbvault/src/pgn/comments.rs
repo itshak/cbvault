@@ -215,6 +215,9 @@ impl Commentary<'_> {
         let (anns, index) = (self.anns, self.index);
         let items = [range(index, GAME_POSITION), &[][..]];
         self.parts.clear();
+        if items[0].is_empty() && self.evp.is_empty() {
+            return Ok(());
+        }
         graphics(self.parts, anns, items)?;
         medals(self.parts, anns, items)?;
         if !self.evp.is_empty() {
@@ -236,6 +239,9 @@ impl Notes for Commentary<'_> {
         let move_idx = if anns.is_classic() { at.stored } else { at.pgn } as i32;
         let items = range(index, move_idx);
         self.parts.clear();
+        if items.is_empty() {
+            return Ok(false);
+        }
         training(self.parts, anns, items)?;
         texts(self.parts, anns, [items, &[][..]], true)?;
         // The comment trails a space: it lands before the move's number.
@@ -250,6 +256,10 @@ impl Notes for Commentary<'_> {
         // last move, whatever their kind (asavis/oschess-cb-bridge#38).
         let past: &[(i32, u32)] = if last == Some(at.stored) { past_range(index, moves) } else { &[] };
         let items = [own, past];
+        if own.is_empty() && past.is_empty() {
+            self.parts.clear();
+            return Ok(false);
+        }
 
         // The NAGs first, straight into the movetext: `6. Nxf7 $1 {comment}`.
         nags(out, anns, items)?;
@@ -321,6 +331,9 @@ fn push_two(out: &mut String, n: u8) {
 /// The items at `position`: the index is ascending, so they are one run.
 #[inline]
 fn range(index: &[(i32, u32)], position: i32) -> &[(i32, u32)] {
+    if index.first().is_none_or(|&(p, _)| position < p) || index.last().is_some_and(|&(p, _)| position > p) {
+        return &[];
+    }
     let start = index.partition_point(|&(p, _)| p < position);
     let len = index[start..].iter().take_while(|&&(p, _)| p == position).count();
     &index[start..start + len]
@@ -1172,6 +1185,23 @@ pub(super) fn write_evp(out: &mut String, entries: &[Evaluation]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sparse_note_ranges_match_full_reference_including_past_end() {
+        for index in
+            [vec![], vec![(-1, 4)], vec![(2, 4)], vec![(-1, 1), (0, 2), (0, 3), (4, 6), (7, 8), (7, 9), (99, 10)]]
+        {
+            for position in -2..=101 {
+                let expected: Vec<_> = index.iter().copied().filter(|(p, _)| *p == position).collect();
+                assert_eq!(range(&index, position), expected);
+            }
+            for moves in 0..=101 {
+                let expected: Vec<_> = index.iter().copied().filter(|(p, _)| *p >= moves as i32).collect();
+                assert_eq!(past_range(&index, moves), expected);
+            }
+        }
+    }
+
     use cbvault_format::game::annotations::training::{
         LocalizedText, Training, TrainingKind, TrainingMove, TrainingSolution,
     };

@@ -211,3 +211,39 @@ fn native_game_and_past_move_notes_are_not_dropped_or_duplicated() {
         assert!(db.game_pgn_with(2, &mut buf, true).is_err());
     }
 }
+
+#[test]
+fn sparse_comments_survive_unannotated_moves_and_past_end_attachment() {
+    use cbvault_format::file::ReadMode;
+    let temp = TempDb::create("v2_sparse_notes");
+    let mut builder = Builder::new();
+    let mut board = Board::startpos();
+    let offset = builder.moves(1, &words(&mut board, "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6"));
+    let content = annotations(&[
+        (0, vec![text_annotation(false, 1, "First note")]),
+        (4, vec![text_annotation(false, 1, "Later note")]),
+        (8, vec![text_annotation(false, 1, "Past the final move")]),
+    ]);
+    let ann_offset = builder.annotations(&content);
+    builder.annotated_game(offset, ann_offset);
+    builder.write_to(&temp);
+    let mut reference = None;
+    for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+        let db = Database::open_with_mode(temp.base(), mode).unwrap();
+        let mut buf = GameBuf::new();
+        for _ in 0..3 {
+            let pgn = db.game_pgn_with(1, &mut buf, true).unwrap();
+            let text = pgn.trim_end().lines().last().unwrap();
+            let first = text.find("First note").unwrap();
+            let later = text.find("Later note").unwrap();
+            let past = text.find("Past the final move").unwrap();
+            assert!(first < later && later < past && text.find("Nf6").unwrap() < past, "{pgn}");
+            if let Some(expected) = &reference {
+                assert_eq!(&pgn, expected);
+            } else {
+                reference = Some(pgn);
+            }
+            assert!(!db.game_pgn_with(1, &mut buf, false).unwrap().contains("note"));
+        }
+    }
+}
