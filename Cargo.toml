@@ -52,6 +52,6 @@ panic = "abort"
 
 [patch.crates-io]
 
-chessdb = { git = "https://github.com/itshak/chessdb.git", rev = "78c70c561b913072a152bea7a43de506b1ade4d3" }
+chessdb = { git = "https://github.com/itshak/chessdb.git", rev = "ceba817d82c8b5b15bfef8b033f418e3141cc4a5" }
 
-chessdb-exec = { git = "https://github.com/itshak/chessdb.git", rev = "78c70c561b913072a152bea7a43de506b1ade4d3" }
+chessdb-exec = { git = "https://github.com/itshak/chessdb.git", rev = "ceba817d82c8b5b15bfef8b033f418e3141cc4a5" }
