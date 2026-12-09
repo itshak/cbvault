@@ -461,12 +461,8 @@ impl GameBuf {
         self.line.clear();
         self.fen.clear();
 
-        if matches!(start, Start::Standard) && !self.want_keys && predicate.is_none() {
-            self.start_chess960 = false;
-            cbvault_chess::v2::walk_v2_from(what, game, &start, &mut MainlineOnly(&mut self.line.moves))?;
-            return Ok(true);
-        }
-
+        // Modern replay uses the generic Line sink: the isolated A/B
+        // experiment showed the specialized sink increased replay cost.
         let board = if !matches!(start, Start::Standard) {
             let board = start_board_cached(&start, &mut self.starts)?;
             if self.want_keys {
