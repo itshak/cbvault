@@ -155,6 +155,56 @@ struct Walker<'v, S> {
     missing_right: Cell<Option<(Color, bool)>>,
 }
 
+#[derive(Clone, Copy)]
+struct CompactCode {
+    kind: u8,
+    index: u8,
+    dx: i8,
+    dy: i8,
+}
+
+const fn compact_codes() -> [CompactCode; 256] {
+    const KING: [(i8, i8); 8] = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)];
+    const KNIGHT: [(i8, i8); 8] = [(2, 1), (1, 2), (-1, 2), (-2, 1), (-2, -1), (-1, -2), (1, -2), (2, -1)];
+    const Q: [(i8, i8); 4] = [(0, 1), (1, 0), (1, 1), (1, -1)];
+    const R: [(i8, i8); 2] = [(0, 1), (1, 0)];
+    const B: [(i8, i8); 2] = [(1, 1), (1, -1)];
+    const fn line(k: u8, dirs: &[(i8, i8)]) -> (i8, i8) {
+        let d = dirs[(k / 7) as usize];
+        let n = (k % 7 + 1) as i8;
+        (d.0 * n, d.1 * n)
+    }
+    let mut codes = [CompactCode { kind: 8, index: 0, dx: 0, dy: 0 }; 256];
+    let mut c = 0usize;
+    while c < 235 {
+        let code = c as u8;
+        let (kind, index, (dx, dy)) = match code {
+            0 => (6, 0, (0, 0)),
+            1..=8 => (4, 0, KING[(code - 1) as usize]),
+            9 => (7, 0, (0, 0)),
+            10 => (7, 1, (0, 0)),
+            11..=38 => (0, 0, line(code - 11, &Q)),
+            39..=52 => (1, 0, line(code - 39, &R)),
+            53..=66 => (1, 1, line(code - 53, &R)),
+            67..=80 => (2, 0, line(code - 67, &B)),
+            81..=94 => (2, 1, line(code - 81, &B)),
+            95..=102 => (3, 0, KNIGHT[(code - 95) as usize]),
+            103..=110 => (3, 1, KNIGHT[(code - 103) as usize]),
+            111..=142 => (5, (code - 111) / 4, [(0, 1), (0, 2), (1, 1), (-1, 1)][((code - 111) % 4) as usize]),
+            143..=170 => (0, 1, line(code - 143, &Q)),
+            171..=198 => (0, 2, line(code - 171, &Q)),
+            199..=212 => (1, 2, line(code - 199, &R)),
+            213..=226 => (2, 2, line(code - 213, &B)),
+            227..=234 => (3, 2, KNIGHT[(code - 227) as usize]),
+            _ => (8, 0, (0, 0)),
+        };
+        codes[c] = CompactCode { kind, index, dx, dy };
+        c += 1;
+    }
+    codes
+}
+static COMPACT_CODES: [CompactCode; 256] = compact_codes();
+
 impl<S: MoveSink> Walker<'_, S> {
     fn translate(&self, byte: u8) -> u8 {
         let n = self.stats.total_plies as u8;
@@ -344,9 +394,43 @@ impl<S: MoveSink> Walker<'_, S> {
         Ok(mv.word())
     }
 
-    /// A one-byte compact code other than the markers.
+    /// Decode one-byte moves through an immutable compact descriptor table.
+    /// Ordinary board validation and all error paths remain unchanged.
     #[inline(always)]
     fn by_code(&self, code: u8) -> Result<u16> {
+        let d = COMPACT_CODES[code as usize];
+        let us = self.board.turn();
+        let (from, delta) = match d.kind {
+            0..=3 => {
+                let kind = d.kind as usize;
+                let from = self.pieces.kinds[us.index()][kind]
+                    .get(d.index as usize)
+                    .ok_or_else(|| self.fail(format!("no {:?} number {}", KINDS[kind], d.index + 1)))?;
+                (from, (d.dx, d.dy))
+            }
+            4 => (to_cb(self.board.king_square(us)), (d.dx, d.dy)),
+            5 => {
+                let from = self
+                    .pieces
+                    .pawn(us, d.index as usize)
+                    .ok_or_else(|| self.fail(format!("no pawn number {}", d.index)))?;
+                let sign = if us == Color::White { 1 } else { -1 };
+                let mv = self.step(from, (d.dx * sign, d.dy * sign), None);
+                if mv.to().rank() == 0 || mv.to().rank() == 7 {
+                    return Err(self.fail("a promotion in a one-byte move".into()));
+                }
+                return self.ordinary(mv, u16::from(code));
+            }
+            6 => return Ok(NULL_MOVE),
+            7 => return self.castle(d.index == 0, u16::from(code)),
+            _ => return Err(self.fail(format!("code {code} is not a move"))),
+        };
+        self.ordinary(self.step(from, delta, None), u16::from(code))
+    }
+
+    /// A one-byte compact code other than the markers.
+    #[cfg(test)]
+    fn by_code_reference(&self, code: u8) -> Result<u16> {
         const KING: [(i8, i8); 8] = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)];
         const KNIGHT: [(i8, i8); 8] = [(2, 1), (1, 2), (-1, 2), (-2, 1), (-2, -1), (-1, -2), (1, -2), (2, -1)];
         const Q: [(i8, i8); 4] = [(0, 1), (1, 0), (1, 1), (1, -1)];
@@ -585,4 +669,51 @@ fn run(
 /// A square as its `e2` text, for error details.
 fn square_text(sq: Square) -> String {
     String::from_utf8_lossy(&sq.to_alg()).into_owned()
+}
+
+#[cfg(test)]
+mod compact_code_parity {
+    use super::*;
+
+    #[test]
+    fn every_byte_matches_reference_on_distinct_boards() {
+        let boards = [
+            Board::startpos(),
+            gigachess::fen::parse_fen("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2").unwrap(),
+            gigachess::fen::parse_fen("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1").unwrap(),
+            gigachess::fen::parse_fen("4k3/P7/8/8/8/8/7p/4K3 b - - 0 1").unwrap(),
+            gigachess::fen::parse_fen("r3k2r/ppp2ppp/2n1b3/3q4/4P3/2N1B3/PPP2PPP/R3K2R b KQkq - 0 20").unwrap(),
+        ];
+        for board in boards {
+            let mut sink = Silent;
+            let table = &[0u8; 256];
+            let w = Walker {
+                what: GameRef::at(1, 0),
+                sink: &mut sink,
+                board,
+                pieces: Pieces::scan(&board).unwrap(),
+                stack: Vec::new(),
+                stats: TreeStats { lines: 1, ..Default::default() },
+                main: true,
+                ended: false,
+                branch_next: false,
+                table,
+                pre: false,
+                missing_right: Cell::new(None),
+            };
+            for byte in 0..=255 {
+                w.missing_right.set(None);
+                let expected = w.by_code_reference(byte);
+                let right = w.missing_right.get();
+                w.missing_right.set(None);
+                let actual = w.by_code(byte);
+                assert_eq!(w.missing_right.get(), right, "byte {byte}");
+                match (actual, expected) {
+                    (Ok(a), Ok(b)) => assert_eq!(a, b, "byte {byte}"),
+                    (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string(), "byte {byte}"),
+                    _ => panic!("changed decode for {byte}"),
+                }
+            }
+        }
+    }
 }
