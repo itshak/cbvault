@@ -34,7 +34,22 @@ impl Kind {
     #[inline(always)]
     fn position(&self, s: u8) -> Option<usize> {
         let len = self.len as usize;
-        (0..len).find(|&i| self.sq[i] == s)
+        // Ordinary games have one queen and at most two rooks, bishops
+        // or knights. Keep that overwhelmingly common search bounded
+        // and branch-light; promoted extras still use the same order.
+        if len == 0 {
+            return None;
+        }
+        if self.sq[0] == s {
+            return Some(0);
+        }
+        if len == 1 {
+            return None;
+        }
+        if self.sq[1] == s {
+            return Some(1);
+        }
+        (2..len).find(|&i| self.sq[i] == s)
     }
     #[inline(always)]
     fn push(&mut self, s: u8) -> bool {
@@ -353,5 +368,23 @@ mod tests {
         );
         let black_pawns = pieces.pawns[Color::Black.index()];
         assert!(black_pawns.position(to_cb(Square::from_alg("a6").unwrap())).is_none(), "the a6 pawn was taken");
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn piece_slot_fast_prefix_preserves_first_match_and_bounds() {
+    // Exercise all possible lengths and square identities, including
+    // inactive slots that happen to contain the requested square.
+    for len in 0..=10u8 {
+        for shift in 0..64u8 {
+            let mut k = Kind { sq: [0; 10], len, numbered: len.min(3) };
+            for (i, slot) in k.sq.iter_mut().enumerate() {
+                *slot = (shift + i as u8 * 3) & 63;
+            }
+            for square in 0..=63 {
+                assert_eq!(k.position(square), (0..usize::from(len)).find(|&i| k.sq[i] == square));
+            }
+        }
     }
 }
