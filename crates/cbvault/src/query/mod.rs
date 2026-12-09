@@ -2,6 +2,7 @@
 //! Construct expressions with ChessDB; use NativeQuerySession to scan source
 //! records, page results and collect attributed witnesses.
 
+mod event_view;
 mod material_parse;
 pub(crate) mod names;
 pub(crate) mod native;

@@ -982,6 +982,35 @@ impl<'db> NativeQuerySession<'db> {
             cancel,
         )
     }
+    /// Visit checked native moves with borrowed before/after boards, canonical
+    /// branch paths and only the requested derived facts. This independent
+    /// extension profile does not change the existing query hot path.
+    ///
+    /// The visitor sees a transient committed prefix. A later native error
+    /// or cancellation means the record traversal did not complete; visitor
+    /// failures retain their independent error type.
+    pub fn visit_move_events<V>(
+        &self,
+        id: chessdb::GameId,
+        scope: q::VariationScope,
+        numbering: chessdb::MoveNumbering,
+        demand: chessdb::events::EventDemand,
+        cancel: q::Cancellation<'_>,
+        visit: impl FnMut(chessdb::events::MoveEventRef<'_>) -> std::result::Result<(), V>,
+    ) -> std::result::Result<(), chessdb::read::VisitError<NativeQueryError, V>> {
+        let cancelled = || self.read_cancel().check().is_err() || cancel.check().is_err();
+        super::event_view::visit(
+            self.db,
+            self.snapshot,
+            id,
+            scope,
+            numbering,
+            demand,
+            q::Cancellation(Some(&cancelled)),
+            visit,
+        )
+    }
+
     /// Evaluate one eligible native record and return witnesses attributed
     /// to individual positive existential clauses. None means nonmembership,
     /// Some(empty) means membership without a positive witness.

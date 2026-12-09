@@ -1226,6 +1226,108 @@ fn nested_and_sibling_variation_persistence_in_both_generations() {
             Ok::<_, Destination>(())
         });
         assert!(matches!(err, Err(chessdb::read::VisitError::Driver(_))));
+        // New contributor-side algorithms use the existing common event
+        // vocabulary with native traversal. No owned game or query-core change.
+        use chessdb::events::{
+            EventDemand, SequenceLimits, SequenceMode, SequenceShape, SequenceWitnessRef, StepWitnessRef,
+        };
+        let mut demand = EventDemand::default();
+        demand.action = true;
+        demand.check = true;
+        demand.double_check = true;
+        demand.mate = true;
+        demand.stalemate = true;
+        let mut observed = Vec::new();
+        session
+            .visit_move_events(
+                GameId(1),
+                typed::VariationScope::AllVariations,
+                MoveNumbering::Relative,
+                demand,
+                typed::Cancellation::default(),
+                |e| {
+                    e.validate(demand).unwrap();
+                    let mv = gigachess::Move::from_word(e.endpoint.next.unwrap());
+                    let mut expected = *e.before;
+                    expected.play(mv).unwrap();
+                    assert_eq!(expected.to_fen(), e.after.to_fen());
+                    assert_eq!(
+                        e.action,
+                        Some(chessdb::metadata::Fact::Value(
+                            gigachess::move_event::MoveEvent::legal(e.before, mv).unwrap()
+                        ))
+                    );
+                    observed.push((
+                        e.endpoint.variation.to_vec(),
+                        e.endpoint.ply,
+                        mv.to_uci_string(),
+                        e.move_number,
+                        mv.word(),
+                    ));
+                    Ok::<_, Destination>(())
+                },
+            )
+            .unwrap();
+        assert_eq!(observed.len(), 9);
+        assert!(observed.contains(&(vec![2, 0, 1, 0], 3, "f8c5".into(), 2, observed[7].4)));
+        assert!(observed.contains(&(vec![2, 0, 1, 0], 4, "d2d3".into(), 3, observed[8].4)));
+        // Demonstrate a contributor-defined ordered manoeuvre witness
+        // crossing an ancestor prefix and a nested branch.
+        let selected = [&observed[5], &observed[7]];
+        assert_eq!(selected[0].2, "f1c4");
+        assert_eq!(selected[1].2, "f8c5");
+        let steps = selected
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                StepWitnessRef::new(
+                    i as u16,
+                    chessdb::OccurrenceRef { game: GameId(1), variation: &r.0, ply: r.1, next: Some(r.4) },
+                    r.3,
+                )
+            })
+            .collect::<Vec<_>>();
+        SequenceWitnessRef::new(session.snapshot(), GameId(1), 0, &[2, 0, 1, 0], &steps)
+            .validate(
+                SequenceShape::new(
+                    SequenceMode::OrderedSubsequence,
+                    2,
+                    1,
+                    10,
+                    8,
+                    MoveNumbering::Relative,
+                    typed::VariationScope::AllVariations,
+                ),
+                SequenceLimits::new(16, 64),
+            )
+            .unwrap();
+        let mut count = 0;
+        session
+            .visit_move_events(
+                GameId(1),
+                typed::VariationScope::Mainline,
+                MoveNumbering::Relative,
+                EventDemand::default(),
+                typed::Cancellation::default(),
+                |e| {
+                    assert!(e.endpoint.variation.is_empty());
+                    assert!(e.action.is_none());
+                    assert!(e.facts.check.is_none());
+                    count += 1;
+                    Ok::<_, Destination>(())
+                },
+            )
+            .unwrap();
+        assert_eq!(count, 5);
+        let err = session.visit_move_events(
+            GameId(1),
+            typed::VariationScope::AllVariations,
+            MoveNumbering::Relative,
+            EventDemand::default(),
+            typed::Cancellation::default(),
+            |_| Err(Destination(92)),
+        );
+        assert!(matches!(err, Err(chessdb::read::VisitError::Visitor(Destination(92)))));
         let witnesses = |p: &FixturePosition| {
             let fragment = typed::FragmentCondition::new(p.look_for.clone());
             let window =
