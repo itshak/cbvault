@@ -1,5 +1,7 @@
 name: Historical CLI regression qualification
 on:
+  push:
+    branches: [experiment/direct-binary-start]
   workflow_dispatch:
 permissions:
   contents: read
