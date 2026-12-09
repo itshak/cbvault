@@ -32,21 +32,23 @@
 
 Unlike a workflow that requires importing an entire collection into a new database format, **cbvault can read the original files directly**. It is a library and CLI rather than a full chess GUI. The downstream application chooses how to store, index or display the results.
 
-## Development: ChessDB 0.2 native search
+## Release status and integration
 
-The unreleased 0.5 integration uses the canonical ChessDB query contract and
-`cbvault::query::NativeQuerySession`. ID pages and single-record witnesses
-have distinct capabilities. See [the native consolidation status](docs/final-native-v05.md)
-for the exact development pins, migration boundary and qualification gates.
-This is not a published release or an assurance of old API compatibility.
+The current published release is [0.5.0](https://github.com/itshak/cbvault/releases/tag/v0.5.0),
+using the ChessDB 0.2 contract. The next breaking minor release (proposed 0.6.0)
+will adopt the ChessDB 0.3 contract after exact correctness, performance,
+resource and package qualification. It is not yet published.
+Use version-matched documentation and do not depend on temporary experiment branches
+for stable application or contributor integration. See the [search roadmap](docs/search-roadmap.md)
+for planned extensions; not all ChessBase search pages are implemented.
 
 ## Get started
 
 Requires **Rust 1.88+**.
 
 ```bash
-cargo add cbvault@0.4.0
-cargo install cbvault-cli --version 0.4.0
+cargo add cbvault@0.5.0
+cargo install cbvault-cli --version 0.5.0
 ```
 
 Open a database with Rust. Pass either a classic `.cbh` file, a modern `.2cbh` file, or an unambiguous database base path:
@@ -188,3 +190,15 @@ The released v0.4.0 supports Game data and Position. The coordinated native
 branch adds independently accepted Material semantics and experimental shared
 query operations, subject to consolidation qualification. See the [user guide](docs/search-guide.md),
 [roadmap](docs/search-roadmap.md) and [developer migration notes](docs/coordinated-native-consolidation.md).
+
+## ForcePly ecosystem
+
+[ForcePly](https://github.com/forceply) develops interoperable chess infrastructure:
+[GigaChess Rust](https://github.com/itshak/gigachess-rs) and
+[TypeScript](https://github.com/itshak/gigachess) provide chess rules and compact board representations;
+[ChessDB](https://github.com/forceply/chessdb) defines shared database contracts;
+[CBVault](https://github.com/itshak/cbvault), [PlyByte](https://github.com/forceply/plybyte)
+and [ScidVault](https://github.com/forceply/scidvault) provide native database implementations
+at their respective published or development stages.
+[PlyBridge](https://github.com/itshak/plybridge) is a conversion application in development.
+Each project has independent release and qualification criteria.
