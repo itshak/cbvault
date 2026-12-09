@@ -122,6 +122,7 @@ pub struct Scratch {
     /// to grow past 64 KiB and is allocated once, lazily.
     stage: Vec<u8>,
     max_member_bytes: usize,
+    max_packed_bytes: usize,
     /// The Huffman decode tables, rebuilt per block and reused across all of
     /// them.
     ///
@@ -145,6 +146,7 @@ impl Scratch {
         Scratch {
             stage: Vec::new(),
             max_member_bytes: Self::DEFAULT_MEMBER_LIMIT,
+            max_packed_bytes: Self::DEFAULT_MEMBER_LIMIT,
             table: Box::new(huffman::Table::new()),
         }
     }
@@ -157,6 +159,15 @@ impl Scratch {
     /// per member. This budget does not include the caller's existing prefix.
     pub fn with_member_limit(max_member_bytes: usize) -> Self {
         Self { max_member_bytes, ..Self::new() }
+    }
+
+    /// Override both packed-input and decoded-output member budgets.
+    pub fn with_limits(max_packed_bytes: usize, max_member_bytes: usize) -> Self {
+        Self { max_packed_bytes, max_member_bytes, ..Self::new() }
+    }
+
+    pub(crate) fn packed_limit(&self) -> usize {
+        self.max_packed_bytes
     }
 
     /// Empties every buffer, keeping the capacity, so the next decode does not
@@ -270,9 +281,8 @@ impl Report {
 /// Decodes `member`'s whole stream — every block, in order — appending to `out`.
 ///
 /// `out` is **not** cleared, so one buffer can receive many members; a caller
-/// extracting an archive clears it per member and reuses it. It is grown to the
-/// member's declared `size` up front, which is what makes the whole decode
-/// allocation-free after that single reservation.
+/// extracting an archive clears it per member and reuses it. A bounded reservation
+/// hint and fallible incremental growth enforce the configured output budget.
 ///
 /// `scratch` holds the intermediate buffers and is reused across calls.
 ///
@@ -280,8 +290,7 @@ impl Report {
 ///
 /// A typed error; callers must discard partial member output:
 ///
-/// - a block head where fewer than [`BLOCK_HEAD`] bytes remain is the end of the
-///   stream, not an error — but trailing bytes no block accounts for are;
+/// - incomplete block headers and empty payloads;
 /// - a block whose payload runs past the end of the stream;
 /// - a mode byte that is not one of `0x00`–`0x03`;
 /// - a Huffman table that is not a complete prefix code, or a code that leaves

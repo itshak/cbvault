@@ -299,10 +299,12 @@ impl Archive {
     ///
     /// # Errors
     ///
-    /// A typed error naming the member. Nothing further is appended for the
-    /// offending block, and the bytes already in `out` are left alone so the
-    /// caller can discard them as a unit.
+    /// A typed error naming the member. The original output prefix is
+    /// retained and partial member output is discarded on failure.
     pub fn decode_into(&self, member: &Member, out: &mut Vec<u8>, scratch: &mut Scratch) -> Result<Report> {
+        if member.packed() > scratch.packed_limit() as u64 {
+            return Err(FormatError::corrupt(&self.path, member.offset(), "packed member exceeds input budget").into());
+        }
         let stream = self.stream(member)?;
         let start = out.len();
         let result = codec::decode(member, &stream, out, scratch);

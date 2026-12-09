@@ -507,3 +507,26 @@ fn a_password_protected_archive_is_never_written_to() {
     let _ = a.decode(a.list().first().unwrap()).ok();
     assert_eq!(std::fs::read(&path).unwrap(), before, "reading must not touch the archive");
 }
+
+#[test]
+fn explicit_member_limits_preserve_output_prefix_and_scratch_reuse() {
+    let fixtures = sample();
+    let path = temp("member-limits", &build(&fixtures));
+    let archive = Archive::open(&path).unwrap();
+    for member in archive.list() {
+        let mut scratch = Scratch::with_limits(usize::MAX, 1);
+        let mut out = b"prefix".to_vec();
+        assert!(archive.decode_into(member, &mut out, &mut scratch).is_err());
+        assert_eq!(out, b"prefix");
+        let mut scratch = Scratch::with_limits(0, usize::MAX);
+        assert!(archive.decode_into(member, &mut out, &mut scratch).is_err());
+        assert_eq!(out, b"prefix");
+    }
+    let mut scratch = Scratch::new();
+    let mut out = b"prefix".to_vec();
+    let member = archive.member(0).unwrap();
+    let report = archive.decode_into(member, &mut out, &mut scratch).unwrap();
+    assert!(report.exact());
+    assert_eq!(&out[..6], b"prefix");
+    assert_eq!(&out[6..], fixtures[0].content.as_slice());
+}
