@@ -1380,6 +1380,7 @@ fn scan_ranges_predicate<'db>(
     pool: Option<&rayon::ThreadPool>,
 ) -> Result<Scan<'db>> {
     let classic_entities = db.entity_source().as_classic();
+    let classic_headers = db.header_source().as_classic();
     let v2_entities = db.entity_source().as_twocbh();
     let scan_chunk = |&(first, last): &(u32, u32)| -> Result<Vec<Match<'db>>> {
         let mut out = Vec::new();
@@ -1404,6 +1405,61 @@ fn scan_ranges_predicate<'db>(
                 });
             }
         } else if let Some(entities) = classic_entities {
+            use cbvault_format::cbh::{GameHeaderRef as ClassicRef, RECORD_SIZE};
+            // Mapped header and name extents share the database lifetime.
+            // Borrow directly rather than copy each 46-byte header, and
+            // keep the mapped name path free of positioned cache branches.
+            let first = first.max(1);
+            let last = last.min(db.records());
+            if first > last {
+                return Ok(out);
+            }
+            if entities.name_is_mapped(Entity::Player)
+                && entities.name_is_mapped(Entity::Tournament)
+                && let Some(bytes) =
+                    (last - first + 1).try_into().ok().and_then(|count: usize| count.checked_mul(RECORD_SIZE)).and_then(
+                        |size| classic_headers?.db_file().slice_at(u64::from(first) * RECORD_SIZE as u64, size),
+                    )
+            {
+                let rows = bytes.as_chunks::<RECORD_SIZE>().0;
+                // Count the exact admitted rows with a cheap header-only
+                // pass. Allocate each result once, even for broad scans.
+                let accepted = rows
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, raw)| {
+                        let id = first + i as u32;
+                        predicate.accepts(id, &ClassicRef::from_bytes(id, raw))
+                    })
+                    .count();
+                out.reserve_exact(accepted);
+                let mut last_event: Option<(u32, Name<'db>)> = None;
+                for (i, raw) in rows.iter().enumerate() {
+                    let id = first + i as u32;
+                    let header = ClassicRef::from_bytes(id, raw);
+                    if !predicate.accepts(id, &header) {
+                        continue;
+                    }
+                    let event_id = header.tournament();
+                    let event = match last_event {
+                        Some((id, name)) if id == event_id => name,
+                        _ => {
+                            let name = entities.name(Entity::Tournament, event_id)?.unwrap_or(BLANK);
+                            let name = Name::of(name.last());
+                            last_event = Some((event_id, name));
+                            name
+                        }
+                    };
+                    out.push(Match {
+                        id,
+                        header: GameHeaderRef::from(header),
+                        white: EntityName::classic(entities.name(Entity::Player, header.white())?.unwrap_or(BLANK)),
+                        black: EntityName::classic(entities.name(Entity::Player, header.black())?.unwrap_or(BLANK)),
+                        event: EntityName::classic(event),
+                    });
+                }
+                return Ok(out);
+            }
             let mut batch = db.record_batch(first, last)?;
             let mut players = HashMap::new();
             let mut tournaments = HashMap::new();
@@ -1446,10 +1502,15 @@ fn scan_ranges_predicate<'db>(
     let found: Vec<Vec<Match<'db>>> = collect_chunks(db, ranges, threads, pool, scan_chunk)?;
 
     let records: u64 = ranges.iter().map(|(first, last)| u64::from(last - first + 1)).sum();
-    let mut matches = Vec::with_capacity(found.iter().map(Vec::len).sum());
-    for part in found {
-        matches.extend(part);
-    }
+    let matches = if found.len() == 1 {
+        found.into_iter().next().unwrap_or_default()
+    } else {
+        let mut matches = Vec::with_capacity(found.iter().map(Vec::len).sum());
+        for part in found {
+            matches.extend(part);
+        }
+        matches
+    };
     Ok(Scan { matches, records, threads: if threads <= 1 { 1 } else { threads } })
 }
 

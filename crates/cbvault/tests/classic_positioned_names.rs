@@ -76,7 +76,14 @@ fn positioned_name_resolution_and_named_scans_match_mapped() {
     assert_eq!(mapped_list.stats().games, 17000);
     assert_eq!(mapped_list.stats(), low_list.stats());
     assert_eq!(low.game_count().unwrap(), 17000);
-    for filter in [Filter::All, Filter::player(a), Filter::player(z)] {
+    for filter in [
+        Filter::All,
+        Filter::player(a),
+        Filter::player(z),
+        Filter::EloAtLeast(0),
+        Filter::EloAtLeast(1800),
+        Filter::WhiteEloAtLeast(0).and(Filter::BlackEloAtLeast(0)),
+    ] {
         let expected = scan(&mapped, &filter, 1).unwrap();
         let plan = cbvault::bridge::IdPagePlan::new(&low, &filter, 4).unwrap();
         for (offset, limit) in [(0, 0), (0, 100), (8190, 100), (16000, 100), (20000, 100)] {
@@ -95,9 +102,15 @@ fn positioned_name_resolution_and_named_scans_match_mapped() {
         }
 
         for threads in [1, 4] {
+            let mapped_parallel = scan(&mapped, &filter, threads).unwrap();
+            assert_eq!(mapped_parallel.ids(), expected.ids());
+            for (x, y) in mapped_parallel.matches().iter().zip(expected.matches()) {
+                assert_eq!(x.header.bytes(), y.header.bytes());
+                assert_eq!((&x.white, &x.black, &x.event), (&y.white, &y.black, &y.event));
+            }
             let actual = scan(&low, &filter, threads).unwrap();
             assert_eq!(actual.ids(), expected.ids());
-            assert!(!actual.is_empty());
+            assert_eq!(actual.is_empty(), expected.is_empty());
             for (x, y) in actual.matches().iter().zip(expected.matches()) {
                 assert_eq!(x.header.bytes(), y.header.bytes());
                 assert_eq!(x.white, y.white);
