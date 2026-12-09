@@ -547,7 +547,7 @@ fn convert_parallel_v2(db: &Database, sink: &mut impl GameSink, threads: usize, 
         return for_each_game(db, sink);
     }
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Mutex, mpsc::sync_channel};
+    use std::sync::{Condvar, Mutex};
 
     let batch = if batch == 0 { DEFAULT_BATCH } else { batch };
     let ranges = ChunkRanges::new(db.records(), batch);
@@ -560,97 +560,109 @@ fn convert_parallel_v2(db: &Database, sink: &mut impl GameSink, threads: usize, 
     let want_keys = sink.wants_keys();
     let want_annotations = sink.wants_annotations();
     let cancelled = AtomicBool::new(false);
-    // Exactly capacity arenas can be queued, decoding, awaiting order, or
-    // being delivered. Reissue one only after ordered synchronous delivery.
-    // Dropping both channel endpoints wakes workers on cancellation/panic.
-    let (jobs, pending) = sync_channel::<(usize, V2Chunk)>(capacity);
-    let pending = Mutex::new(pending);
-    let (done, results) = sync_channel::<std::thread::Result<(usize, V2Chunk)>>(capacity);
-    let pending = &pending;
-    let cancelled = &cancelled;
-    let ranges = &ranges;
-    let stats_ref = &mut stats;
-    std::thread::scope(move |scope| -> Result<()> {
-        let stats = stats_ref;
+
+    // A bounded admission pool and ring, with no channel waiter nodes.
+    // Return each arena only after its synchronous ordered delivery.
+    struct State {
+        next: usize,
+        free: Vec<V2Chunk>,
+        ready: Vec<Option<V2Chunk>>,
+    }
+    let state = Mutex::new(State {
+        next: 0,
+        free: (0..capacity).map(|_| V2Chunk::default()).collect(),
+        ready: std::iter::repeat_with(|| None).take(capacity).collect(),
+    });
+    let available = Condvar::new();
+    let completed = Condvar::new();
+    let stop = || {
+        let _state = state.lock().unwrap();
+        cancelled.store(true, Ordering::Relaxed);
+        available.notify_all();
+        completed.notify_all();
+    };
+
+    std::thread::scope(|scope| {
         for _ in 0..workers {
-            let done = done.clone();
-            // The worker panic is forwarded to the caller rather than
-            // leaving a missing ordered slot and a blocked receiver.
+            let state = &state;
+            let available = &available;
+            let completed = &completed;
+            let cancelled = &cancelled;
+            let stop = &stop;
             scope.spawn(move || {
-                loop {
-                    if cancelled.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    let Ok((idx, mut chunk)) = pending.lock().unwrap().recv() else {
-                        break;
-                    };
-                    if cancelled.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    loop {
+                        let mut guard = state.lock().unwrap();
+                        while guard.free.is_empty() && guard.next < ranges.len() && !cancelled.load(Ordering::Relaxed) {
+                            guard = available.wait(guard).unwrap();
+                        }
+                        if cancelled.load(Ordering::Relaxed) || guard.next >= ranges.len() {
+                            break;
+                        }
+                        let idx = guard.next;
+                        guard.next += 1;
+                        let mut chunk = guard.free.pop().expect("available modern arena");
+                        drop(guard);
                         let (first, last) = ranges.at(idx);
                         chunk.decode(db, first, last, want_keys, cancelled);
-                        (idx, chunk)
-                    }));
-                    let failed = result.is_err();
-                    if done.send(result).is_err() || failed {
-                        break;
+                        let mut guard = state.lock().unwrap();
+                        if cancelled.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let slot = &mut guard.ready[idx % capacity];
+                        assert!(slot.is_none(), "live modern chunk ring collision");
+                        *slot = Some(chunk);
+                        completed.notify_one();
                     }
+                }));
+                if let Err(panic) = result {
+                    stop();
+                    std::panic::resume_unwind(panic);
                 }
             });
         }
-        drop(done);
-        let mut next = 0;
-        let mut expected = 0;
-        // Every outstanding index belongs to [expected, next), whose
-        // length is bounded by the number of admitted arenas. Ordered
-        // delivery makes modulo-capacity slots collision-free.
-        let mut ready: Vec<Option<V2Chunk>> = std::iter::repeat_with(|| None).take(capacity).collect();
-        let mut annotation_scratch = Vec::new();
-        let disconnected = || Error::corrupt(db.base(), 0, "v2 conversion worker disconnected");
-        for _ in 0..capacity {
-            if sink.cancelled() {
-                stats.complete = false;
-                break;
-            }
-            jobs.send((next, V2Chunk::default())).map_err(|_| disconnected())?;
-            next += 1;
-        }
-        while expected < ranges.len() && stats.complete {
-            if sink.cancelled() {
-                stats.complete = false;
-                break;
-            }
-            if ready[expected % capacity].is_none() {
-                match results.recv_timeout(std::time::Duration::from_millis(5)) {
-                    Ok(Ok((idx, chunk))) => {
-                        let slot = &mut ready[idx % capacity];
-                        assert!(slot.is_none(), "live modern chunk ring collision");
-                        *slot = Some(chunk);
-                    }
-                    Ok(Err(panic)) => std::panic::resume_unwind(panic),
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(disconnected()),
+
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut annotation_scratch = Vec::new();
+            for idx in 0..ranges.len() {
+                if sink.cancelled() {
+                    stats.complete = false;
+                    break;
                 }
-            }
-            while expected < ranges.len() {
-                let Some(chunk) = ready[expected % capacity].take() else { break };
-                v2_deliver(db, sink, &chunk, want_annotations, stats, &mut annotation_scratch);
+                let slot = idx % capacity;
+                let mut guard = state.lock().unwrap();
+                while guard.ready[slot].is_none() && !cancelled.load(Ordering::Relaxed) {
+                    // Preserve external cancellation responsiveness while
+                    // waiting for an unusually expensive earlier chunk.
+                    let (next, _) = completed.wait_timeout(guard, std::time::Duration::from_millis(5)).unwrap();
+                    guard = next;
+                    drop(guard);
+                    if sink.cancelled() {
+                        stats.complete = false;
+                        return;
+                    }
+                    guard = state.lock().unwrap();
+                }
+                if cancelled.load(Ordering::Relaxed) {
+                    stats.complete = false;
+                    break;
+                }
+                let chunk = guard.ready[slot].take().expect("ready modern chunk");
+                drop(guard);
+                v2_deliver(db, sink, &chunk, want_annotations, &mut stats, &mut annotation_scratch);
                 if !stats.complete {
                     break;
                 }
-                expected += 1;
-                if next < ranges.len() {
-                    jobs.send((next, chunk)).map_err(|_| disconnected())?;
-                    next += 1;
-                }
+                let mut guard = state.lock().unwrap();
+                guard.free.push(chunk);
+                available.notify_one();
             }
+        }));
+        stop();
+        if let Err(panic) = result {
+            std::panic::resume_unwind(panic);
         }
-        cancelled.store(true, Ordering::Relaxed);
-        drop(jobs);
-        drop(results);
-        Ok(())
-    })?;
+    });
 
     Ok(stats)
 }
