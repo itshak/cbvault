@@ -93,7 +93,9 @@ pub fn word_to_move(board: &Board, word: u16) -> Result<Move> {
 // source/destination piece codes (+1, with 0 meaning empty), and turn.
 // Castling, EP, markers and malformed words retain the reference path.
 fn normal_checks() -> &'static [u32] {
-    static TABLE: std::sync::OnceLock<Vec<u32>> = std::sync::OnceLock::new();
+    // Fixed-size storage avoids a separate heap allocation on the first
+    // native read. Its resident memory and cold setup cost still count.
+    static TABLE: std::sync::OnceLock<[u32; movetable::FIRST_PIECE_WORD as usize]> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| {
         fn role(p: movetable::Piece) -> Role {
             match p {
@@ -105,27 +107,25 @@ fn normal_checks() -> &'static [u32] {
                 movetable::Piece::Pawn => Role::Pawn,
             }
         }
-        (0..movetable::FIRST_PIECE_WORD)
-            .map(|word| {
-                let Some(MoveWord::Normal { color, piece, from, to, captured, promotion }) = movetable::decode(word)
-                else {
-                    return 0;
-                };
-                let turn = if color == movetable::Color::White { Color::White } else { Color::Black };
-                let expected = gigachess::Piece::new(turn, role(piece)).code() + 1;
-                let cap = match captured {
-                    Captured::Nothing => 0,
-                    Captured::EnPassant => return 0,
-                    Captured::Queen => gigachess::Piece::new(turn.other(), Role::Queen).code() + 1,
-                    Captured::Rook => gigachess::Piece::new(turn.other(), Role::Rook).code() + 1,
-                    Captured::Bishop => gigachess::Piece::new(turn.other(), Role::Bishop).code() + 1,
-                    Captured::Knight => gigachess::Piece::new(turn.other(), Role::Knight).code() + 1,
-                    Captured::Pawn => gigachess::Piece::new(turn.other(), Role::Pawn).code() + 1,
-                };
-                let mv = Move::new(Square(from), Square(to), promotion.map(role));
-                u32::from(mv.word()) | (u32::from(expected) << 16) | (u32::from(cap) << 20) | ((turn as u32) << 24)
-            })
-            .collect()
+        std::array::from_fn(|index| {
+            let word = index as u16;
+            let Some(MoveWord::Normal { color, piece, from, to, captured, promotion }) = movetable::decode(word) else {
+                return 0;
+            };
+            let turn = if color == movetable::Color::White { Color::White } else { Color::Black };
+            let expected = gigachess::Piece::new(turn, role(piece)).code() + 1;
+            let cap = match captured {
+                Captured::Nothing => 0,
+                Captured::EnPassant => return 0,
+                Captured::Queen => gigachess::Piece::new(turn.other(), Role::Queen).code() + 1,
+                Captured::Rook => gigachess::Piece::new(turn.other(), Role::Rook).code() + 1,
+                Captured::Bishop => gigachess::Piece::new(turn.other(), Role::Bishop).code() + 1,
+                Captured::Knight => gigachess::Piece::new(turn.other(), Role::Knight).code() + 1,
+                Captured::Pawn => gigachess::Piece::new(turn.other(), Role::Pawn).code() + 1,
+            };
+            let mv = Move::new(Square(from), Square(to), promotion.map(role));
+            u32::from(mv.word()) | (u32::from(expected) << 16) | (u32::from(cap) << 20) | ((turn as u32) << 24)
+        })
     })
 }
 
