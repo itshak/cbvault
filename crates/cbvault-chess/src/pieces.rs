@@ -193,14 +193,25 @@ impl Pieces {
     }
 
     /// Follows `mv`, played by `us` from `before`, through the lists.
+    #[cfg(test)]
+    fn update(&mut self, before: &Board, us: Color, mv: Move) -> Result<()> {
+        let target = before.piece_at(mv.to());
+        let moving = before.piece_at(mv.from()).map(|p| p.role);
+        self.update_known(us, mv, moving, target)
+    }
+
+    /// Update the lists after a checked transition using only the two
+    /// pre-move piece identities. No full pre-move board copy is required.
     #[inline(always)]
-    pub(crate) fn update(&mut self, before: &Board, us: Color, mv: Move) -> Result<()> {
+    pub(crate) fn update_known(
+        &mut self,
+        us: Color,
+        mv: Move,
+        moving: Option<Role>,
+        target: Option<gigachess::Piece>,
+    ) -> Result<()> {
         let (me, them) = (us.index(), us.other().index());
         let (from, to) = (to_cb(mv.from()), to_cb(mv.to()));
-        let to_bit = 1u64 << mv.to().index();
-        let target_occupied = before.occupied() & to_bit != 0;
-        let target = if target_occupied { before.piece_at(mv.to()) } else { None };
-        let moving = before.piece_at(mv.from()).map(|p| p.role);
         if moving == Some(Role::King)
             && let Some(p) = target
             && p.role == Role::Rook

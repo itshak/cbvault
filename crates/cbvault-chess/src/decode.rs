@@ -214,8 +214,17 @@ impl<S: MoveSink> Walker<'_, S> {
         // a pending double push, and advances the clocks and the move number.
         // What the sink sees is the same `0xffff` word it always saw.
         self.sink.play(&self.board, mv.word(), self.main);
-        let before = self.board;
-        let us = before.turn();
+        let us = self.board.turn();
+        let (moving, target) = if mv.is_null() {
+            (None, None)
+        } else {
+            let target = if self.board.occupied() & (1u64 << mv.to().index()) != 0 {
+                self.board.piece_at(mv.to())
+            } else {
+                None
+            };
+            (self.board.piece_at(mv.from()).map(|p| p.role), target)
+        };
         // Which make to use is exactly what the sink reads, and `gigachess`
         // 0.1.7 turned that from a two-way choice into a four-way one:
         //
@@ -251,7 +260,7 @@ impl<S: MoveSink> Walker<'_, S> {
         // tolerant, or the invariant that the lists mirror the board stops being
         // checked on every other move.
         if !mv.is_null() {
-            self.pieces.update(&before, us, mv)?;
+            self.pieces.update_known(us, mv, moving, target)?;
         }
         self.sink.played(&self.board);
         self.stats.total_plies += 1;
