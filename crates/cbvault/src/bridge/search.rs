@@ -1743,12 +1743,45 @@ fn deliver_replay_waves(
             .map(move |start| (start, start.saturating_add(REPLAY_BATCH - 1).min(last)))
     });
     let width = threads.max(1);
+    // One-thread replay needs no per-wave range or result container.
+    // Keep the same chunk size, cancellation boundaries and counter
+    // semantics, including work performed before a callback cancels.
+    if width == 1 {
+        loop {
+            if cancelled() {
+                total.complete = false;
+                break;
+            }
+            let Some(chunk) = chunks.next() else { break };
+            let part = replay(&chunk)?;
+            total.games += part.stats.games;
+            total.plies += part.stats.plies;
+            total.failures += part.stats.failures;
+            for hit in part.hits {
+                if cancelled() {
+                    total.complete = false;
+                    return Ok(total);
+                }
+                on_hit(hit);
+                total.hits += 1;
+            }
+            if part.cancelled || cancelled() {
+                total.complete = false;
+                return Ok(total);
+            }
+        }
+        return Ok(total);
+    }
+    // Reuse the wave allocation for parallel scans. Never reserve an
+    // unbounded caller-supplied thread count before discovering chunks.
+    let mut wave = Vec::new();
     loop {
         if cancelled() {
             total.complete = false;
             break;
         }
-        let wave: Vec<_> = chunks.by_ref().take(width).collect();
+        wave.clear();
+        wave.extend(chunks.by_ref().take(width));
         if wave.is_empty() {
             break;
         }
