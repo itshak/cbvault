@@ -20,7 +20,7 @@ use cbvault_format::error::{Error, Result};
 use cbvault_format::tables;
 use gigachess::{Board, Color, Move, Role, Square};
 
-use super::pieces::{KINDS, Pieces, to_cb};
+use super::pieces::{KINDS, Pieces, SourceHint, to_cb};
 use super::start::{Start, decode_start, from_cb_square, standard_board, start_board};
 
 /// Most variations open at once in a game. Each open one keeps a board and the
@@ -199,7 +199,7 @@ impl<S: MoveSink> Walker<'_, S> {
 
     /// Plays one move (`NULL_MOVE` is a null move); `code` names it in errors.
     #[inline(always)]
-    fn play(&mut self, mv: u16, code: u16) -> Result<()> {
+    fn play(&mut self, mv: u16, code: u16, hint: SourceHint) -> Result<()> {
         // `if`, not `bool::then_some`: the tuple is built eagerly, and building
         // it copies a `Board` plus the piece lists — 883M times over the
         // reference database, all but a handful discarded. A variation opens on
@@ -214,7 +214,7 @@ impl<S: MoveSink> Walker<'_, S> {
         // a pending double push, and advances the clocks and the move number.
         // What the sink sees is the same `0xffff` word it always saw.
         self.sink.play(&self.board, mv.word(), self.main);
-        let update = (!mv.is_null()).then(|| Pieces::prepare(&self.board, mv));
+        let update = (!mv.is_null()).then(|| Pieces::prepare_hint(&self.board, mv, hint));
         // Which make to use is exactly what the sink reads, and `gigachess`
         // 0.1.7 turned that from a two-way choice into a four-way one:
         //
@@ -345,7 +345,7 @@ impl<S: MoveSink> Walker<'_, S> {
 
     /// A one-byte compact code other than the markers.
     #[inline(always)]
-    fn by_code(&self, code: u8) -> Result<u16> {
+    fn by_code(&self, code: u8) -> Result<(u16, SourceHint)> {
         const KING: [(i8, i8); 8] = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)];
         const KNIGHT: [(i8, i8); 8] = [(2, 1), (1, 2), (-1, 2), (-2, 1), (-2, -1), (-1, -2), (1, -2), (2, -1)];
         const Q: [(i8, i8); 4] = [(0, 1), (1, 0), (1, 1), (1, -1)];
@@ -357,14 +357,14 @@ impl<S: MoveSink> Walker<'_, S> {
             (d.0 * s, d.1 * s)
         };
         let (kind, index, delta) = match code {
-            0 => return Ok(NULL_MOVE),
+            0 => return Ok((NULL_MOVE, SourceHint::Unknown)),
             1..=8 => {
                 let from = to_cb(self.board.king_square(us));
                 let mv = self.step(from, KING[(code - 1) as usize], None);
-                return self.ordinary(mv, u16::from(code));
+                return self.ordinary(mv, u16::from(code)).map(|word| (word, SourceHint::King));
             }
-            9 => return self.castle(true, u16::from(code)),
-            10 => return self.castle(false, u16::from(code)),
+            9 => return self.castle(true, u16::from(code)).map(|word| (word, SourceHint::King)),
+            10 => return self.castle(false, u16::from(code)).map(|word| (word, SourceHint::King)),
             11..=38 => (0, 0, line(code - 11, &Q)),
             39..=52 => (1, 0, line(code - 39, &R)),
             53..=66 => (1, 1, line(code - 53, &R)),
@@ -382,7 +382,7 @@ impl<S: MoveSink> Walker<'_, S> {
                 if mv.to().rank() == 0 || mv.to().rank() == 7 {
                     return Err(self.fail("a promotion in a one-byte move".into()));
                 }
-                return self.ordinary(mv, u16::from(code));
+                return self.ordinary(mv, u16::from(code)).map(|word| (word, SourceHint::Pawn(pawn)));
             }
             143..=170 => (0, 1, line(code - 143, &Q)),
             171..=198 => (0, 2, line(code - 171, &Q)),
@@ -395,6 +395,7 @@ impl<S: MoveSink> Walker<'_, S> {
             .get(index)
             .ok_or_else(|| self.fail(format!("no {:?} number {}", KINDS[kind], index + 1)))?;
         self.ordinary(self.step(from, delta, None), u16::from(code))
+            .map(|word| (word, SourceHint::Kind(kind as u8, index as u8)))
     }
 
     /// The compact stream: one-byte codes, two-byte moves after 235, 254 for a
@@ -422,12 +423,12 @@ impl<S: MoveSink> Walker<'_, S> {
                     let word = u16::from(self.translate(pair[0])) << 8 | u16::from(self.translate(pair[1]));
                     i += 2;
                     let mv = self.by_squares(word, chess960)?;
-                    self.play(mv, word)?;
+                    self.play(mv, word, SourceHint::Unknown)?;
                 }
                 237..=253 => return Err(self.fail(format!("code {v} is not used"))),
                 code => {
-                    let mv = self.by_code(code)?;
-                    self.play(mv, u16::from(code))?;
+                    let (mv, hint) = self.by_code(code)?;
+                    self.play(mv, u16::from(code), hint)?;
                 }
             }
         }
@@ -449,7 +450,7 @@ impl<S: MoveSink> Walker<'_, S> {
                 self.start_variation()?;
             }
             let mv = self.by_squares(word & 0x3fff, false)?;
-            self.play(mv, word)?;
+            self.play(mv, word, SourceHint::Unknown)?;
             if word & 0x4000 != 0 {
                 self.end_line()?;
             }

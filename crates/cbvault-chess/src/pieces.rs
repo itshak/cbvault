@@ -192,19 +192,38 @@ impl Pieces {
         self.pawns[us.index()].get(index)
     }
 
-    /// Captures only the facts needed for updating the lists, before the
-    /// checked move changes the board. No whole Board copy per ply.
+    /// Captures only the facts needed for updating the lists. Compact
+    /// codes already identify a moving piece slot, so retain that evidence
+    /// when the pre-move board confirms its role and color.
     #[inline(always)]
-    pub(crate) fn prepare(before: &Board, mv: Move) -> PieceUpdate {
+    pub(crate) fn prepare_hint(before: &Board, mv: Move, hint: SourceHint) -> PieceUpdate {
+        let us = before.turn();
         let to_bit = 1u64 << mv.to().index();
         let target = if before.occupied() & to_bit != 0 { before.piece_at(mv.to()) } else { None };
-        PieceUpdate { us: before.turn(), mv, moving: before.piece_at(mv.from()).map(|p| p.role), target }
+        let role = match hint {
+            SourceHint::Unknown => None,
+            SourceHint::King => Some(Role::King),
+            SourceHint::Pawn(_) => Some(Role::Pawn),
+            SourceHint::Kind(kind, _) => Some(KINDS[kind as usize]),
+        };
+        let confirmed = role.filter(|&role| before.piece_bb(us, role) & (1u64 << mv.from().index()) != 0);
+        let (moving, hint) = if confirmed.is_some() {
+            (confirmed, hint)
+        } else {
+            (before.piece_at(mv.from()).map(|p| p.role), SourceHint::Unknown)
+        };
+        PieceUpdate { us, mv, moving, target, hint }
+    }
+
+    #[cfg(test)]
+    fn prepare(before: &Board, mv: Move) -> PieceUpdate {
+        Self::prepare_hint(before, mv, SourceHint::Unknown)
     }
 
     /// Apply the captured facts only after the board accepts the move.
     #[inline(always)]
     pub(crate) fn apply(&mut self, update: PieceUpdate) -> Result<()> {
-        let PieceUpdate { us, mv, moving, target } = update;
+        let PieceUpdate { us, mv, moving, target, hint } = update;
         let (me, them) = (us.index(), us.other().index());
         let (from, to) = (to_cb(mv.from()), to_cb(mv.to()));
         if moving == Some(Role::King)
@@ -238,20 +257,37 @@ impl Pieces {
             }
         }
         let ok = match moving {
-            Some(Role::Pawn) => match self.pawns[me].position(from) {
-                Some(index) => match mv.promotion() {
-                    Some(role) => {
-                        self.pawns[me].0[index] = Pawns::ABSENT;
-                        kind_index(role).is_some_and(|k| self.kinds[me][k].push(to))
-                    }
-                    None => {
-                        self.pawns[me].0[index] = to;
+            Some(Role::Pawn) => {
+                let index = match hint {
+                    SourceHint::Pawn(index) if self.pawns[me].get(index as usize) == Some(from) => Some(index as usize),
+                    _ => self.pawns[me].position(from),
+                };
+                match index {
+                    Some(index) => match mv.promotion() {
+                        Some(role) => {
+                            self.pawns[me].0[index] = Pawns::ABSENT;
+                            kind_index(role).is_some_and(|k| self.kinds[me][k].push(to))
+                        }
+                        None => {
+                            self.pawns[me].0[index] = to;
+                            true
+                        }
+                    },
+                    None => false,
+                }
+            }
+            Some(role) => kind_index(role).is_none_or(|k| {
+                let slots = &mut self.kinds[me][k];
+                match hint {
+                    SourceHint::Kind(kind, index)
+                        if usize::from(kind) == k && slots.get(index as usize) == Some(from) =>
+                    {
+                        slots.sq[index as usize] = to;
                         true
                     }
-                },
-                None => false,
-            },
-            Some(role) => kind_index(role).is_none_or(|k| self.kinds[me][k].relocate(from, to)),
+                    _ => slots.relocate(from, to),
+                }
+            }),
             None => false,
         };
         ok.then_some(()).ok_or_else(|| lists("moving piece"))
@@ -324,11 +360,20 @@ impl Pieces {
 }
 
 /// Compact pre-move facts; never persisted and independent of board caches.
+#[derive(Clone, Copy)]
+pub(crate) enum SourceHint {
+    Unknown,
+    King,
+    Pawn(u8),
+    Kind(u8, u8),
+}
+
 pub(crate) struct PieceUpdate {
     us: Color,
     mv: Move,
     moving: Option<Role>,
     target: Option<gigachess::Piece>,
+    hint: SourceHint,
 }
 
 fn lists(what: &str) -> Error {
@@ -358,6 +403,27 @@ mod tests {
                     break;
                 }
                 rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+                for &candidate in &moves {
+                    let role = board.piece_at(candidate.from()).unwrap().role;
+                    let us = board.turn();
+                    let from = to_cb(candidate.from());
+                    let hint = match role {
+                        Role::King => SourceHint::King,
+                        Role::Pawn => actual.pawns[us.index()]
+                            .position(from)
+                            .map_or(SourceHint::Unknown, |i| SourceHint::Pawn(i as u8)),
+                        _ => kind_index(role)
+                            .and_then(|k| actual.kinds[us.index()][k].position(from).map(|i| (k, i)))
+                            .map_or(SourceHint::Unknown, |(k, i)| SourceHint::Kind(k as u8, i as u8)),
+                    };
+                    let mut oracle = actual;
+                    oracle.reference_update(&board, us, candidate).unwrap();
+                    for evidence in [hint, SourceHint::Unknown, SourceHint::Pawn(7), SourceHint::Kind(1, 2)] {
+                        let mut result = actual;
+                        result.apply(Pieces::prepare_hint(&board, candidate, evidence)).unwrap();
+                        assert_eq!(result, oracle);
+                    }
+                }
                 let mv = moves[(rng as usize) % moves.len()];
                 let facts = Pieces::prepare(&board, mv);
                 expected.reference_update(&board, board.turn(), mv).unwrap();
