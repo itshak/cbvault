@@ -1212,6 +1212,20 @@ fn nested_and_sibling_variation_persistence_in_both_generations() {
         };
         use cbvault::query::{NativeQuerySession, contracts as typed};
         let session = NativeQuerySession::new(db).unwrap();
+        #[derive(Debug, PartialEq, Eq)]
+        struct Destination(u32);
+        let mut delivered = 0;
+        let err = chessdb::BorrowedVariations::visit_variations(&session, GameId(1), &mut scratch, |_, line| {
+            assert!(!line.is_empty());
+            delivered += 1;
+            Err(Destination(91))
+        });
+        assert_eq!(delivered, 1);
+        assert!(matches!(err, Err(chessdb::read::VisitError::Visitor(Destination(91)))));
+        let err = chessdb::BorrowedVariations::visit_variations(&session, GameId(u64::MAX), &mut scratch, |_, _| {
+            Ok::<_, Destination>(())
+        });
+        assert!(matches!(err, Err(chessdb::read::VisitError::Driver(_))));
         let witnesses = |p: &FixturePosition| {
             let fragment = typed::FragmentCondition::new(p.look_for.clone());
             let window =

@@ -571,7 +571,7 @@ fn convert_parallel_v2(db: &Database, sink: &mut impl GameSink, threads: usize, 
     use std::sync::{Mutex, mpsc::sync_channel};
 
     let batch = if batch == 0 { DEFAULT_BATCH } else { batch };
-    let ranges = chunks(db.records(), batch);
+    let ranges = ChunkRanges::new(db.records(), batch);
     let mut stats = ConvertStats { complete: true, ..ConvertStats::default() };
     if ranges.is_empty() {
         return Ok(stats);
@@ -609,7 +609,7 @@ fn convert_parallel_v2(db: &Database, sink: &mut impl GameSink, threads: usize, 
                         break;
                     }
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        let (first, last) = ranges[idx];
+                        let (first, last) = ranges.at(idx);
                         chunk.decode(db, first, last, want_keys, cancelled);
                         (idx, chunk)
                     }));
@@ -925,7 +925,7 @@ pub fn convert_parallel(db: &Database, sink: &mut impl GameSink, threads: usize,
     }
     let batch = if batch == 0 { DEFAULT_BATCH } else { batch };
     let total = db.records();
-    let ranges = chunks(total, batch);
+    let ranges = ChunkRanges::new(total, batch);
     if ranges.is_empty() {
         return Ok(ConvertStats { complete: true, ..ConvertStats::default() });
     }
@@ -997,7 +997,7 @@ pub fn convert_parallel(db: &Database, sink: &mut impl GameSink, threads: usize,
                     let mut chunk = state.free.pop().expect("available chunk");
                     drop(state);
 
-                    let (first, last) = ranges[chunk_idx];
+                    let (first, last) = ranges.at(chunk_idx);
                     let decoded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         chunk.decode(db, first, last, want_annotations);
                     }));
@@ -1068,19 +1068,58 @@ pub fn convert_parallel(db: &Database, sink: &mut impl GameSink, threads: usize,
     Ok(writer.stats)
 }
 
-/// The chunks of the id space: `batch` records each, the last one short.
-fn chunks(total: u32, batch: u32) -> Vec<(u32, u32)> {
-    let mut out = Vec::new();
-    let mut first = 1u32;
-    while first <= total {
-        let last = first.saturating_add(batch - 1).min(total);
-        out.push((first, last));
-        if last == total {
-            break;
-        }
-        first = last + 1;
+/// A compact schedule: derive bounds only for admitted ordinals. No
+/// allocation proportional to record count, even for batch=1 or early stop.
+#[derive(Clone, Copy)]
+struct ChunkRanges {
+    total: u32,
+    batch: u32,
+    len: usize,
+}
+impl ChunkRanges {
+    fn new(total: u32, batch: u32) -> Self {
+        assert!(batch != 0);
+        Self { total, batch, len: total.div_ceil(batch) as usize }
     }
-    out
+    fn len(self) -> usize {
+        self.len
+    }
+    fn is_empty(self) -> bool {
+        self.len == 0
+    }
+    fn at(self, ordinal: usize) -> (u32, u32) {
+        assert!(ordinal < self.len);
+        // The ordinal is bounded by ceil(total/batch), so the widened
+        // product and inclusive end cannot overflow even at u32::MAX.
+        let first = ordinal as u64 * u64::from(self.batch) + 1;
+        let last = (first + u64::from(self.batch) - 1).min(u64::from(self.total));
+        (u32::try_from(first).expect("validated chunk start"), u32::try_from(last).expect("bounded chunk end"))
+    }
+}
+
+#[cfg(test)]
+mod schedule_tests {
+    use super::*;
+    #[test]
+    fn ordinal_schedule_matches_eager_ranges_and_handles_maximum_id() {
+        for total in 0..=257 {
+            for batch in 1..=32 {
+                let schedule = ChunkRanges::new(total, batch);
+                let expected: Vec<_> =
+                    (1..=total).step_by(batch as usize).map(|first| (first, total.min(first + batch - 1))).collect();
+                assert_eq!((0..schedule.len()).map(|i| schedule.at(i)).collect::<Vec<_>>(), expected);
+            }
+        }
+        for batch in [1, 2, 8192, u32::MAX] {
+            let schedule = ChunkRanges::new(u32::MAX, batch);
+            assert_eq!(schedule.at(0), (1, batch));
+            assert_eq!(schedule.at(schedule.len() - 1).1, u32::MAX);
+            if schedule.len() > 1 {
+                assert_eq!(schedule.at(schedule.len() - 2).1 + 1, schedule.at(schedule.len() - 1).0);
+            }
+        }
+        assert!(std::mem::size_of::<ChunkRanges>() <= 2 * std::mem::size_of::<usize>() + 8);
+    }
 }
 
 /// The writer stage: one thread, in id order, resolving names as it goes.
