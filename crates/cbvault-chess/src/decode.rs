@@ -138,6 +138,40 @@ fn mode(m: u8) -> Result<(&'static [u8; 256], bool, bool)> {
     }
 }
 
+// Keep diagnostic formatting out of each monomorphized replay loop.
+// These helpers execute only on the same rejected native moves as before.
+#[cold]
+#[inline(never)]
+fn illegal_move(what: GameRef, ply: u32, mv: Move, code: u16) -> Error {
+    let detail = if mv.is_null() {
+        "null move in check".to_string()
+    } else {
+        format!("illegal move {}-{} (word {code:#06x})", square_text(mv.from()), square_text(mv.to()))
+    };
+    Error::Move { game: what.id, ply, offset: what.offset, detail }
+}
+
+#[cold]
+#[inline(never)]
+fn own_piece(what: GameRef, ply: u32, mv: Move, word: u16) -> Error {
+    let detail = format!(
+        "the move {}-{} lands on a piece of the side to move (word {word:#06x})",
+        square_text(mv.from()),
+        square_text(mv.to())
+    );
+    Error::Move { game: what.id, ply, offset: what.offset, detail }
+}
+
+#[cold]
+#[inline(never)]
+fn missing_number(what: GameRef, ply: u32, kind: Option<Role>, index: usize) -> Error {
+    let detail = match kind {
+        Some(role) => format!("no {:?} number {}", role, index + 1),
+        None => format!("no pawn number {index}"),
+    };
+    Error::Move { game: what.id, ply, offset: what.offset, detail }
+}
+
 struct Walker<'v, S> {
     what: GameRef,
     sink: &'v mut S,
@@ -239,11 +273,7 @@ impl<S: MoveSink> Walker<'_, S> {
             (false, false) => self.board.play_fast(mv).map(|_| ()),
         };
         if res.is_err() {
-            return Err(self.fail(if mv.is_null() {
-                "null move in check".to_string()
-            } else {
-                format!("illegal move {}-{} (word {code:#06x})", square_text(mv.from()), square_text(mv.to()))
-            }));
+            return Err(illegal_move(self.what, self.stats.total_plies + 1, mv, code));
         }
         // A pass moves no piece, so the piece lists are unchanged and must not be
         // touched: `update` checks that the moving piece matches the board, and
@@ -335,11 +365,7 @@ impl<S: MoveSink> Walker<'_, S> {
     fn ordinary(&self, mv: Move, word: u16) -> Result<u16> {
         let us = self.board.turn();
         if self.board.occ_color(us) & (1u64 << mv.to().index()) != 0 {
-            return Err(self.fail(format!(
-                "the move {}-{} lands on a piece of the side to move (word {word:#06x})",
-                square_text(mv.from()),
-                square_text(mv.to())
-            )));
+            return Err(own_piece(self.what, self.stats.total_plies + 1, mv, word));
         }
         Ok(mv.word())
     }
@@ -377,8 +403,10 @@ impl<S: MoveSink> Walker<'_, S> {
                 let (pawn, how) = ((code - 111) / 4, (code - 111) % 4);
                 let f: i8 = if us == Color::White { 1 } else { -1 };
                 let delta = [(0, f), (0, 2 * f), (f, f), (-f, f)][how as usize];
-                let from =
-                    self.pieces.pawn(us, pawn as usize).ok_or_else(|| self.fail(format!("no pawn number {pawn}")))?;
+                let from = self
+                    .pieces
+                    .pawn(us, pawn as usize)
+                    .ok_or_else(|| missing_number(self.what, self.stats.total_plies + 1, None, pawn as usize))?;
                 let mv = self.step(from, delta, None);
                 if mv.to().rank() == 0 || mv.to().rank() == 7 {
                     return Err(self.fail("a promotion in a one-byte move".into()));
@@ -394,7 +422,7 @@ impl<S: MoveSink> Walker<'_, S> {
         };
         let from = self.pieces.kinds[us.index()][kind]
             .get(index)
-            .ok_or_else(|| self.fail(format!("no {:?} number {}", KINDS[kind], index + 1)))?;
+            .ok_or_else(|| missing_number(self.what, self.stats.total_plies + 1, Some(KINDS[kind]), index))?;
         self.ordinary(self.step(from, delta, None), u16::from(code))
     }
 
