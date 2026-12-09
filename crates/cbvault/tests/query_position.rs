@@ -994,6 +994,40 @@ fn custom_fen_null_moves_boundaries_and_mirror_switch_agree_across_generations()
     let db_cbh = Database::open(classic_temp.base()).expect("open cbh");
     let db_2cbh = Database::open(native_temp.base()).expect("open 2cbh");
 
+    // Independent expected numbering for custom starts and null moves,
+    // including the White null at move 10 and Black null at move 11.
+    for db in [&db_cbh, &db_2cbh] {
+        let session = NativeQuerySession::new(db).unwrap();
+        for (id, numbering, expected) in [
+            (1, MoveNumbering::Fen, vec![10, 11, 11]),
+            (2, MoveNumbering::Fen, vec![10, 10, 11, 11]),
+            (1, MoveNumbering::Relative, vec![1, 2, 2]),
+            (2, MoveNumbering::Relative, vec![1, 1, 2, 2]),
+        ] {
+            let mut demand = chessdb::events::EventDemand::default();
+            demand.action = true;
+            let mut observed = Vec::new();
+            let mut nulls = 0;
+            session
+                .visit_move_events(
+                    chessdb::GameId(id),
+                    q::VariationScope::AllVariations,
+                    numbering,
+                    demand,
+                    q::Cancellation::default(),
+                    |event| {
+                        event.validate(demand).unwrap();
+                        let mv = gigachess::Move::from_word(event.endpoint.next.unwrap());
+                        nulls += u32::from(mv.is_null());
+                        observed.push(event.move_number);
+                        Ok::<_, std::convert::Infallible>(())
+                    },
+                )
+                .unwrap();
+            assert_eq!(observed, expected);
+            assert_eq!(nulls, if id == 2 { 2 } else { 0 });
+        }
+    }
     let queries: Vec<(&str, FixtureCriteria, Vec<u32>)> = vec![
         // Black-to-move FEN numbering: 10...Kd8 is move 10, 11.e4 is move 11.
         (
@@ -1328,6 +1362,89 @@ fn nested_and_sibling_variation_persistence_in_both_generations() {
             |_| Err(Destination(92)),
         );
         assert!(matches!(err, Err(chessdb::read::VisitError::Visitor(Destination(92)))));
+        // A downstream crate can define a typed operation and request/response
+        // types without editing the common query API or the native planner.
+        use chessdb::extension::{
+            Descriptor, Effect, Extension, ExtensionOperation, QueryPredicate, SchemaId, Version,
+        };
+        struct EventCount;
+        const EVENT_COUNT: Descriptor = Descriptor::new(
+            "forceply.cbvault",
+            "test-event-count",
+            Version { major: 1, minor: 0, patch: 0 },
+            SchemaId::new("forceply.cbvault", "event-count-request", 1),
+            SchemaId::new("forceply.cbvault", "event-count-result", 1),
+            Effect::ReadOnly,
+        );
+        impl Extension for EventCount {
+            type Request = GameId;
+            type Response = u32;
+            const DESCRIPTOR: Descriptor = EVENT_COUNT;
+        }
+        struct Contributor<'a, 'db>(&'a NativeQuerySession<'db>);
+        impl ExtensionOperation<EventCount> for Contributor<'_, '_> {
+            type Error = NativeQueryError;
+            fn advertised(&self) -> Option<Descriptor> {
+                Some(EVENT_COUNT)
+            }
+            fn execute(&self, id: GameId) -> Result<u32, NativeQueryError> {
+                let mut n = 0;
+                self.0
+                    .visit_move_events(
+                        id,
+                        typed::VariationScope::AllVariations,
+                        MoveNumbering::Relative,
+                        EventDemand::default(),
+                        typed::Cancellation::default(),
+                        |_| {
+                            n += 1;
+                            Ok::<_, std::convert::Infallible>(())
+                        },
+                    )
+                    .map_err(|e| match e {
+                        chessdb::read::VisitError::Driver(e) => e,
+                        chessdb::read::VisitError::Visitor(v) => match v {},
+                    })?;
+                Ok(n)
+            }
+        }
+        assert_eq!(chessdb::extension::invoke::<EventCount, _>(&Contributor(&session), GameId(1)).unwrap(), 9);
+        struct NativeOnly;
+        impl QueryPredicate for NativeOnly {
+            type Parameters = u32;
+            const DESCRIPTOR: Descriptor = Descriptor::new(
+                "forceply.cbvault",
+                "test-event-membership",
+                Version { major: 1, minor: 0, patch: 0 },
+                SchemaId::new("forceply.cbvault", "event-count-threshold", 1),
+                SchemaId::new("forceply.cbvault", "truth", 1),
+                Effect::ReadOnly,
+            );
+            fn encode(n: &u32) -> chessdb::record::Result<Vec<u8>> {
+                Ok(n.to_le_bytes().to_vec())
+            }
+        }
+        let extension = chessdb::extension::Predicate::new::<NativeOnly>(&2).unwrap();
+        assert_eq!(extension.parameters(), &2u32.to_le_bytes());
+        let q = typed::Query::new(typed::Expr::atom(typed::RecordAtom::Extension(extension)));
+        assert!(typed::validate_capabilities(&q, &session.capabilities()).is_err());
+        let cancelled = std::sync::atomic::AtomicBool::new(false);
+        let stop = || cancelled.load(std::sync::atomic::Ordering::Relaxed);
+        let mut delivered = 0;
+        let err = session.visit_move_events(
+            GameId(1),
+            typed::VariationScope::AllVariations,
+            MoveNumbering::Relative,
+            EventDemand::default(),
+            typed::Cancellation(Some(&stop)),
+            |_| {
+                delivered += 1;
+                cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+                Ok::<_, Destination>(())
+            },
+        );
+        assert_eq!(delivered, 1);
+        assert!(matches!(err, Err(chessdb::read::VisitError::Driver(_))));
         let witnesses = |p: &FixturePosition| {
             let fragment = typed::FragmentCondition::new(p.look_for.clone());
             let window =
