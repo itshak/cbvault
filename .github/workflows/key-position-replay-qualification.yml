@@ -1,0 +1,77 @@
+name: Predicate-free position replay attribution
+on:
+  push:
+    branches: [experiment/key-position-replay]
+    paths: [".github/workflows/key-position-replay-qualification.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  correctness:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: rustup toolchain install 1.97.1 --profile minimal --component clippy
+      - run: cargo +1.97.1 clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - run: cargo +1.97.1 test --locked --workspace --all-features
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {tier: smoke, seed: 4824, suite: replay}
+          - {tier: rich, seed: 4824, suite: replay}
+          - {tier: standard, seed: 4824, suite: replay}
+          - {tier: scale, seed: 4824, suite: replay}
+    env:
+      TIER: ${{ matrix.tier }}
+      SEED: ${{ matrix.seed }}
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.97.1 --profile minimal
+      - name: Verify corpus and baseline
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          { rustc +1.97.1 -vV; uname -a; lscpu; git rev-parse HEAD; } > evidence/environment.txt
+          baseline=e2106f6355895f8d6dea5d75c926db8a87d226f1
+          git fetch --no-tags --depth=1 origin "$baseline"
+          git worktree add --detach "$RUNNER_TEMP/base" "$baseline"
+          git -C "$RUNNER_TEMP/base" rev-parse HEAD >> evidence/environment.txt
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > evidence/member-hashes.json
+          python3 - <<'VERIFY'
+          import json,os
+          expected=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]["members"]
+          assert json.load(open("evidence/member-hashes.json"))==expected
+          VERIFY
+          rm "$RUNNER_TEMP/fixture.tar.zst"
+      - name: Build identical workload source in each revision
+        run: |
+          set -euo pipefail
+          cmp crates/cbvault/examples/native_workload.rs "$RUNNER_TEMP/base/crates/cbvault/examples/native_workload.rs"
+          for arm in base head; do
+            work="$GITHUB_WORKSPACE"; [[ "$arm" == base ]] && work="$RUNNER_TEMP/base"
+            cp "$work/Cargo.lock" "evidence/$arm.lock"
+            mkdir "$RUNNER_TEMP/$arm-bin"
+            (cd "$work"; cargo +1.97.1 build --locked --release -p cbvault --example native_workload --target-dir "$RUNNER_TEMP/build-$arm")
+            cp "$RUNNER_TEMP/build-$arm/release/examples/native_workload" "$RUNNER_TEMP/$arm-bin/"
+            rm -rf "$RUNNER_TEMP/build-$arm"
+          done
+      - name: Paired A/A and A/B metadata and native workloads
+        run: |
+          python3 scripts/bench-corpus/original-native-pair.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --base "$RUNNER_TEMP/base-bin" --head "$RUNNER_TEMP/head-bin" --report evidence/report.json --repetitions 30 --seed "$SEED" --suite "${{ matrix.suite }}"
+      - name: Evaluate independent performance cells
+        run: python3 scripts/bench-corpus/original-native-gate.py evidence/report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: original-${{ matrix.suite }}-${{ matrix.tier }}
+          path: evidence/

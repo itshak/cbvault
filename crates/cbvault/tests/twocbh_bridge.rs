@@ -806,6 +806,10 @@ fn v2_early_stop_predicate_sees_current_hash_and_checkers() {
     assert_eq!(hits[0].ply, 3);
     assert_eq!(result.failures, 0);
     assert_eq!(result.plies, 3);
+    let mut plain_hits = Vec::new();
+    let plain = for_each_position_key(&db, &PositionQuery::of(board.zobrist()), 4, |h| plain_hits.push(h)).unwrap();
+    assert_eq!(plain, result);
+    assert_eq!(plain_hits, hits);
 }
 
 #[test]
