@@ -1,0 +1,65 @@
+name: Classic hot-path matched attribution
+on:
+  push:
+    branches: [experiment/classic-hotpath-attribution]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [smoke, standard, scale]
+        seed: [19471, 4824]
+    env:
+      TIER: ${{ matrix.tier }}
+      SEED: ${{ matrix.seed }}
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.97.1 --profile minimal
+      - name: Verify fixture and exact source arms
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          { git rev-parse HEAD; rustc +1.97.1 -vV; uname -a; lscpu; } > evidence/environment.txt
+          for pair in A:e2106f6355895f8d6dea5d75c926db8a87d226f1 I:a3b1da762ee865e103e9992fd5cf465dd1da2357 P:9bcefd8911be03c2ca8fde6ce2bab0e8e49a7fd4 B:524bfb29ae501cd4d1c61e6060e0618ffefc2f2f C:0876e5eb27af5b1e198483d9a708231dcd86ee32; do
+            arm="$(echo "$pair" | cut -d: -f1)"; rev="$(echo "$pair" | cut -d: -f2)"
+            git fetch --no-tags --depth=1 origin "$rev"
+            git worktree add --detach "$RUNNER_TEMP/$arm" "$rev"
+            echo "$arm $(git -C "$RUNNER_TEMP/$arm" rev-parse HEAD)" >> evidence/environment.txt
+            cmp crates/cbvault/examples/native_workload.rs "$RUNNER_TEMP/$arm/crates/cbvault/examples/native_workload.rs"
+            cp "$RUNNER_TEMP/$arm/Cargo.lock" "evidence/$arm.lock"
+          done
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > evidence/member-hashes.json
+          python3 - <<'VERIFY'
+          import json,os
+          expected=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]["members"]
+          assert json.load(open("evidence/member-hashes.json"))==expected
+          VERIFY
+          rm "$RUNNER_TEMP/fixture.tar.zst"
+      - name: Build each native worker independently
+        run: |
+          set -euo pipefail
+          for arm in A I P B C; do
+            mkdir "$RUNNER_TEMP/$arm-bin"
+            (cd "$RUNNER_TEMP/$arm"; cargo +1.97.1 build --locked --release -p cbvault --example native_workload --target-dir "$RUNNER_TEMP/build-$arm")
+            cp "$RUNNER_TEMP/build-$arm/release/examples/native_workload" "$RUNNER_TEMP/$arm-bin/"
+            rm -rf "$RUNNER_TEMP/build-$arm"
+          done
+      - name: Matched ordered-result and resource attribution
+        run: |
+          python3 scripts/bench-corpus/classic-hotpath-pair.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --base "$RUNNER_TEMP/A-bin" --integration "$RUNNER_TEMP/I-bin" --previous "$RUNNER_TEMP/P-bin" --piece-facts "$RUNNER_TEMP/B-bin" --name-cache "$RUNNER_TEMP/C-bin" --report evidence/report.json --repetitions 30 --seed "$SEED"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: classic-hotpath-${{ matrix.tier }}-${{ matrix.seed }}
+          path: evidence/
