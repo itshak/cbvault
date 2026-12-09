@@ -84,7 +84,7 @@ pub fn decode_v2_start(game: &GameMoves<'_>) -> Result<Start> {
 
 /// Converts a 16-bit 2CBH move word into a `gigachess::Move`, checking turn,
 /// piece placement, and captures against `board`.
-pub fn word_to_move(board: &Board, word: u16) -> Result<Move> {
+fn reference_word_to_move(board: &Board, word: u16) -> Result<Move> {
     if word == movetable::NULL_MOVE {
         return Ok(Move::NULL);
     }
@@ -221,6 +221,80 @@ pub fn word_to_move(board: &Board, word: u16) -> Result<Move> {
     }
 }
 
+// Compact normal-move projection: one 32-bit load replaces the
+// decoded enum, role conversions and move construction on the hot path.
+// The table is generated from the existing authoritative wire enumeration.
+const NORMAL_LIMIT: usize = 0xb129;
+const ROLES: [Role; 6] = [Role::King, Role::Queen, Role::Rook, Role::Bishop, Role::Knight, Role::Pawn];
+fn compact_moves() -> &'static [u32] {
+    static TABLE: std::sync::OnceLock<Vec<u32>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        (0..NORMAL_LIMIT as u16)
+            .map(|word| {
+                let Some(MoveWord::Normal { color, piece, from, to, captured, promotion }) = movetable::decode(word)
+                else {
+                    return 0;
+                };
+                let role = |p| match p {
+                    movetable::Piece::King => 0u32,
+                    movetable::Piece::Queen => 1,
+                    movetable::Piece::Rook => 2,
+                    movetable::Piece::Bishop => 3,
+                    movetable::Piece::Knight => 4,
+                    movetable::Piece::Pawn => 5,
+                };
+                let cap = match captured {
+                    Captured::Nothing => 0u32,
+                    Captured::Queen => 1,
+                    Captured::Rook => 2,
+                    Captured::Bishop => 3,
+                    Captured::Knight => 4,
+                    Captured::Pawn => 5,
+                    Captured::EnPassant => 6,
+                };
+                let mv = Move::new(Square(from), Square(to), promotion.map(|p| ROLES[role(p) as usize]));
+                u32::from(mv.word())
+                    | (u32::from(color == movetable::Color::Black) << 16)
+                    | (role(piece) << 17)
+                    | (cap << 20)
+                    | (1 << 23)
+            })
+            .collect()
+    })
+}
+
+#[inline]
+fn projected_word(board: &Board, word: u16, table: &[u32]) -> Result<Move> {
+    if let Some(&entry) = table.get(word as usize)
+        && entry != 0
+    {
+        let turn = if entry & (1 << 16) == 0 { Color::White } else { Color::Black };
+        let mv = Move::from_word(entry as u16);
+        let from = 1u64 << mv.from().index();
+        let to = 1u64 << mv.to().index();
+        let role = ROLES[((entry >> 17) & 7) as usize];
+        if board.turn() == turn && board.piece_bb(turn, role) & from != 0 && board.occ_color(turn) & to == 0 {
+            let cap = (entry >> 20) & 7;
+            let agrees = match cap {
+                0 => board.occupied() & to == 0,
+                6 => board.en_passant() == Some(mv.to()),
+                _ => board.piece_bb(turn.other(), ROLES[cap as usize]) & to != 0,
+            };
+            if agrees {
+                return Ok(mv);
+            }
+        }
+    }
+    // Null, castling, malformed words and all contradictions use the
+    // authoritative path, preserving exact error classifications/details.
+    reference_word_to_move(board, word)
+}
+
+/// Converts a 16-bit 2CBH move word, checking turn, encoded roles and captures.
+pub fn word_to_move(board: &Board, word: u16) -> Result<Move> {
+    projected_word(board, word, compact_moves())
+}
+
 /// Walks every line of a 2CBH move tree, checking each move and reporting it to `sink`.
 pub fn walk_v2(what: GameRef, game: &GameMoves<'_>, sink: &mut impl MoveSink) -> Result<TreeStats> {
     let start = decode_v2_start(game)?;
@@ -236,6 +310,7 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
     let mut main = true;
     let mut ended = false;
     let mut words = game.tree_slice().as_chunks::<2>().0.iter();
+    let table = compact_moves();
 
     while let Some(bytes) = words.next() {
         if ended {
@@ -277,7 +352,7 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
             }
             w => {
                 let ply = stats.total_plies + 1;
-                let mv = word_to_move(&board, w).map_err(|e| Error::Move {
+                let mv = projected_word(&board, w, table).map_err(|e| Error::Move {
                     game: what.id,
                     ply,
                     offset: what.offset,
@@ -326,4 +401,30 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
     }
 
     Ok(stats)
+}
+
+#[cfg(test)]
+mod compact_projection_tests {
+    use super::*;
+    #[test]
+    fn all_wire_words_match_original_decoder_on_diverse_boards() {
+        let boards = [
+            Board::startpos(),
+            gigachess::fen::parse_fen("rnbqkbnr/pppp1ppp/8/4p3/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2").unwrap(),
+            gigachess::fen::parse_fen("r3k2r/ppp2ppp/8/3pP3/8/8/PPP2PPP/R3K2R w KQkq d6 0 20").unwrap(),
+            gigachess::fen::parse_fen("4k3/P6p/8/3q4/4R3/8/p6P/4K3 b - - 0 42").unwrap(),
+            start_board(&Start::Chess960(37)).unwrap(),
+        ];
+        for board in &boards {
+            for word in 0..=u16::MAX {
+                assert_eq!(
+                    word_to_move(board, word).map_err(|e| e.to_string()),
+                    reference_word_to_move(board, word).map_err(|e| e.to_string()),
+                    "word {word:04x}, board {}",
+                    board.to_fen()
+                );
+            }
+        }
+        assert_eq!(compact_moves().len(), NORMAL_LIMIT);
+    }
 }
