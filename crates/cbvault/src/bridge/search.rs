@@ -1337,6 +1337,29 @@ fn classic_search_name<'db>(
     Ok(name)
 }
 
+// A small bounded per-chunk cache of borrowed names. Unlike an owned
+// dictionary this does not allocate, decode or copy physical name bytes.
+struct MappedNames<'db> {
+    slots: [Option<(u32, Name<'db>)>; 128],
+}
+impl<'db> MappedNames<'db> {
+    fn new() -> Self {
+        Self { slots: [None; 128] }
+    }
+    #[inline]
+    fn get(&mut self, entities: &'db Entities, entity: Entity, id: u32) -> Result<Name<'db>> {
+        let slot = &mut self.slots[id as usize & 127];
+        if let Some((key, name)) = *slot
+            && key == id
+        {
+            return Ok(name);
+        }
+        let name = entities.name(entity, id)?.unwrap_or(BLANK);
+        *slot = Some((id, name));
+        Ok(name)
+    }
+}
+
 // Positioned native entities require I/O and owned UTF-8. Retain the
 // decoded fields once per entity per chunk; mapped names stay zero-copy.
 fn native_search_name<'db>(
@@ -1416,33 +1439,33 @@ fn scan_ranges_predicate<'db>(
             let mut tournaments = HashMap::new();
             let players_mapped = entities.name_is_mapped(Entity::Player);
             let tournaments_mapped = entities.name_is_mapped(Entity::Tournament);
-            let mut last_event: Option<(u32, EntityName<'db>)> = None;
+            let mut mapped_players = MappedNames::new();
+            let mut mapped_events = MappedNames::new();
             for header in batch.by_ref() {
                 if !predicate.accepts(header.id(), &header) {
                     continue;
                 }
-                // Consecutive records frequently share a tournament. Use
-                // a single bounded memo for the mapped namebase; positioned
-                // names already have a per-chunk dictionary cache.
+                // Per-chunk borrowed cache for repeated entities. Positioned
+                // names retain the existing per-chunk owned dictionary.
                 let event_id = header.tournament();
                 let event = if tournaments_mapped {
-                    match &last_event {
-                        Some((id, name)) if *id == event_id => name.clone(),
-                        _ => {
-                            let name =
-                                classic_search_name(entities, Entity::Tournament, event_id, &mut tournaments, true)?;
-                            last_event = Some((event_id, name.clone()));
-                            name
-                        }
-                    }
+                    EntityName::classic(Name::of(mapped_events.get(entities, Entity::Tournament, event_id)?.last()))
                 } else {
                     classic_search_name(entities, Entity::Tournament, event_id, &mut tournaments, false)?
                 };
                 out.push(Match {
                     id: header.id(),
                     header: GameHeaderRef::from(header),
-                    white: classic_search_name(entities, Entity::Player, header.white(), &mut players, players_mapped)?,
-                    black: classic_search_name(entities, Entity::Player, header.black(), &mut players, players_mapped)?,
+                    white: if players_mapped {
+                        EntityName::classic(mapped_players.get(entities, Entity::Player, header.white())?)
+                    } else {
+                        classic_search_name(entities, Entity::Player, header.white(), &mut players, false)?
+                    },
+                    black: if players_mapped {
+                        EntityName::classic(mapped_players.get(entities, Entity::Player, header.black())?)
+                    } else {
+                        classic_search_name(entities, Entity::Player, header.black(), &mut players, false)?
+                    },
                     event,
                 });
             }
