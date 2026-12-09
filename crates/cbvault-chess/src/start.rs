@@ -9,7 +9,7 @@
 //!
 //! Ported from `cbformat`'s `cbh/moves.rs` and `replay/mod.rs` (MIT,
 //! `oschess-cb-bridge` @ `ca9e8f8e`); re-based on `gigachess`: positions are
-//! built from Shredder-FEN through `gigachess::fen`, and the Chess960
+//! built directly from checked Board96 fields, and the Chess960
 //! numbering is generated here so that a record's stored position can be
 //! checked against the position its number names. See `docs/provenance.md`.
 
@@ -284,15 +284,10 @@ pub struct StartCache {
     boards: std::collections::HashMap<Start, Board>,
 }
 
-/// The standard board, built once per process: `Board` is `Copy`, so handing
-/// out a copy uses GigaChess’s current compact board layout, while `gigachess`'s `Board::startpos()`
-/// parses a FEN string on every call.
+// Keep the historically qualified standard-start access path for now.
 static STANDARD: std::sync::OnceLock<Board> = std::sync::OnceLock::new();
 
-/// The standard board, built once per process. `gigachess`'s
-/// `Board::startpos()` parses a FEN string on every call, which a walk over
-/// millions of games — and a whole-database export, which starts a board per
-/// game — would pay for every game (`pgn-export-sota-performance` task 4.1).
+/// Standard board using GigaChess's immutable start position.
 #[inline]
 pub fn standard_board() -> Board {
     *STANDARD.get_or_init(Board::startpos)
@@ -375,7 +370,7 @@ fn setup_board(setup: &Setup, ep_file: Option<u8>) -> Result<Board> {
         castling_rooks: rooks,
         turn: setup.side_to_move,
         rights,
-        ep: usable_ep(setup, ep_file).unwrap_or(64),
+        ep: usable_ep(setup, ep_file).unwrap_or(gigachess::types::NO_EP),
         halfmove: 0,
         fullmove: setup.move_number.max(1),
         chess960: setup.chess960,
