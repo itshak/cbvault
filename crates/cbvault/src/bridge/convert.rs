@@ -1097,31 +1097,6 @@ impl ChunkRanges {
     }
 }
 
-#[cfg(test)]
-mod schedule_tests {
-    use super::*;
-    #[test]
-    fn ordinal_schedule_matches_eager_ranges_and_handles_maximum_id() {
-        for total in 0..=257 {
-            for batch in 1..=32 {
-                let schedule = ChunkRanges::new(total, batch);
-                let expected: Vec<_> =
-                    (1..=total).step_by(batch as usize).map(|first| (first, total.min(first + batch - 1))).collect();
-                assert_eq!((0..schedule.len()).map(|i| schedule.at(i)).collect::<Vec<_>>(), expected);
-            }
-        }
-        for batch in [1, 2, 8192, u32::MAX] {
-            let schedule = ChunkRanges::new(u32::MAX, batch);
-            assert_eq!(schedule.at(0), (1, batch));
-            assert_eq!(schedule.at(schedule.len() - 1).1, u32::MAX);
-            if schedule.len() > 1 {
-                assert_eq!(schedule.at(schedule.len() - 2).1 + 1, schedule.at(schedule.len() - 1).0);
-            }
-        }
-        assert!(std::mem::size_of::<ChunkRanges>() <= 2 * std::mem::size_of::<usize>() + 8);
-    }
-}
-
 /// The writer stage: one thread, in id order, resolving names as it goes.
 ///
 /// The names are resolved here rather than in the workers, because the writer
@@ -1204,4 +1179,29 @@ fn span_str(text: &str, span: (u32, u32)) -> Option<&str> {
     let at = span.0 as usize;
     let end = at.saturating_add(span.1 as usize);
     (span.1 != 0).then(|| &text[at..end])
+}
+
+#[cfg(test)]
+mod schedule_tests {
+    use super::*;
+    #[test]
+    fn ordinal_schedule_matches_eager_ranges_and_handles_maximum_id() {
+        for total in 0..=257 {
+            for batch in 1..=32 {
+                let schedule = ChunkRanges::new(total, batch);
+                let expected: Vec<_> =
+                    (1..=total).step_by(batch as usize).map(|first| (first, total.min(first + batch - 1))).collect();
+                assert_eq!((0..schedule.len()).map(|i| schedule.at(i)).collect::<Vec<_>>(), expected);
+            }
+        }
+        for batch in [1, 2, 8192, u32::MAX] {
+            let schedule = ChunkRanges::new(u32::MAX, batch);
+            assert_eq!(schedule.at(0), (1, batch));
+            assert_eq!(schedule.at(schedule.len() - 1).1, u32::MAX);
+            if schedule.len() > 1 {
+                assert_eq!(schedule.at(schedule.len() - 2).1 + 1, schedule.at(schedule.len() - 1).0);
+            }
+        }
+        assert!(std::mem::size_of::<ChunkRanges>() <= 2 * std::mem::size_of::<usize>() + 8);
+    }
 }
