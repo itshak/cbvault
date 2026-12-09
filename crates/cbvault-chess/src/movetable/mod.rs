@@ -265,7 +265,14 @@ pub fn decode(word: u16) -> Option<MoveWord> {
     match word {
         NULL_MOVE => Some(MoveWord::Null),
         0 => None,
-        w if w < FIRST_CASTLE_960 => Some(table()[w as usize]),
+        w if w < FIRST_CASTLE => Some(table()[w as usize]),
+        w if w < FIRST_CASTLE_960 => {
+            let k = w - FIRST_CASTLE;
+            Some(MoveWord::Castle {
+                color: if k < 2 { Color::White } else { Color::Black },
+                side: if k % 2 == 0 { CastleSide::Long } else { CastleSide::Short },
+            })
+        }
         w if w < FIRST_PIECE_WORD => {
             let n = w - FIRST_CASTLE_960;
             let (position, k) = (n / 4, n % 4);

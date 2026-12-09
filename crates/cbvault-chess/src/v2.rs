@@ -224,43 +224,12 @@ fn reference_word_to_move(board: &Board, word: u16) -> Result<Move> {
 // Compact normal-move projection: one 32-bit load replaces the
 // decoded enum, role conversions and move construction on the hot path.
 // The table is generated from the existing authoritative wire enumeration.
-const NORMAL_LIMIT: usize = 0xb129;
 const ROLES: [Role; 6] = [Role::King, Role::Queen, Role::Rook, Role::Bishop, Role::Knight, Role::Pawn];
+include!(concat!(env!("OUT_DIR"), "/compact_moves.rs"));
+
+#[inline]
 fn compact_moves() -> &'static [u32] {
-    static TABLE: std::sync::OnceLock<Vec<u32>> = std::sync::OnceLock::new();
-    TABLE.get_or_init(|| {
-        (0..NORMAL_LIMIT as u16)
-            .map(|word| {
-                let Some(MoveWord::Normal { color, piece, from, to, captured, promotion }) = movetable::decode(word)
-                else {
-                    return 0;
-                };
-                let role = |p| match p {
-                    movetable::Piece::King => 0u32,
-                    movetable::Piece::Queen => 1,
-                    movetable::Piece::Rook => 2,
-                    movetable::Piece::Bishop => 3,
-                    movetable::Piece::Knight => 4,
-                    movetable::Piece::Pawn => 5,
-                };
-                let cap = match captured {
-                    Captured::Nothing => 0u32,
-                    Captured::Queen => 1,
-                    Captured::Rook => 2,
-                    Captured::Bishop => 3,
-                    Captured::Knight => 4,
-                    Captured::Pawn => 5,
-                    Captured::EnPassant => 6,
-                };
-                let mv = Move::new(Square(from), Square(to), promotion.map(|p| ROLES[role(p) as usize]));
-                u32::from(mv.word())
-                    | (u32::from(color == movetable::Color::Black) << 16)
-                    | (role(piece) << 17)
-                    | (cap << 20)
-                    | (1 << 23)
-            })
-            .collect()
-    })
+    &COMPACT_MOVES
 }
 
 #[inline]
@@ -425,6 +394,19 @@ mod compact_projection_tests {
                 );
             }
         }
-        assert_eq!(compact_moves().len(), NORMAL_LIMIT);
+        assert_eq!(compact_moves().len(), 0xb129);
+        for (word, &entry) in compact_moves().iter().enumerate().skip(1) {
+            let Some(MoveWord::Normal { from, to, promotion, .. }) = movetable::decode(word as u16) else {
+                panic!("normal table entry {word}");
+            };
+            let role = promotion.map(|p| match p {
+                movetable::Piece::Queen => Role::Queen,
+                movetable::Piece::Rook => Role::Rook,
+                movetable::Piece::Bishop => Role::Bishop,
+                movetable::Piece::Knight => Role::Knight,
+                _ => panic!("invalid promotion"),
+            });
+            assert_eq!(entry as u16, Move::new(Square(from), Square(to), role).word());
+        }
     }
 }
