@@ -304,7 +304,12 @@ impl Archive {
     /// caller can discard them as a unit.
     pub fn decode_into(&self, member: &Member, out: &mut Vec<u8>, scratch: &mut Scratch) -> Result<Report> {
         let stream = self.stream(member)?;
-        codec::decode(member, &stream, out, scratch)
+        let start = out.len();
+        let result = codec::decode(member, &stream, out, scratch);
+        if result.is_err() {
+            out.truncate(start);
+        }
+        result
     }
 
     /// Whether every block of `member`'s stream names a mode this build decodes.

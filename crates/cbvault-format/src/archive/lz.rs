@@ -82,13 +82,14 @@ const RUN_BASE: usize = 3;
 /// # Panics
 ///
 /// Never.
-pub fn decode(name: &str, input: &[u8], out: &mut Vec<u8>, block_at: u64) -> Result<()> {
+pub fn decode(name: &str, input: &[u8], out: &mut Vec<u8>, block_at: u64, limit: usize) -> Result<()> {
     let mut at = 0usize;
 
     while at < input.len() {
         // A control word needs two bytes. A single byte left over at the very
         // end is consumed as a final literal, which is what §5.3 specifies.
         let Some(head) = input.get(at..at + 2) else {
+            super::codec::reserve_output(name, out, 1, limit, block_at)?;
             out.push(input[at]);
             break;
         };
@@ -101,6 +102,7 @@ pub fn decode(name: &str, input: &[u8], out: &mut Vec<u8>, block_at: u64) -> Res
         let leading = control.leading_zeros() as usize;
         if leading > 0 {
             let run = leading.min(input.len() - at);
+            super::codec::reserve_output(name, out, run, limit, block_at)?;
             out.extend_from_slice(input.get(at..at + run).unwrap_or_default());
             at += run;
             if run < leading {
@@ -132,6 +134,7 @@ pub fn decode(name: &str, input: &[u8], out: &mut Vec<u8>, block_at: u64) -> Res
             // only by whether its byte exists, never by the group.
             let Some(&tag_or_literal) = input.get(at) else { break 'tokens };
             if control & (1 << bit) == 0 {
+                super::codec::reserve_output(name, out, 1, limit, block_at)?;
                 out.push(tag_or_literal);
                 at += 1;
                 continue;
@@ -146,24 +149,27 @@ pub fn decode(name: &str, input: &[u8], out: &mut Vec<u8>, block_at: u64) -> Res
                 0 => {
                     let Some(&byte) = input.get(at) else { break 'tokens };
                     at += 1;
+                    super::codec::reserve_output(name, out, low + RUN_BASE, limit, block_at)?;
                     out.resize(out.len() + low + RUN_BASE, byte);
                 }
                 1 => {
                     let (Some(&b1), Some(&b2)) = (input.get(at), input.get(at + 1)) else { break 'tokens };
                     at += 2;
-                    out.resize(out.len() + low + (usize::from(b1) << 4) + LONG_RUN_BASE, b2);
+                    let n = low + (usize::from(b1) << 4) + LONG_RUN_BASE;
+                    super::codec::reserve_output(name, out, n, limit, block_at)?;
+                    out.resize(out.len() + n, b2);
                 }
                 2 => {
                     let (Some(&b1), Some(&b2)) = (input.get(at), input.get(at + 1)) else { break 'tokens };
                     at += 2;
                     let offset = (usize::from(b1) << 4) + low + REF_BASE;
-                    copy_back(name, out, offset, usize::from(b2) + LONG_REF_BASE, block_at)?;
+                    copy_back(name, out, offset, usize::from(b2) + LONG_REF_BASE, block_at, limit)?;
                 }
                 _ => {
                     let Some(&b1) = input.get(at) else { break 'tokens };
                     at += 1;
                     let offset = (usize::from(b1) << 4) + low + REF_BASE;
-                    copy_back(name, out, offset, usize::from(high), block_at)?;
+                    copy_back(name, out, offset, usize::from(high), block_at, limit)?;
                 }
             }
         }
@@ -183,17 +189,16 @@ pub fn decode(name: &str, input: &[u8], out: &mut Vec<u8>, block_at: u64) -> Res
 /// already produced, so the fast path is the only one real data takes. It is
 /// written so that malformed input repeats the window instead of panicking.
 #[inline]
-fn copy_back(name: &str, out: &mut Vec<u8>, offset: usize, len: usize, block_at: u64) -> Result<()> {
+fn copy_back(name: &str, out: &mut Vec<u8>, offset: usize, len: usize, block_at: u64, limit: usize) -> Result<()> {
     let Some(from) = out.len().checked_sub(offset) else {
         return Err(Error::Truncated { member: name.to_owned(), at: block_at, needed: offset, have: out.len() });
     };
+    super::codec::reserve_output(name, out, len, limit, block_at)?;
     let avail = out.len() - from;
     if len <= avail {
-        out.reserve(len);
         out.extend_from_within(from..from + len);
         return Ok(());
     }
-    out.reserve(len);
     out.extend_from_within(from..out.len());
     let mut done = avail;
     while done < len {

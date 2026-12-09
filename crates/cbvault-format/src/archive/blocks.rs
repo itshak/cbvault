@@ -270,7 +270,7 @@ mod tests {
     fn a_literal_only_lz_stream_decodes_to_its_text() {
         for text in [&b"x"[..], b"the quick brown fox", &[7u8; 40][..]] {
             let mut out = Vec::new();
-            lz::decode("t", &lz_literals(text), &mut out, 0).unwrap();
+            lz::decode("t", &lz_literals(text), &mut out, 0, usize::MAX).unwrap();
             assert_eq!(out, text, "{text:?}");
         }
     }
@@ -283,7 +283,7 @@ mod tests {
         // asserting that the decoder accepts a table the format forbids.
         for text in [&b"AB"[..], b"ABABAB", b"hello hello hello", &[0u8, 1, 2, 3, 0, 255][..]] {
             let mut out = Vec::new();
-            huffman::decode("t", &huffman_block(text), &mut out, &mut Table::new(), 0).unwrap();
+            huffman::decode("t", &huffman_block(text), &mut out, &mut Table::new(), 0, usize::MAX).unwrap();
             assert_eq!(out, text, "{text:?}");
         }
     }
@@ -294,7 +294,7 @@ mod tests {
         // the end of the padded group rather than from the last literal asked
         // for. Sixteen back from there is the sixth literal onward.
         let mut out = Vec::new();
-        lz::decode("t", &lz_backref(b"abcdefgh", 16, 6), &mut out, 0).unwrap();
+        lz::decode("t", &lz_backref(b"abcdefgh", 16, 6), &mut out, 0, usize::MAX).unwrap();
         assert_eq!(out.len(), 22);
         assert_eq!(&out[..16], b"abcdefghhhhhhhhh");
         assert_eq!(&out[16..], b"abcdef");
@@ -307,7 +307,7 @@ mod tests {
         // is the last ten of the padded group, and the copy runs past the end of
         // the output into the bytes it is writing.
         let mut long = Vec::new();
-        lz::decode("t", &lz_backref(b"abcdefghij", 10, 40), &mut long, 0).unwrap();
+        lz::decode("t", &lz_backref(b"abcdefghij", 10, 40), &mut long, 0, usize::MAX).unwrap();
         assert_eq!(long.len(), 56);
         assert_eq!(&long[..16], b"abcdefghijjjjjjj");
         assert_eq!(&long[16..], b"ghijjjjjjjghijjjjjjjghijjjjjjjghijjjjjjj");
