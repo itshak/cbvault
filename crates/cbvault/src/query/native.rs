@@ -2350,29 +2350,13 @@ impl chessdb::BorrowedMainline for NativeQuerySession<'_> {
 }
 impl chessdb::BorrowedVariations for NativeQuerySession<'_> {
     type Scratch = crate::bridge::GameBuf;
-    fn visit_variations(
+    fn visit_variations<V>(
         &self,
         id: GameId,
         scratch: &mut Self::Scratch,
-        mut visit: impl FnMut(&[u32], chessdb::VariationLine<'_>) -> Result<()>,
-    ) -> Result<()> {
-        self.read_cancel().check()?;
-        let mut failure = None;
-        let result = self.db.visit_variations(id, scratch, |path, line| {
-            if let Err(e) = self.read_cancel().check() {
-                failure = Some(e.into());
-                return Err(Error::corrupt(self.db.base(), 0, "cancelled visitor"));
-            }
-            visit(path, line).map_err(|e| {
-                failure = Some(e);
-                Error::corrupt(self.db.base(), 0, "visitor stopped")
-            })
-        });
-        if let Some(e) = failure {
-            return Err(e);
-        }
-        result?;
-        self.read_cancel().check()?;
-        Ok(())
+        visit: impl FnMut(&[u32], chessdb::VariationLine<'_>) -> std::result::Result<(), V>,
+    ) -> std::result::Result<(), chessdb::read::VisitError<Self::Error, V>> {
+        let cancelled = || self.read_cancel().check().is_err();
+        self.db.visit_variations_typed(id, scratch, visit, q::Cancellation(Some(&cancelled)))
     }
 }

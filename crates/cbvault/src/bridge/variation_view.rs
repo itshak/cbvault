@@ -2,38 +2,64 @@
 use super::{Database, GameBuf, GameHeaderRef, search::SelectedReplay};
 use cbvault_chess::decode::MoveSink;
 use cbvault_format::{error::Error, game::RecordKind};
-use chessdb::{GameId, VariationLine};
+use chessdb::{GameId, VariationLine, read::VisitError};
 use gigachess::Board;
 use std::path::Path;
 
 type Result<T> = std::result::Result<T, Error>;
 
-struct Lines<'a, F> {
+// Keep native and consumer failure domains distinct throughout traversal.
+enum LineFailure<V> {
+    Driver(Error),
+    Visitor(V),
+}
+impl<V> From<Error> for LineFailure<V> {
+    fn from(e: Error) -> Self {
+        Self::Driver(e)
+    }
+}
+impl LineFailure<Error> {
+    fn native(self) -> Error {
+        match self {
+            Self::Driver(e) | Self::Visitor(e) => e,
+        }
+    }
+}
+impl<V> LineFailure<V> {
+    fn canonical(self) -> VisitError<crate::query::NativeQueryError, V> {
+        match self {
+            Self::Driver(e) => VisitError::Driver(e.into()),
+            Self::Visitor(e) => VisitError::Visitor(e),
+        }
+    }
+}
+
+struct Lines<'a, F, V> {
     base: &'a Path,
     words: &'a mut Vec<u16>,
     visit: F,
     path: Vec<u32>,
     pending: Vec<Vec<u32>>,
     local: u32,
-    error: Option<Error>,
+    error: Option<LineFailure<V>>,
     cancel: chessdb::query::Cancellation<'a>,
     include_mainline: bool,
 }
-impl<F: FnMut(&[u32], VariationLine<'_>) -> Result<()>> Lines<'_, F> {
+impl<V, F: FnMut(&[u32], VariationLine<'_>) -> std::result::Result<(), V>> Lines<'_, F, V> {
     fn fail(&mut self, reason: &str) {
-        self.error = Some(Error::corrupt(self.base, 0, reason));
+        self.error = Some(LineFailure::Driver(Error::corrupt(self.base, 0, reason)));
     }
     fn emit(&mut self) {
         if self.error.is_none()
             && (self.include_mainline || !self.path.is_empty())
             && let Err(e) = (self.visit)(&self.path, VariationLine::from_words(self.words))
         {
-            self.error = Some(e);
+            self.error = Some(LineFailure::Visitor(e));
         }
         self.words.clear();
     }
 }
-impl<F: FnMut(&[u32], VariationLine<'_>) -> Result<()>> MoveSink for Lines<'_, F> {
+impl<V, F: FnMut(&[u32], VariationLine<'_>) -> std::result::Result<(), V>> MoveSink for Lines<'_, F, V> {
     fn play(&mut self, _: &Board, mv: u16, _: bool) {
         if let Some(n) = self.local.checked_add(1) {
             self.local = n;
@@ -142,6 +168,23 @@ impl Database {
         self.walk_header_lines(h, scratch, visit, cancel, include_mainline)
     }
 
+    pub(crate) fn visit_variations_typed<V>(
+        &self,
+        id: GameId,
+        scratch: &mut GameBuf,
+        visit: impl FnMut(&[u32], VariationLine<'_>) -> std::result::Result<(), V>,
+        cancel: chessdb::query::Cancellation<'_>,
+    ) -> std::result::Result<(), VisitError<crate::query::NativeQueryError, V>> {
+        let driver = |e: Error| VisitError::Driver(e.into());
+        cancel.check().map_err(|e| VisitError::Driver(e.into()))?;
+        let native =
+            u32::try_from(id).map_err(|_| driver(Error::corrupt(self.base(), 0, "record id outside native range")))?;
+        let h = self.header_ref(native).map_err(driver)?;
+        self.walk_header_lines_typed(h, scratch, visit, cancel, false).map_err(LineFailure::canonical)?;
+        cancel.check().map_err(|e| VisitError::Driver(e.into()))?;
+        Ok(())
+    }
+
     fn walk_header_lines(
         &self,
         h: GameHeaderRef<'_>,
@@ -150,8 +193,19 @@ impl Database {
         cancel: chessdb::query::Cancellation<'_>,
         include_mainline: bool,
     ) -> Result<Board> {
+        self.walk_header_lines_typed(h, scratch, visit, cancel, include_mainline).map_err(LineFailure::native)
+    }
+
+    fn walk_header_lines_typed<V>(
+        &self,
+        h: GameHeaderRef<'_>,
+        scratch: &mut GameBuf,
+        visit: impl FnMut(&[u32], VariationLine<'_>) -> std::result::Result<(), V>,
+        cancel: chessdb::query::Cancellation<'_>,
+        include_mainline: bool,
+    ) -> std::result::Result<Board, LineFailure<V>> {
         if h.is_deleted() || !matches!(h.kind(), RecordKind::Game | RecordKind::Analysis) {
-            return Err(Error::corrupt(self.base(), 0, "record not eligible for variation access"));
+            return Err(Error::corrupt(self.base(), 0, "record not eligible for variation access").into());
         }
         scratch.variation_words.clear();
         let mut sink = Lines {
