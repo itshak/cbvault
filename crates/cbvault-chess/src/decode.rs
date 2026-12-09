@@ -214,8 +214,7 @@ impl<S: MoveSink> Walker<'_, S> {
         // a pending double push, and advances the clocks and the move number.
         // What the sink sees is the same `0xffff` word it always saw.
         self.sink.play(&self.board, mv.word(), self.main);
-        let before = self.board;
-        let us = before.turn();
+        let update = (!mv.is_null()).then(|| Pieces::prepare(&self.board, mv));
         // Which make to use is exactly what the sink reads, and `gigachess`
         // 0.1.7 turned that from a two-way choice into a four-way one:
         //
@@ -250,8 +249,8 @@ impl<S: MoveSink> Walker<'_, S> {
         // the null word names no piece. It also has to be skipped, not made
         // tolerant, or the invariant that the lists mirror the board stops being
         // checked on every other move.
-        if !mv.is_null() {
-            self.pieces.update(&before, us, mv)?;
+        if let Some(update) = update {
+            self.pieces.apply(update)?;
         }
         self.sink.played(&self.board);
         self.stats.total_plies += 1;

@@ -18,7 +18,7 @@ use super::start::from_cb_square;
 pub(crate) const KINDS: [Role; 4] = [Role::Queen, Role::Rook, Role::Bishop, Role::Knight];
 
 /// The pieces of one kind of one side, by ChessBase square, in encoding order.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Kind {
     sq: [u8; 10],
     len: u8,
@@ -104,7 +104,7 @@ impl Pawns {
 
 /// Queens, rooks, bishops and knights in encoding order, and the pawns by
 /// their fixed numbers, for both sides.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Pieces {
     pub(crate) kinds: [[Kind; 4]; 2],
     pawns: [Pawns; 2],
@@ -192,9 +192,74 @@ impl Pieces {
         self.pawns[us.index()].get(index)
     }
 
-    /// Follows `mv`, played by `us` from `before`, through the lists.
+    /// Captures only the facts needed for updating the lists, before the
+    /// checked move changes the board. No whole Board copy per ply.
     #[inline(always)]
-    pub(crate) fn update(&mut self, before: &Board, us: Color, mv: Move) -> Result<()> {
+    pub(crate) fn prepare(before: &Board, mv: Move) -> PieceUpdate {
+        let to_bit = 1u64 << mv.to().index();
+        let target = if before.occupied() & to_bit != 0 { before.piece_at(mv.to()) } else { None };
+        PieceUpdate { us: before.turn(), mv, moving: before.piece_at(mv.from()).map(|p| p.role), target }
+    }
+
+    /// Apply the captured facts only after the board accepts the move.
+    #[inline(always)]
+    pub(crate) fn apply(&mut self, update: PieceUpdate) -> Result<()> {
+        let PieceUpdate { us, mv, moving, target } = update;
+        let (me, them) = (us.index(), us.other().index());
+        let (from, to) = (to_cb(mv.from()), to_cb(mv.to()));
+        if moving == Some(Role::King)
+            && let Some(p) = target
+            && p.role == Role::Rook
+            && p.color == us
+        {
+            // Castling is the king taking its own rook; the rook lands next to
+            // the king's destination.
+            let file = if mv.to().file() > mv.from().file() { 5 } else { 3 };
+            let rook_to = to_cb(Square::from_coords(file, mv.to().rank()));
+            if self.kinds[me][1].relocate(to, rook_to) {
+                return Ok(());
+            }
+            return Err(lists("castling rook"));
+        }
+        let taken = match target {
+            Some(p) if p.color != us => Some((p.role, to)),
+            _ if moving == Some(Role::Pawn) && mv.from().file() != mv.to().file() => {
+                Some((Role::Pawn, to_cb(Square::from_coords(mv.to().file(), mv.from().rank()))))
+            }
+            _ => None,
+        };
+        if let Some((role, at)) = taken {
+            let removed = match kind_index(role) {
+                Some(k) => self.kinds[them][k].remove(at),
+                None => self.pawns[them].remove(at),
+            };
+            if !removed && role != Role::King {
+                return Err(lists("captured piece"));
+            }
+        }
+        let ok = match moving {
+            Some(Role::Pawn) => match self.pawns[me].position(from) {
+                Some(index) => match mv.promotion() {
+                    Some(role) => {
+                        self.pawns[me].0[index] = Pawns::ABSENT;
+                        kind_index(role).is_some_and(|k| self.kinds[me][k].push(to))
+                    }
+                    None => {
+                        self.pawns[me].0[index] = to;
+                        true
+                    }
+                },
+                None => false,
+            },
+            Some(role) => kind_index(role).is_none_or(|k| self.kinds[me][k].relocate(from, to)),
+            None => false,
+        };
+        ok.then_some(()).ok_or_else(|| lists("moving piece"))
+    }
+
+    #[cfg(test)]
+    #[inline(always)]
+    fn reference_update(&mut self, before: &Board, us: Color, mv: Move) -> Result<()> {
         let (me, them) = (us.index(), us.other().index());
         let (from, to) = (to_cb(mv.from()), to_cb(mv.to()));
         let to_bit = 1u64 << mv.to().index();
@@ -250,6 +315,20 @@ impl Pieces {
         };
         ok.then_some(()).ok_or_else(|| lists("moving piece"))
     }
+
+    #[cfg(test)]
+    fn update(&mut self, before: &Board, us: Color, mv: Move) -> Result<()> {
+        assert_eq!(before.turn(), us);
+        self.apply(Self::prepare(before, mv))
+    }
+}
+
+/// Compact pre-move facts; never persisted and independent of board caches.
+pub(crate) struct PieceUpdate {
+    us: Color,
+    mv: Move,
+    moving: Option<Role>,
+    target: Option<gigachess::Piece>,
 }
 
 fn lists(what: &str) -> Error {
@@ -260,6 +339,35 @@ fn lists(what: &str) -> Error {
 mod tests {
     use super::*;
     use crate::decode::MAX_VARIATION_DEPTH;
+
+    #[test]
+    fn compact_update_matches_board_copy_oracle() {
+        let starts = [
+            Board::startpos(),
+            gigachess::fen::parse_fen("r3k2r/ppp2ppp/8/3pP3/8/8/PPP2PPP/R3K2R w KQkq d6 0 20").unwrap(),
+            gigachess::fen::parse_fen("4k3/P6p/8/3q4/4R3/8/p6P/4K3 b - - 0 42").unwrap(),
+        ];
+        let mut rng = 41u64;
+        for initial in starts {
+            let mut board = initial;
+            let mut actual = Pieces::scan(&board).unwrap();
+            let mut expected = actual;
+            for _ in 0..300 {
+                let moves = board.legal_moves();
+                if moves.is_empty() {
+                    break;
+                }
+                rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+                let mv = moves[(rng as usize) % moves.len()];
+                let facts = Pieces::prepare(&board, mv);
+                expected.reference_update(&board, board.turn(), mv).unwrap();
+                board.play(mv).unwrap();
+                actual.apply(facts).unwrap();
+                assert_eq!(actual, expected);
+            }
+        }
+        assert!(std::mem::size_of::<PieceUpdate>() < std::mem::size_of::<Board>());
+    }
 
     #[test]
     fn packed_pawn_lookup_matches_scalar_for_all_squares_and_slots() {
