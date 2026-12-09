@@ -1,5 +1,7 @@
 # cbvault
 
+Release family: 0.6.0 (planned; current registry release 0.5.0). All CBVault crates must use the same release family.
+
 **Read classic `.cbh`, modern `.2cbh` databases and `.ctg` opening books directly from Rust.** This MIT-licensed, read-only library exposes a generation-aware `Database` façade for game metadata, move trees, annotations, PGN export, search and ordered parallel conversion.
 
 ```rust
