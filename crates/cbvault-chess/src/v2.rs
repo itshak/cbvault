@@ -85,6 +85,29 @@ pub fn decode_v2_start(game: &GameMoves<'_>) -> Result<Start> {
 /// Converts a 16-bit 2CBH move word into a `gigachess::Move`, checking turn,
 /// piece placement, and captures against `board`.
 pub fn word_to_move(board: &Board, word: u16) -> Result<Move> {
+    checked_word(board, word, movetable::normal_checks())
+}
+
+#[inline]
+fn checked_word(board: &Board, word: u16, checks: &[u32]) -> Result<Move> {
+    let packed = checks.get(word as usize).copied().unwrap_or(0);
+    if packed != 0 && (packed >> 24) == board.turn() as u32 && ((packed >> 20) & 15) != 15 {
+        let mv = Move::from_word(packed as u16);
+        let source = ((packed >> 16) & 15) as u8;
+        let dest = ((packed >> 20) & 15) as u8;
+        if board.piece_at(mv.from()).map_or(0, |p| p.code() + 1) == source
+            && board.piece_at(mv.to()).map_or(0, |p| p.code() + 1) == dest
+        {
+            return Ok(mv);
+        }
+    }
+    // The reference decoder supplies exactly the existing detailed errors.
+    // It also handles every special move; legality is checked by the caller.
+    reference_word_to_move(board, word)
+}
+
+#[cold]
+fn reference_word_to_move(board: &Board, word: u16) -> Result<Move> {
     if word == movetable::NULL_MOVE {
         return Ok(Move::NULL);
     }
@@ -236,6 +259,7 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
     let mut main = true;
     let mut ended = false;
     let mut words = game.tree_slice().as_chunks::<2>().0.iter();
+    let checks = movetable::normal_checks();
 
     while let Some(bytes) = words.next() {
         if ended {
@@ -277,7 +301,7 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
             }
             w => {
                 let ply = stats.total_plies + 1;
-                let mv = word_to_move(&board, w).map_err(|e| Error::Move {
+                let mv = checked_word(&board, w, checks).map_err(|e| Error::Move {
                     game: what.id,
                     ply,
                     offset: what.offset,
@@ -326,4 +350,31 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
     }
 
     Ok(stats)
+}
+
+#[cfg(test)]
+mod packed_checks {
+    use super::*;
+    #[test]
+    fn all_wire_words_preserve_reference_decoding_and_errors() {
+        let positions = [
+            Board::startpos(),
+            gigachess::fen::parse_fen("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2").unwrap(),
+            gigachess::fen::parse_fen("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1").unwrap(),
+            gigachess::fen::parse_fen("4k3/P7/8/8/8/8/7p/4K3 b - - 0 1").unwrap(),
+            start_board(&Start::Chess960(37)).unwrap(),
+        ];
+        let table = movetable::normal_checks();
+        for board in positions {
+            for word in 0..=u16::MAX {
+                let expected = reference_word_to_move(&board, word);
+                let actual = checked_word(&board, word, table);
+                match (actual, expected) {
+                    (Ok(a), Ok(b)) => assert_eq!(a, b, "{word:#06x}"),
+                    (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string(), "{word:#06x}"),
+                    _ => panic!("changed decode for {word:#06x}"),
+                }
+            }
+        }
+    }
 }

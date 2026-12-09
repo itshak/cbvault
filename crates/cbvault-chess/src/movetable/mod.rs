@@ -153,9 +153,9 @@ const CAPTURE_ORDER: [Captured; 6] =
 const PROMOTION_ORDER: [Piece; 4] = [Piece::Queen, Piece::Knight, Piece::Bishop, Piece::Rook];
 const PROMOTION_CAPTURES: [Captured; 4] = [Captured::Queen, Captured::Knight, Captured::Bishop, Captured::Rook];
 
-fn build() -> Vec<MoveWord> {
+fn build<T>(mut emit: impl FnMut(MoveWord) -> T) -> Vec<T> {
     let mut t = Vec::with_capacity(FIRST_CASTLE_960 as usize);
-    t.push(MoveWord::Null); // word 0 is unused; never looked up
+    t.push(emit(MoveWord::Null)); // word 0 is unused; never looked up
     for color in [Color::White, Color::Black] {
         for (piece, dirs, slides) in [
             (Piece::King, KING_DIRS, false),
@@ -174,14 +174,14 @@ fn build() -> Vec<MoveWord> {
                             break;
                         }
                         for captured in CAPTURE_ORDER {
-                            t.push(MoveWord::Normal {
+                            t.push(emit(MoveWord::Normal {
                                 color,
                                 piece,
                                 from: sq(f, r),
                                 to: sq(nf, nr),
                                 captured,
                                 promotion: None,
-                            });
+                            }));
                         }
                         if !slides {
                             break;
@@ -210,14 +210,14 @@ fn build() -> Vec<MoveWord> {
                     promotion,
                 };
                 if rank == start {
-                    t.push(pawn(sq(f, r + 2 * d), Captured::Nothing, None));
-                    t.push(pawn(sq(f, r + d), Captured::Nothing, None));
+                    t.push(emit(pawn(sq(f, r + 2 * d), Captured::Nothing, None)));
+                    t.push(emit(pawn(sq(f, r + d), Captured::Nothing, None)));
                 } else if rank == pre {
                     for p in PROMOTION_ORDER {
-                        t.push(pawn(sq(f, r + d), Captured::Nothing, Some(p)));
+                        t.push(emit(pawn(sq(f, r + d), Captured::Nothing, Some(p))));
                     }
                 } else {
-                    t.push(pawn(sq(f, r + d), Captured::Nothing, None));
+                    t.push(emit(pawn(sq(f, r + d), Captured::Nothing, None)));
                 }
                 for df in [-1i8, 1] {
                     let nf = f + df;
@@ -228,15 +228,15 @@ fn build() -> Vec<MoveWord> {
                     if rank == pre {
                         for captured in PROMOTION_CAPTURES {
                             for p in PROMOTION_ORDER {
-                                t.push(pawn(to, captured, Some(p)));
+                                t.push(emit(pawn(to, captured, Some(p))));
                             }
                         }
                     } else {
                         for captured in &CAPTURE_ORDER[1..] {
-                            t.push(pawn(to, *captured, None));
+                            t.push(emit(pawn(to, *captured, None)));
                         }
                         if rank == ep {
-                            t.push(pawn(to, Captured::EnPassant, None));
+                            t.push(emit(pawn(to, Captured::EnPassant, None)));
                         }
                     }
                 }
@@ -250,14 +250,81 @@ fn build() -> Vec<MoveWord> {
         (Color::Black, CastleSide::Long),
         (Color::Black, CastleSide::Short),
     ] {
-        t.push(MoveWord::Castle { color, side });
+        t.push(emit(MoveWord::Castle { color, side }));
     }
     t
 }
 
-fn table() -> &'static [MoveWord] {
-    static TABLE: OnceLock<Vec<MoveWord>> = OnceLock::new();
-    TABLE.get_or_init(build)
+// One compact table, replacing (not supplementing) the previous MoveWord
+// table. The low 16 bits are moves2, source/capture codes occupy 4 bits
+// each, and the color bit is shared by all normal moves. EP uses cap=15.
+// Non-normal words are decoded arithmetically from their native code.
+fn role(p: Piece) -> gigachess::Role {
+    use gigachess::Role as R;
+    match p {
+        Piece::Pawn => R::Pawn,
+        Piece::Knight => R::Knight,
+        Piece::Bishop => R::Bishop,
+        Piece::Rook => R::Rook,
+        Piece::Queen => R::Queen,
+        Piece::King => R::King,
+    }
+}
+fn piece(r: gigachess::Role) -> Piece {
+    use gigachess::Role as R;
+    match r {
+        R::Pawn => Piece::Pawn,
+        R::Knight => Piece::Knight,
+        R::Bishop => Piece::Bishop,
+        R::Rook => Piece::Rook,
+        R::Queen => Piece::Queen,
+        R::King => Piece::King,
+    }
+}
+fn pack(word: MoveWord) -> u32 {
+    let MoveWord::Normal { color, piece: p, from, to, captured, promotion } = word else { return 0 };
+    let turn = if color == Color::White { gigachess::Color::White } else { gigachess::Color::Black };
+    let source = gigachess::Piece::new(turn, role(p)).code() + 1;
+    let cap = match captured {
+        Captured::Nothing => 0,
+        Captured::EnPassant => 15,
+        Captured::Queen => gigachess::Piece::new(turn.other(), gigachess::Role::Queen).code() + 1,
+        Captured::Rook => gigachess::Piece::new(turn.other(), gigachess::Role::Rook).code() + 1,
+        Captured::Bishop => gigachess::Piece::new(turn.other(), gigachess::Role::Bishop).code() + 1,
+        Captured::Knight => gigachess::Piece::new(turn.other(), gigachess::Role::Knight).code() + 1,
+        Captured::Pawn => gigachess::Piece::new(turn.other(), gigachess::Role::Pawn).code() + 1,
+    };
+    let mv = gigachess::Move::new(gigachess::Square(from), gigachess::Square(to), promotion.map(role));
+    u32::from(mv.word()) | (u32::from(source) << 16) | (u32::from(cap) << 20) | ((turn as u32) << 24)
+}
+fn unpack(x: u32) -> MoveWord {
+    let mv = gigachess::Move::from_word(x as u16);
+    let source = gigachess::Piece::from_code(((x >> 16) & 15) as u8 - 1).expect("generated source");
+    let cap = ((x >> 20) & 15) as u8;
+    let captured = match cap {
+        0 => Captured::Nothing,
+        15 => Captured::EnPassant,
+        n => match gigachess::Piece::from_code(n - 1).expect("generated capture").role {
+            gigachess::Role::Queen => Captured::Queen,
+            gigachess::Role::Rook => Captured::Rook,
+            gigachess::Role::Bishop => Captured::Bishop,
+            gigachess::Role::Knight => Captured::Knight,
+            gigachess::Role::Pawn => Captured::Pawn,
+            gigachess::Role::King => unreachable!(),
+        },
+    };
+    MoveWord::Normal {
+        color: if source.color == gigachess::Color::White { Color::White } else { Color::Black },
+        piece: piece(source.role),
+        from: mv.from().0,
+        to: mv.to().0,
+        captured,
+        promotion: mv.promotion().map(piece),
+    }
+}
+pub(crate) fn normal_checks() -> &'static [u32] {
+    static TABLE: OnceLock<Vec<u32>> = OnceLock::new();
+    TABLE.get_or_init(|| build(pack))
 }
 
 /// Decodes a move word. Markers other than the null move, and piece words, return `None`.
@@ -265,7 +332,14 @@ pub fn decode(word: u16) -> Option<MoveWord> {
     match word {
         NULL_MOVE => Some(MoveWord::Null),
         0 => None,
-        w if w < FIRST_CASTLE_960 => Some(table()[w as usize]),
+        w if w < FIRST_CASTLE => Some(unpack(normal_checks()[w as usize])),
+        w if w < FIRST_CASTLE_960 => {
+            let k = w - FIRST_CASTLE;
+            Some(MoveWord::Castle {
+                color: if k < 2 { Color::White } else { Color::Black },
+                side: if k % 2 == 0 { CastleSide::Long } else { CastleSide::Short },
+            })
+        }
         w if w < FIRST_PIECE_WORD => {
             let n = w - FIRST_CASTLE_960;
             let (position, k) = (n / 4, n % 4);
@@ -281,7 +355,7 @@ pub fn decode(word: u16) -> Option<MoveWord> {
 
 fn words() -> &'static HashMap<MoveWord, u16> {
     static WORDS: OnceLock<HashMap<MoveWord, u16>> = OnceLock::new();
-    WORDS.get_or_init(|| table().iter().enumerate().skip(1).map(|(w, m)| (*m, w as u16)).collect())
+    WORDS.get_or_init(|| (1..FIRST_CASTLE_960).map(|w| (decode(w).unwrap(), w)).collect())
 }
 
 fn castle_index(color: Color, side: CastleSide) -> u16 {
@@ -306,13 +380,13 @@ mod tests {
     use super::*;
 
     fn first(pred: impl Fn(&MoveWord) -> bool) -> usize {
-        table().iter().skip(1).position(pred).unwrap() + 1
+        (1..FIRST_CASTLE_960).find(|&w| pred(&decode(w).unwrap())).unwrap() as usize
     }
 
     #[test]
     fn block_boundaries_match_the_format() {
         let is = |c: Color, p: Piece| move |m: &MoveWord| matches!(m, MoveWord::Normal { color, piece, .. } if *color == c && *piece == p);
-        assert_eq!(table().len(), FIRST_CASTLE_960 as usize);
+        assert_eq!(normal_checks().len(), FIRST_CASTLE_960 as usize);
         assert_eq!(first(is(Color::White, Piece::Queen)), 0x09d9);
         assert_eq!(first(is(Color::White, Piece::Knight)), 0x2bf9);
         assert_eq!(first(is(Color::White, Piece::Bishop)), 0x33d9);
@@ -326,6 +400,13 @@ mod tests {
         assert_eq!(first(is(Color::Black, Piece::Pawn)), 0xae8d);
     }
 
+    #[test]
+    fn compact_table_matches_original_enumeration_for_every_word() {
+        let reference = build(|word| word);
+        for (word, expected) in reference.into_iter().enumerate().skip(1) {
+            assert_eq!(decode(word as u16), Some(expected), "{word:#06x}");
+        }
+    }
     #[test]
     fn first_king_words() {
         // a1-a2 is word 1, a1-b1 word 7 (six words per destination).
