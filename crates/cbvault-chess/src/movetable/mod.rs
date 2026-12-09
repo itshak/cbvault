@@ -270,7 +270,7 @@ pub fn decode(word: u16) -> Option<MoveWord> {
             let k = w - FIRST_CASTLE;
             Some(MoveWord::Castle {
                 color: if k < 2 { Color::White } else { Color::Black },
-                side: if k % 2 == 0 { CastleSide::Long } else { CastleSide::Short },
+                side: if k.is_multiple_of(2) { CastleSide::Long } else { CastleSide::Short },
             })
         }
         w if w < FIRST_PIECE_WORD => {
@@ -279,7 +279,7 @@ pub fn decode(word: u16) -> Option<MoveWord> {
             Some(MoveWord::Castle960 {
                 position,
                 color: if k < 2 { Color::White } else { Color::Black },
-                side: if k % 2 == 0 { CastleSide::Long } else { CastleSide::Short },
+                side: if k.is_multiple_of(2) { CastleSide::Long } else { CastleSide::Short },
             })
         }
         _ => None,
