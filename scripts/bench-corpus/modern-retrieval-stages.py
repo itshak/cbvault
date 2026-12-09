@@ -16,6 +16,7 @@ p.add_argument("--fixtures", type=pathlib.Path, required=True)
 p.add_argument("--bins", type=pathlib.Path, required=True)
 p.add_argument("--seed", type=int, required=True)
 p.add_argument("--report", type=pathlib.Path, required=True)
+p.add_argument("--extra-arms", nargs="*", default=[])
 a = p.parse_args()
 manifest = json.loads(pathlib.Path(__file__).with_name("native-manifest.json").read_text())["tiers"][a.tier]
 db = a.fixtures / (manifest["stem"] + ".2cbh")
@@ -23,6 +24,9 @@ want = manifest["workloads"]["random-moves"]
 keys = ("count", "units", "fingerprint")
 stages = ("header_ns", "frame_ns", "replay_ns", "names_ns", "decode_ns", "full_ns")
 arms = {"A":"A", "A2":"A", "R":"R", "P":"P", "B":"B"}
+for arm in a.extra_arms:
+    assert arm not in arms
+    arms[arm] = arm
 cpu = min(os.sched_getaffinity(0))
 rng = random.Random(a.seed)
 rows = {arm: [] for arm in arms}
@@ -54,8 +58,8 @@ def estimate(arm, ref, stage):
     return {"ratio":statistics.median(ratios), "ci95":[samples[125], samples[4875]]}
 
 summary = {stage: {"median_ns":{k:statistics.median(r[stage] for r in v) for k,v in rows.items()},
-                   **{k:estimate(k,"A",stage) for k in ("A2","R","P","B")},
-                   "B_vs_P":estimate("B","P",stage)} for stage in stages}
+                   **{k:estimate(k,"A",stage) for k in arms if k != "A"},
+                   **{k+"_vs_P":estimate(k,"P",stage) for k in ("B",*a.extra_arms)}} for stage in stages}
 receipt = {"status":"diagnostic only; full gate separate", "tier":a.tier, "cpu":cpu, "seed":a.seed,
            "repetitions":30, "fixture_signature":{k:want[k] for k in keys},
            "binary_sha256":{k:hashlib.sha256((a.bins / v).read_bytes()).hexdigest() for k,v in arms.items()},

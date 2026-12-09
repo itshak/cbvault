@@ -1,0 +1,90 @@
+name: Modern replay and frame one-variable attribution
+on:
+  push:
+    branches: [experiment/modern-replay-ablation]
+    paths: [".github/workflows/modern-retrieval-ablations.yml", "scripts/bench-corpus/modern-retrieval-stages.py", "crates/cbvault/examples/modern_retrieval_stages.rs"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [standard, scale]
+    env:
+      TIER: ${{ matrix.tier }}
+      RUSTUP_TOOLCHAIN: 1.97.1
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.97.1 --profile minimal
+      - name: Exact revisions and fixture
+        run: |
+          set -euo pipefail
+          mkdir evidence "$RUNNER_TEMP/bins"
+          { rustc -vV; uname -a; lscpu; git rev-parse HEAD; } > evidence/environment.txt
+          baseline=a3b1da762ee865e103e9992fd5cf465dd1da2357
+          previous=5df54f0cf95d23ce8939e96cdf573eef022a961d
+          framing=6ac7e21d7a5476d3a65577d8572b7e268b5f2125
+          for rev in "$baseline" "$previous" "$framing"; do git fetch --no-tags --depth=1 origin "$rev"; done
+          git worktree add --detach "$RUNNER_TEMP/A" "$baseline"
+          git worktree add --detach "$RUNNER_TEMP/R" "$baseline"
+          git worktree add --detach "$RUNNER_TEMP/P" "$previous"
+          # B: revert only raw lookahead. C: revert only the modern
+          # MainlineOnly selection. D: both. F: revert only frame parsing.
+          for arm in B C D F; do
+            git worktree add --detach "$RUNNER_TEMP/$arm" "$previous"
+          done
+          for arm in B D; do
+            git -C "$RUNNER_TEMP/$arm" checkout "$baseline" -- crates/cbvault-chess/src/v2.rs
+          done
+          python3 - "$RUNNER_TEMP/C" "$RUNNER_TEMP/D" <<'PY'
+          import pathlib,sys
+          for root in sys.argv[1:]:
+              p=pathlib.Path(root)/"crates/cbvault/src/bridge/walk.rs"
+              s=p.read_text()
+              i=s.index("    pub fn walk_v2_with(")
+              j=s.index("        let board = ",i)
+              a=s.index("        if matches!(start, Start::Standard) && !self.want_keys && predicate.is_none() {",i,j)
+              assert s[a:j].count("MainlineOnly")==1
+              p.write_text(s[:a]+s[j:])
+          PY
+          git -C "$RUNNER_TEMP/F" checkout "$framing" -- crates/cbvault-format/src/twocbh/record.rs crates/cbvault-format/src/twocbh/segment.rs
+          for arm in A R P B C D F; do
+            git -C "$RUNNER_TEMP/$arm" rev-parse HEAD >> evidence/environment.txt
+            git -C "$RUNNER_TEMP/$arm" diff HEAD > "evidence/$arm-source.patch"
+          done
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > evidence/member-hashes.json
+          python3 - <<'VERIFY'
+          import json,os
+          expected=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]["members"]
+          assert json.load(open("evidence/member-hashes.json"))==expected
+          VERIFY
+          rm "$RUNNER_TEMP/fixture.tar.zst"
+      - name: Identical probe in independent release builds
+        run: |
+          set -euo pipefail
+          for arm in A R P B C D F; do
+            work="$RUNNER_TEMP/$arm"
+            cp crates/cbvault/examples/modern_retrieval_stages.rs "$work/crates/cbvault/examples/"
+            cp "$work/Cargo.lock" "evidence/$arm.lock"
+            (cd "$work"; cargo build --locked --release -p cbvault --example modern_retrieval_stages --target-dir "$RUNNER_TEMP/build-$arm")
+            cp "$RUNNER_TEMP/build-$arm/release/examples/modern_retrieval_stages" "$RUNNER_TEMP/bins/$arm"
+            nm -S --size-sort -C "$RUNNER_TEMP/bins/$arm" > "evidence/$arm-symbols.txt"
+            rm -rf "$RUNNER_TEMP/build-$arm"
+          done
+      - name: Randomized paired stage measurement
+        run: python3 scripts/bench-corpus/modern-retrieval-stages.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --bins "$RUNNER_TEMP/bins" --seed 96401 --extra-arms C D F --report evidence/report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: modern-ablations-${{ matrix.tier }}
+          path: evidence/
