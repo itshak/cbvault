@@ -1268,7 +1268,14 @@ impl<'db> IdPagePlan<'db> {
 pub(super) fn count_games(db: &Database) -> Result<u64> {
     let mut count = 0;
     match db.header_source() {
-        super::HeaderSource::Classic(_) => {
+        super::HeaderSource::Classic(headers) => {
+            use cbvault_format::cbh::RECORD_SIZE;
+            if let Some(bytes) = (db.records() as usize)
+                .checked_mul(RECORD_SIZE)
+                .and_then(|size| headers.db_file().slice_at(RECORD_SIZE as u64, size))
+            {
+                return Ok(cbvault_format::cbh::record::count_active_games(bytes.as_chunks::<RECORD_SIZE>().0) as u64);
+            }
             for (first, last) in ranges_of(db, 1, 0) {
                 let batch = db.record_batch(first, last)?;
                 count += cbvault_format::cbh::record::count_active_games(
