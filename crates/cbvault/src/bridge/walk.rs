@@ -697,11 +697,14 @@ impl GameBuf {
 pub fn resolve_names(header: &GameHeaderRef<'_>, entities: &Entities, buf: &mut GameBuf) -> Result<()> {
     buf.analysis_title.clear();
     buf.analysis_author.clear();
-    let w_id = if header.white() >= 0 { header.white() as u32 } else { 0 };
-    let b_id = if header.black() >= 0 { header.black() as u32 } else { 0 };
-    let t_id = if header.tournament() >= 0 { header.tournament() as u32 } else { 0 };
-    let a_id = if header.annotator() >= 0 { header.annotator() as u32 } else { 0 };
-    let s_id = if header.source() >= 0 { header.source() as u32 } else { 0 };
+    // Resolve the physical generation once. The ordinary classic path
+    // does not need five generation dispatches and signed-key conversions.
+    let (w_id, b_id, t_id, a_id, s_id) = if let Some(h) = header.as_classic() {
+        (h.white(), h.black(), h.tournament(), h.annotator(), h.source())
+    } else {
+        let id = |n: i64| if n >= 0 { n as u32 } else { 0 };
+        (id(header.white()), id(header.black()), id(header.tournament()), id(header.annotator()), id(header.source()))
+    };
 
     player(entities, w_id, &mut buf.white, &mut buf.last, &mut buf.first)?;
     player(entities, b_id, &mut buf.black, &mut buf.last, &mut buf.first)?;
