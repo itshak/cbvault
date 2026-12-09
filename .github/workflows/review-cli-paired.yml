@@ -1,0 +1,56 @@
+name: Historical CLI regression qualification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [smoke, rich]
+        seed: [4824, 19471]
+    env:
+      TIER: ${{ matrix.tier }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: e98d8c510040808ef33489167b572e164fb43d42
+          path: qualified-src
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97.1'
+      - name: Fetch and verify public corpus
+        run: |
+          set -euo pipefail
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > "$RUNNER_TEMP/member-hashes.json"
+          python3 - <<'PY'
+          import json, os, pathlib
+          m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]
+          assert json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"member-hashes.json").read_text()) == m["members"]
+          PY
+      - name: Build historical and candidate CLI
+        run: |
+          set -euo pipefail
+          cargo build --locked --release -p cbvault-cli --manifest-path qualified-src/Cargo.toml --target-dir "$RUNNER_TEMP/qualified-target"
+          cargo build --locked --release -p cbvault-cli --target-dir "$RUNNER_TEMP/candidate-target"
+      - name: Historical CLI per-cell paired gates
+        env:
+          SEED: ${{ matrix.seed }}
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark-report
+          { rustc -vV; uname -a; lscpu; git rev-parse HEAD; git -C qualified-src rev-parse HEAD; } > benchmark-report/environment.txt
+          python3 scripts/bench-corpus/review-cli-paired.py --tier "$TIER" --seed "$SEED" --fixtures "$RUNNER_TEMP/native" --base "$RUNNER_TEMP/qualified-target/release/cbvault" --head "$RUNNER_TEMP/candidate-target/release/cbvault" --report benchmark-report/cli.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-cli-${{ matrix.tier }}-${{ matrix.seed }}
+          path: benchmark-report/
+          retention-days: 14
