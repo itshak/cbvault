@@ -1,0 +1,107 @@
+name: Classic random retrieval matched attribution
+on:
+  push:
+    branches: [experiment/classic-retrieval-attribution]
+    paths: [".github/workflows/classic-retrieval-attribution.yml", "scripts/bench-corpus/classic-retrieval-stages.py", "crates/cbvault/examples/classic_retrieval_stages.rs"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [smoke, rich]
+    env:
+      TIER: ${{ matrix.tier }}
+      RUSTUP_TOOLCHAIN: 1.97.1
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.97.1 --profile minimal
+      - name: Exact revisions and fixture
+        run: |
+          set -euo pipefail
+          mkdir evidence "$RUNNER_TEMP/bins"
+          { rustc -vV; uname -a; lscpu; git rev-parse HEAD; } > evidence/environment.txt
+          baseline=a3b1da762ee865e103e9992fd5cf465dd1da2357
+          previous=f1728278a3a3cc852a92d411a6bec4826c330dbc
+          latest=9c858bac39f4338f3aab07e662a092d724ac2f09
+          for rev in "$baseline" "$previous" "$latest"; do git fetch --no-tags --depth=1 origin "$rev"; done
+          git worktree add --detach "$RUNNER_TEMP/A" "$baseline"
+          git worktree add --detach "$RUNNER_TEMP/R" "$baseline"
+          git worktree add --detach "$RUNNER_TEMP/P" "$previous"
+          git worktree add --detach "$RUNNER_TEMP/B" "$latest"
+          for arm in C D F; do git worktree add --detach "$RUNNER_TEMP/$arm" "$previous"; done
+          python3 - "$RUNNER_TEMP/C" "$RUNNER_TEMP/D" "$RUNNER_TEMP/F" <<'PY'
+          import pathlib,sys
+          c,d,f=map(pathlib.Path,sys.argv[1:])
+          p=c/"crates/cbvault/src/bridge/walk.rs"
+          s=p.read_text()
+          i=s.index("    pub fn walk_with(")
+          a=s.index("        if matches!(start, Start::Standard) && !self.want_keys && predicate.is_none() {",i)
+          b=s.index("        let board = ",a)
+          assert "MainlineOnly" in s[a:b]
+          p.write_text(s[:a]+s[b:])
+          p=d/"crates/cbvault/src/bridge/mod.rs"
+          s=p.read_text()
+          i=s.index("    fn game_with_header")
+          a=s.index("            Backend::Classic(_) => {",i)
+          b=s.index("            Backend::TwoCbh(_) => {",a)
+          s=s[:a]+"""            Backend::Classic(_) => {
+                  let mut record = std::mem::take(&mut buf.move_scratch);
+                  let decoded = (|| -> Result<()> {
+                      let bytes = convert::move_record(self.moves()?, at, &mut record)?;
+                      let game = GameMoves::parse(&self.members.moves, bytes)?;
+                      buf.walk(id, at, &game)?;
+                      walk::resolve_names(&header, self.require_classic_entities()?, buf)
+                  })();
+                  buf.move_scratch = record;
+                  decoded
+              }
+          """+s[b:]
+          p.write_text(s)
+          p=f/"crates/cbvault/src/bridge/walk.rs"
+          s=p.read_text()
+          a=s.index("    // The physical namebase supplies fields")
+          b=s.index("\n}\n",a)
+          s=s[:a]+"    buf.set(field);\n    out.push_str(buf.as_str());"+s[b:]
+          p.write_text(s)
+          PY
+          for arm in A R P B C D F; do
+            git -C "$RUNNER_TEMP/$arm" rev-parse HEAD >> evidence/environment.txt
+            git -C "$RUNNER_TEMP/$arm" diff HEAD > "evidence/$arm-source.patch"
+          done
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > evidence/member-hashes.json
+          python3 - <<'VERIFY'
+          import json,os
+          expected=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]["members"]
+          assert json.load(open("evidence/member-hashes.json"))==expected
+          VERIFY
+          rm "$RUNNER_TEMP/fixture.tar.zst"
+      - name: Identical probe in independent release builds
+        run: |
+          set -euo pipefail
+          for arm in A R P B C D F; do
+            work="$RUNNER_TEMP/$arm"
+            cp crates/cbvault/examples/classic_retrieval_stages.rs "$work/crates/cbvault/examples/"
+            cp "$work/Cargo.lock" "evidence/$arm.lock"
+            (cd "$work"; cargo build --locked --release -p cbvault --example classic_retrieval_stages --target-dir "$RUNNER_TEMP/build-$arm")
+            cp "$RUNNER_TEMP/build-$arm/release/examples/classic_retrieval_stages" "$RUNNER_TEMP/bins/$arm"
+            nm -S --size-sort -C "$RUNNER_TEMP/bins/$arm" > "evidence/$arm-symbols.txt"
+            rm -rf "$RUNNER_TEMP/build-$arm"
+          done
+      - name: Randomized paired stage measurement
+        run: python3 scripts/bench-corpus/classic-retrieval-stages.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --bins "$RUNNER_TEMP/bins" --seed 96401 --report evidence/report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: classic-stages-${{ matrix.tier }}
+          path: evidence/
