@@ -14,6 +14,8 @@
 //! checked against the position its number names. See `docs/provenance.md`.
 
 use cbvault_format::error::{Error, Result};
+use gigachess::board::Board96Fields;
+#[cfg(test)]
 use gigachess::fen::parse_fen_with_variant;
 use gigachess::types::{CASTLE_BK, CASTLE_BQ, CASTLE_WK, CASTLE_WQ};
 use gigachess::{Board, Color, Role, Square};
@@ -121,6 +123,7 @@ impl Setup {
         }
         let wing_rook = |f: u8| at(f) == Some((color, Role::Rook)) && (f > king_file) == kingside;
         if let Some(named) = self.castling_rooks[castling_index_of(color, kingside)]
+            && named < 8
             && wing_rook(named)
         {
             return Some(named);
@@ -226,6 +229,10 @@ fn decode_board(bits: &[u8]) -> Result<[Option<(Color, Role)>; 64]> {
 /// chess core decides what the position means; the text stays inside a stack
 /// buffer.
 pub fn start_board(start: &Start) -> Result<Board> {
+    start_board_with(start, setup_board)
+}
+
+fn start_board_with(start: &Start, build: impl Fn(&Setup, Option<u8>) -> Result<Board>) -> Result<Board> {
     match start {
         Start::Standard => Ok(standard_board()),
         Start::Chess960(n) => {
@@ -259,9 +266,9 @@ pub fn start_board(start: &Start) -> Result<Board> {
                 en_passant_raw: 0,
                 pieces: placement,
             };
-            setup_board(&setup, None)
+            build(&setup, None)
         }
-        Start::Setup(setup) => setup_board(setup, setup.en_passant_file),
+        Start::Setup(setup) => build(setup, setup.en_passant_file),
     }
 }
 
@@ -320,7 +327,11 @@ pub fn start_board_cached(start: &Start, cache: &mut StartCache) -> Result<Board
         return Ok(*board);
     }
     let board = start_board(start)?;
-    cache.boards.insert(start.clone(), board);
+    // Saturation never changes correctness: uncommon starts are simply
+    // rebuilt. Bound the number of retained keys per caller.
+    if cache.boards.len() < 1024 {
+        cache.boards.insert(start.clone(), board);
+    }
     Ok(board)
 }
 
@@ -328,6 +339,53 @@ pub fn start_board_cached(start: &Start, cache: &mut StartCache) -> Result<Board
 /// rights the position can hold, the en-passant square when it can be used,
 /// and the move number.
 fn setup_board(setup: &Setup, ep_file: Option<u8>) -> Result<Board> {
+    let mut roles = [0u64; 6];
+    let mut colors = [0u64; 2];
+    let mut kings = [64u8; 2];
+    for (sq, piece) in setup.pieces.iter().enumerate() {
+        if let Some((color, role)) = *piece {
+            let bit = 1u64 << sq;
+            roles[role.index()] |= bit;
+            colors[color.index()] |= bit;
+            if role == Role::King {
+                if kings[color.index()] != 64 {
+                    return Err(bad("set-up position: multiple kings of one color"));
+                }
+                kings[color.index()] = sq as u8;
+            }
+        }
+    }
+    let mut rights = 0u8;
+    let mut rooks = [0u8; 4];
+    for (color, kingside) in [(Color::White, true), (Color::White, false), (Color::Black, true), (Color::Black, false)]
+    {
+        if setup.castling & (1 << castling_index_of(color, kingside)) == 0 {
+            continue;
+        }
+        if let Some(file) = setup.rook_file(color, kingside) {
+            let i = gigachess::types::castle_right_bit(color, kingside);
+            rights |= 1 << i;
+            rooks[i as usize] = back_rank(color) * 8 + file;
+        }
+    }
+    Board::from_board96_fields(Board96Fields {
+        roles,
+        colors,
+        kings,
+        castling_rooks: rooks,
+        turn: setup.side_to_move,
+        rights,
+        ep: usable_ep(setup, ep_file).unwrap_or(64),
+        halfmove: 0,
+        fullmove: setup.move_number.max(1),
+        chess960: setup.chess960,
+    })
+    .map_err(|e| bad(&format!("set-up position: {e}")))
+}
+
+/// Historical text round-trip, retained solely as the differential test oracle.
+#[cfg(test)]
+fn setup_board_reference(setup: &Setup, ep_file: Option<u8>) -> Result<Board> {
     let mut fen = Fen::new();
     fen.placement(&setup.pieces);
     fen.byte(b' ');
@@ -381,11 +439,13 @@ fn bad(what: &str) -> Error {
 
 /// A FEN written into a stack buffer: the pieces, the side, the rights, the
 /// en-passant square and the clocks.
+#[cfg(test)]
 struct Fen {
     bytes: [u8; 128],
     len: usize,
 }
 
+#[cfg(test)]
 impl Fen {
     fn new() -> Fen {
         Fen { bytes: [0; 128], len: 0 }
@@ -559,6 +619,61 @@ mod tests {
             }
         }
         assert_eq!(chess960_placement(960), None);
+    }
+
+    #[test]
+    fn direct_start_matches_historical_text_oracle_for_all_960_positions() {
+        for index in 0..960 {
+            let start = Start::Chess960(index);
+            let direct = start_board(&start).unwrap();
+            let text = start_board_with(&start, setup_board_reference).unwrap();
+            assert_eq!(direct.to_board96().unwrap(), text.to_board96().unwrap(), "{index}");
+            assert_eq!(direct.legal_moves().as_slice(), text.legal_moves().as_slice(), "{index}");
+        }
+    }
+
+    #[test]
+    fn direct_setup_matches_text_oracle_and_bounds_cache() {
+        let mut setup = Setup {
+            chess960: false,
+            move_number: 0,
+            side_to_move: Color::White,
+            castling: 15,
+            castling_rooks: [None; 4],
+            castling_kings: [None; 2],
+            en_passant_file: Some(5),
+            en_passant_raw: 6,
+            pieces: [None; 64],
+        };
+        setup.pieces[4] = Some((Color::White, Role::King));
+        setup.pieces[60] = Some((Color::Black, Role::King));
+        setup.pieces[7] = Some((Color::White, Role::Rook));
+        setup.pieces[38] = Some((Color::White, Role::Pawn));
+        setup.pieces[37] = Some((Color::Black, Role::Pawn));
+        for chess960 in [false, true] {
+            setup.chess960 = chess960;
+            for turn in [Color::White, Color::Black] {
+                setup.side_to_move = turn;
+                for rights in 0..16 {
+                    setup.castling = rights;
+                    let a = setup_board(&setup, setup.en_passant_file).unwrap();
+                    let b = setup_board_reference(&setup, setup.en_passant_file).unwrap();
+                    assert_eq!(a.to_board96().unwrap(), b.to_board96().unwrap());
+                }
+            }
+        }
+        let mut cache = StartCache::new();
+        for number in 0..1100 {
+            setup.move_number = number;
+            let start = Start::Setup(setup.clone());
+            assert_eq!(
+                start_board_cached(&start, &mut cache).unwrap().to_board96().unwrap(),
+                start_board(&start).unwrap().to_board96().unwrap()
+            );
+        }
+        assert_eq!(cache.len(), 1024);
+        setup.pieces[60] = None;
+        assert!(setup_board(&setup, None).is_err());
     }
 
     #[test]
