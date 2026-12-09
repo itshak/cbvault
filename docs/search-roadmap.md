@@ -102,7 +102,7 @@ ChessBase's own window quirks are deliberately not reproduced (ADR-009).
 **What it is:** a search over **stored annotations**. It is deterministic,
 because the boxes only check what the annotation file holds.
 
-**Native decoder foundation exists; search semantics are not yet implemented:**
+**Native decoder foundation and canonical annotation membership/evidence exist in the integration candidate; individual UI-box meanings still require independent qualification:**
 - the readers are `cbh/annotations.rs` and `twocbh/annotations.rs`;
 - the type table is `Kind` in `cbvault-format/src/game/annotations/mod.rs`;
 - the payload decoders are in `game/annotations/details.rs`.
@@ -268,28 +268,34 @@ with N to calibrate ❓.
 
 ## Shared foundations (before the new pages)
 
-1. **Move events.** Manoeuvres and the tactics need the move, not only the
-   board. Extend `Pages`, or add a sibling trait, with
-   `(before: &Board, mv, after: &Board, number, main)`.
-   - Preserve shared canonical board predicates and specialized replay.
-   - Check state is computed only when asked, through `wants_checkers`.
-2. **An annotation stage.**
-   - Today a search has two stages: header, then replay of the survivors.
-     It never opens `.cba` / `.2cba`.
-   - The new third stage reads annotations only for the games that survive.
-   - No pointer is known absence of stored annotation facts, not automatic
-     rejection: negation and header/replay-only criteria may still match.
-   - Unreadable data and unsupported kinds are distinct from absence.
-   - Use borrowed annotation facts and resolve move attachments only when needed.
-   - The stage order is decided by benchmark.
-3. **Combining pages.** Use the shared typed record/board expression semantics.
-   - Each page keeps its own window.
-   - It stops at the first failure.
-   - It stays statically specialised, so unused pages cost nothing.
-4. **Shared typed contracts.** Extend the canonical shared model with P0;
-   the current pin has no annotation search contract. These page names and
-   illustrated query shapes are proposals only. CBVault supplies native facts,
-   P0 owns common contracts, and the contributor owns the search-box logic.
+The shared contract is [ChessDB](https://github.com/forceply/chessdb).
+The 0.3 candidate is undergoing final acceptance. Do not introduce a second
+public search language or change common types for ordinary feature development.
+
+1. **Move events.** The optional native event visitor in this integration
+   candidate supplies ChessDB MoveEventRef, demand-driven facts, checked
+   before/after boards, canonical branch paths, numbering and typed visitor
+   failures. It is isolated from ordinary built-in plans. SequenceShape and
+   SequenceWitnessRef define bounded sequence evidence without mandating
+   a matching algorithm. The hosted nested-variation fixture is the first
+   acceptance check; custom starts, null moves, special move facts, mate,
+   cancellation, resource/performance gates and real contributor operation
+   coverage must pass before the handoff is called complete.
+2. **Annotation stage.** Native canonical membership and borrowed raw/resolved
+   annotation evidence are available. Distinguish missing, unsupported,
+   undecodable and unresolved attachments. Specific medal/critical-position
+   values are native evidence until their mappings are independently proven.
+3. **Combining pages.** Keep typed common Boolean semantics, independent
+   windows, record scope, witnesses and explicit capability refusal. A driver
+   extension can define its own canonical parameters and typed coarse operation.
+   Generic RecordAtom::Extension remains unsupported by the ordinary native
+   planner until a specific extension is implemented and qualified. Do not
+   advertise arbitrary extension composition merely because the envelope exists.
+4. **Shared typed contracts.** ChessDB owns caller-visible meaning; GigaChess
+   owns move/geometry/SEE rules; CBVault owns native replay and search logic.
+   New features use additive, driver-specific versioned extension schemas
+   before promoting proven cross-driver semantics. A compatibility-breaking
+   change requires explicit owner review, not a routine search-page PR.
 
 ## Delivery
 
@@ -316,12 +322,10 @@ with N to calibrate ❓.
 
 ## Open questions
 
-1. **API shape:** what form will the query API shared with PlyByte take, and
-   where should a new page plug in?
-2. **Base branch:** should new work start from the material integration
-   branch, or wait for its merge?
+1. **API shape:** resolved architecturally: ChessDB shared contract and optional native execution. Complete the contributor profile acceptance before freezing the public integration surface.
+2. **Base branch:** wait for the final tagged, performance-qualified CBVault release consuming the published ChessDB 0.3 family. Do not start from a temporary experiment pin.
 3. **Explicit definitions:** are explicit, documented definitions acceptable
    for the geometric tactics and strategy boxes?
-4. **gigachess:** can SEE and pin / x-ray helpers be added there?
+4. **GigaChess:** qualified geometry, pin/x-ray, SEE and move-event primitives exist; use the approved published version and check the particular required semantic fixtures.
 5. **ChessBase's criteria:** is there any way to discover the criteria behind
    the opaque boxes, beyond exact membership and independently verified witnesses?
