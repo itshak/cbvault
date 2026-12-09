@@ -1403,6 +1403,7 @@ fn nested_and_sibling_variation_persistence_in_both_generations() {
                     )
                     .map_err(|e| match e {
                         chessdb::read::VisitError::Driver(e) => e,
+                        chessdb::read::VisitError::Request(e) => e.into(),
                         chessdb::read::VisitError::Visitor(v) => match v {},
                     })?;
                 Ok(n)
@@ -1426,8 +1427,8 @@ fn nested_and_sibling_variation_persistence_in_both_generations() {
         }
         let extension = chessdb::extension::Predicate::new::<NativeOnly>(&2).unwrap();
         assert_eq!(extension.parameters(), &2u32.to_le_bytes());
-        let q = typed::Query::new(typed::Expr::atom(typed::RecordAtom::Extension(extension)));
-        assert!(typed::validate_capabilities(&q, &session.capabilities()).is_err());
+        let extension_query = typed::Query::new(typed::Expr::atom(typed::RecordAtom::Extension(extension)));
+        assert!(typed::validate_capabilities(&extension_query, &session.capabilities()).is_err());
         let cancelled = std::sync::atomic::AtomicBool::new(false);
         let stop = || cancelled.load(std::sync::atomic::Ordering::Relaxed);
         let mut delivered = 0;
