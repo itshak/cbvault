@@ -1,0 +1,10 @@
+name: Native contributor event profile
+on:
+  push:
+    branches: [experiment/contributor-native-event-profile]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  correctness:
+    uses: ./.github/workflows/ci.yml
