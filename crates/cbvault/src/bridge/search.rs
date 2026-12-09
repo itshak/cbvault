@@ -1602,7 +1602,7 @@ struct Replay {
 // Position searches only need matching keys and a main-line ply count, not
 // the entire decoded line or FEN text. Roll back provisional hits when any
 // part of the game fails, exactly as the materialized path did.
-struct PositionSink<'a> {
+struct PositionSink<'a, const EARLY: bool> {
     query: &'a PositionQuery<'a>,
     hits: &'a mut Vec<Hit>,
     id: u32,
@@ -1612,14 +1612,14 @@ struct PositionSink<'a> {
     stop_all: bool,
 }
 
-impl PositionSink<'_> {
+impl<const EARLY: bool> PositionSink<'_, EARLY> {
     #[inline]
     fn position(&mut self, board: &Board) {
         let key = board.zobrist();
         if key == self.query.key {
             self.hits.push(Hit { game: self.id, ply: self.ply, key });
         }
-        if let Some(pred) = self.query.early_stop {
+        if EARLY && let Some(pred) = self.query.early_stop {
             match pred(board) {
                 Flow::Continue => {}
                 Flow::SkipGame => self.stopped = true,
@@ -1632,11 +1632,9 @@ impl PositionSink<'_> {
     }
 }
 
-impl MoveSink for PositionSink<'_> {
+impl<const EARLY: bool> MoveSink for PositionSink<'_, EARLY> {
     #[inline]
-    fn play(&mut self, _: &Board, _: u16, main: bool) {
-        self.main = main;
-    }
+    fn play(&mut self, _: &Board, _: u16, _: bool) {}
     #[inline]
     fn played(&mut self, board: &Board) {
         if self.main {
@@ -1645,9 +1643,13 @@ impl MoveSink for PositionSink<'_> {
         }
     }
     fn branch(&mut self) {}
-    fn resume(&mut self) {}
+    // Once native replay resumes an alternative it cannot return to the
+    // mainline. The decoder still validates every alternative and suffix.
+    fn resume(&mut self) {
+        self.main = false;
+    }
     fn stopped(&self) -> bool {
-        self.stopped
+        EARLY && self.stopped
     }
     fn wants_variation_caches(&self) -> bool {
         false
@@ -1657,18 +1659,18 @@ impl MoveSink for PositionSink<'_> {
         true
     }
     fn wants_checkers(&self) -> bool {
-        self.query.early_stop.is_some()
+        EARLY
     }
 }
 
 impl Replay {
-    fn one(
+    fn one<const EARLY: bool>(
         &mut self,
         id: u32,
         query: &PositionQuery<'_>,
         cache: &mut StartCache,
         start: Result<Start>,
-        walk: impl FnOnce(&Start, &mut PositionSink<'_>) -> Result<TreeStats>,
+        walk: impl FnOnce(&Start, &mut PositionSink<'_, EARLY>) -> Result<TreeStats>,
     ) -> bool {
         let Ok(start) = start else {
             self.stats.failures += 1;
@@ -1808,8 +1810,24 @@ fn replay_ranges(
     on_hit: &mut (impl FnMut(Hit) + Send),
     pool: Option<&rayon::ThreadPool>,
 ) -> Result<PositionSearch> {
+    // Select the demand once per query, not once per decoded ply.
+    if query.early_stop.is_some() {
+        replay_ranges_mode::<true>(db, ranges, query, threads, on_hit, pool)
+    } else {
+        replay_ranges_mode::<false>(db, ranges, query, threads, on_hit, pool)
+    }
+}
+
+fn replay_ranges_mode<const EARLY: bool>(
+    db: &Database,
+    ranges: &[(u32, u32)],
+    query: &PositionQuery<'_>,
+    threads: usize,
+    on_hit: &mut (impl FnMut(Hit) + Send),
+    pool: Option<&rayon::ThreadPool>,
+) -> Result<PositionSearch> {
     if db.generation() == super::Generation::TwoCbh {
-        return for_each_position_key_range_v2(db, ranges, query, threads, on_hit, pool);
+        return for_each_position_key_range_v2::<EARLY>(db, ranges, query, threads, on_hit, pool);
     }
     let is_cancelled = || query.cancelled.is_some_and(|cancel| cancel());
     let moves = db.moves()?;
@@ -1852,9 +1870,10 @@ fn replay_ranges(
                 continue;
             };
             let what = Walked::at(header.id(), at);
-            let keep_going = out.one(header.id(), query, &mut cache, start_as_played(what, &game), |start, sink| {
-                walk_from(what, &game, start, sink)
-            });
+            let keep_going =
+                out.one::<EARLY>(header.id(), query, &mut cache, start_as_played(what, &game), |start, sink| {
+                    walk_from(what, &game, start, sink)
+                });
             if !keep_going {
                 out.cancelled = true;
                 break;
@@ -1935,7 +1954,7 @@ impl<'db> SelectedReplay<'db> {
 /// The v2 version of the unindexed position replay. It must never parse a
 /// 2CBG frame using the classic 4-byte CBG header, or enumerate 46-byte CBH
 /// records where v2 has 192-byte records.
-fn for_each_position_key_range_v2(
+fn for_each_position_key_range_v2<const EARLY: bool>(
     db: &Database,
     ranges: &[(u32, u32)],
     query: &PositionQuery<'_>,
@@ -1998,7 +2017,7 @@ fn for_each_position_key_range_v2(
             };
             let what = Walked::at(id, at);
             let keep_going =
-                out.one(id, query, &mut cache, cbvault_chess::v2::decode_v2_start(&game), |start, sink| {
+                out.one::<EARLY>(id, query, &mut cache, cbvault_chess::v2::decode_v2_start(&game), |start, sink| {
                     cbvault_chess::v2::walk_v2_from(what, &game, start, sink)
                 });
             if !keep_going {
