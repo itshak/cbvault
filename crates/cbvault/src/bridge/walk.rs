@@ -658,14 +658,20 @@ impl GameBuf {
 /// interns it as a site. A record that is blank, deleted or past its file
 /// decodes to the empty string and never to an error: a missing name is a tag
 /// the consumer stores as empty, not a game that fails.
-pub fn resolve_names(header: &GameHeaderRef<'_>, entities: &Entities, buf: &mut GameBuf) -> Result<()> {
+pub fn resolve_names(
+    header: &cbvault_format::cbh::GameHeaderRef<'_>,
+    entities: &Entities,
+    buf: &mut GameBuf,
+) -> Result<()> {
     buf.analysis_title.clear();
     buf.analysis_author.clear();
-    let w_id = if header.white() >= 0 { header.white() as u32 } else { 0 };
-    let b_id = if header.black() >= 0 { header.black() as u32 } else { 0 };
-    let t_id = if header.tournament() >= 0 { header.tournament() as u32 } else { 0 };
-    let a_id = if header.annotator() >= 0 { header.annotator() as u32 } else { 0 };
-    let s_id = if header.source() >= 0 { header.source() as u32 } else { 0 };
+    // Resolve the generation once at the call boundary. Classic entity IDs
+    // are unsigned 24-bit values; no repeated enum or signed conversion.
+    let w_id = header.white();
+    let b_id = header.black();
+    let t_id = header.tournament();
+    let a_id = header.annotator();
+    let s_id = header.source();
 
     player(entities, w_id, &mut buf.white, &mut buf.last, &mut buf.first)?;
     player(entities, b_id, &mut buf.black, &mut buf.last, &mut buf.first)?;

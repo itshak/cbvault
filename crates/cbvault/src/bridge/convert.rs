@@ -156,7 +156,11 @@ impl<'db> Walker<'db> {
         if let Err(e) = self.buf.walk(id, at, &game) {
             return self.failed(id, e, sink);
         }
-        walk::resolve_names(&header, self.db.require_classic_entities()?, &mut self.buf)?;
+        walk::resolve_names(
+            &header.as_classic().expect("classic walker header"),
+            self.db.require_classic_entities()?,
+            &mut self.buf,
+        )?;
         let view = match self.buf.view(id, header, self.db, self.want_annotations) {
             Ok(view) => view,
             Err(e) => {
@@ -1134,7 +1138,7 @@ impl Writer<'_> {
                 continue;
             };
             let header_ref = GameHeaderRef::from(header);
-            walk::resolve_names(&header_ref, self.db.require_classic_entities()?, &mut self.buf)?;
+            walk::resolve_names(&header, self.db.require_classic_entities()?, &mut self.buf)?;
             let annotations = if row.annotated && want_annotations {
                 match annotations_of(self.db, &header, &mut self.scratch) {
                     Ok(a) => a,

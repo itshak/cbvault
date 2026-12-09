@@ -1260,17 +1260,18 @@ impl Database {
         let decoded = match &self.backend {
             Backend::Classic(_) => {
                 let moves = self.moves()?;
+                let classic = header.as_classic().expect("classic reader header");
                 if let Some(bytes) = convert::mapped_move_record(moves, at)? {
                     let game = GameMoves::parse(&self.members.moves, bytes)?;
                     buf.walk(id, at, &game)?;
-                    walk::resolve_names(&header, self.require_classic_entities()?, buf)
+                    walk::resolve_names(&classic, self.require_classic_entities()?, buf)
                 } else {
                     let mut record = std::mem::take(&mut buf.move_scratch);
                     let decoded = (|| -> Result<()> {
                         let bytes = convert::move_record(moves, at, &mut record)?;
                         let game = GameMoves::parse(&self.members.moves, bytes)?;
                         buf.walk(id, at, &game)?;
-                        walk::resolve_names(&header, self.require_classic_entities()?, buf)
+                        walk::resolve_names(&classic, self.require_classic_entities()?, buf)
                     })();
                     buf.move_scratch = record;
                     decoded

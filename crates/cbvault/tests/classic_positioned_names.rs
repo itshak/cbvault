@@ -76,6 +76,7 @@ fn positioned_name_resolution_and_named_scans_match_mapped() {
     assert_eq!(mapped_list.stats().games, 17000);
     assert_eq!(mapped_list.stats(), low_list.stats());
     assert_eq!(low.game_count().unwrap(), 17000);
+    assert_eq!(mapped.game_count().unwrap(), 17000);
     for filter in [Filter::All, Filter::player(a), Filter::player(z)] {
         let expected = scan(&mapped, &filter, 1).unwrap();
         let plan = cbvault::bridge::IdPagePlan::new(&low, &filter, 4).unwrap();
