@@ -16,10 +16,10 @@ on:
         required: true
         type: string
       cargo_auth:
-        description: Registry authentication
+        description: Trusted Publishing for registered crates; token for an explicitly planned new-crate bootstrap
         type: choice
-        options: [token, trusted]
-        default: token
+        options: [trusted, token]
+        default: trusted
 
 
 permissions:
