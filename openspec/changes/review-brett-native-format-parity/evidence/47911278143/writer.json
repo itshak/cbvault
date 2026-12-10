@@ -1,0 +1,353 @@
+{
+  "classic-0.cbh": {
+    "headers": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0
+    },
+    "tree": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0
+    },
+    "expected_tree_observed": true,
+    "pgn": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0
+    },
+    "annotation_presence": {
+      "comment": false,
+      "branch_comment": false,
+      "clock": false,
+      "nag": false
+    },
+    "metadata": {
+      "white": true,
+      "black": true,
+      "annotator": true
+    },
+    "entity_tree": {
+      "cbp": {
+        "physical_records": 2,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      },
+      "cbt": {
+        "physical_records": 1,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      },
+      "cbc": {
+        "physical_records": 2,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      },
+      "cbs": {
+        "physical_records": 1,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      }
+    }
+  },
+  "classic-10.cbh": {
+    "headers": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0
+    },
+    "tree": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0
+    },
+    "expected_tree_observed": true,
+    "pgn": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0
+    },
+    "annotation_presence": {
+      "comment": false,
+      "branch_comment": false,
+      "clock": false,
+      "nag": false
+    },
+    "metadata": {
+      "white": false,
+      "black": false,
+      "annotator": false
+    },
+    "entity_tree": {
+      "cbp": {
+        "physical_records": 2,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      },
+      "cbt": {
+        "physical_records": 1,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      },
+      "cbc": {
+        "physical_records": 1,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      },
+      "cbs": {
+        "physical_records": 1,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      }
+    }
+  },
+  "classic-4.cbh": {
+    "headers": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0
+    },
+    "tree": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0
+    },
+    "expected_tree_observed": true,
+    "pgn": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0
+    },
+    "annotation_presence": {
+      "comment": false,
+      "branch_comment": false,
+      "clock": false,
+      "nag": false
+    },
+    "metadata": {
+      "white": true,
+      "black": true,
+      "annotator": true
+    },
+    "entity_tree": {
+      "cbp": {
+        "physical_records": 2,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      },
+      "cbt": {
+        "physical_records": 1,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      },
+      "cbc": {
+        "physical_records": 2,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      },
+      "cbs": {
+        "physical_records": 1,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      }
+    }
+  },
+  "classic-5.cbh": {
+    "headers": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0
+    },
+    "tree": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0
+    },
+    "expected_tree_observed": true,
+    "pgn": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0
+    },
+    "annotation_presence": {
+      "comment": false,
+      "branch_comment": false,
+      "clock": false,
+      "nag": false
+    },
+    "metadata": {
+      "white": true,
+      "black": true,
+      "annotator": true
+    },
+    "entity_tree": {
+      "cbp": {
+        "physical_records": 2,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      },
+      "cbt": {
+        "physical_records": 1,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      },
+      "cbc": {
+        "physical_records": 2,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      },
+      "cbs": {
+        "physical_records": 1,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      }
+    }
+  },
+  "classic-rich.cbh": {
+    "headers": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0
+    },
+    "tree": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0
+    },
+    "pgn": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0
+    },
+    "annotation_presence": {
+      "comment": true,
+      "branch_comment": true,
+      "clock": false,
+      "nag": true
+    },
+    "metadata": {
+      "white": false,
+      "black": false,
+      "annotator": false
+    },
+    "entity_tree": {
+      "cbp": {
+        "physical_records": 2,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      },
+      "cbt": {
+        "physical_records": 1,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      },
+      "cbc": {
+        "physical_records": 1,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      },
+      "cbs": {
+        "physical_records": 1,
+        "stated_count": 0,
+        "root": 0,
+        "reachable": 1,
+        "invalid_or_cycle": true
+      }
+    }
+  },
+  "modern.2cbh": {
+    "headers": {
+      "exit": 0,
+      "records": 2,
+      "errors": 0
+    },
+    "tree": {
+      "exit": 0,
+      "records": 2,
+      "errors": 2
+    },
+    "expected_tree_observed": false,
+    "pgn": {
+      "exit": 0,
+      "records": 2,
+      "errors": 2
+    },
+    "annotation_presence": {
+      "comment": false,
+      "branch_comment": false,
+      "clock": false,
+      "nag": false
+    },
+    "metadata": {
+      "white": false,
+      "black": false,
+      "annotator": false
+    }
+  },
+  "sidecar.2cbh": {
+    "headers": {
+      "exit": 0,
+      "records": 1,
+      "errors": 0
+    },
+    "tree": {
+      "exit": 0,
+      "records": 1,
+      "errors": 1
+    },
+    "pgn": {
+      "exit": 0,
+      "records": 1,
+      "errors": 1
+    },
+    "annotation_presence": {
+      "comment": false,
+      "branch_comment": false,
+      "clock": false,
+      "nag": false
+    },
+    "metadata": {
+      "white": false,
+      "black": false,
+      "annotator": false
+    }
+  }
+}

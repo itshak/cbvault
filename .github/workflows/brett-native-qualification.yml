@@ -1,0 +1,103 @@
+name: Brett independent native qualification
+on:
+  pull_request:
+    paths:
+      - 'scripts/brett-qualification/**'
+      - 'crates/cbvault*/**'
+      - '.github/workflows/brett-native-qualification.yml'
+      - 'openspec/changes/review-brett-native-format-parity/**'
+  push:
+    branches: [experiment/brett-native-qualification]
+  schedule:
+    - cron: '14 3 * * 3'
+  workflow_dispatch:
+    inputs:
+      tier:
+        type: choice
+        options: [smoke, rich, extreme, standard, scale]
+        default: smoke
+      repetitions:
+        type: choice
+        options: ['5', '30', '100']
+        default: '30'
+permissions:
+  contents: read
+concurrency:
+  group: brett-qualification-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      TIER: ${{ inputs.tier || 'smoke' }}
+      REPETITIONS: ${{ inputs.repetitions || '5' }}
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      CARGO_BUILD_JOBS: '4'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Lakis01/Brett
+          ref: 61cf21fa7f9a05f7031df5287e20b04741d9a7be
+          path: brett-src
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: fa7e011a67ad0e2f4329be5a7e5723e273898a62
+          path: baseline-src
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97.1'
+      - name: Install upstream build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libx11-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev libasound2-dev pkg-config zstd
+      - name: Verify pins and build separate native processes
+        run: |
+          mkdir -p report
+          python3 - <<'PY'
+          import json, subprocess
+          p = json.load(open('scripts/brett-qualification/pins.json'))
+          assert subprocess.check_output(['git','-C','brett-src','rev-parse','HEAD'],text=True).strip() == p['brett']['revision']
+          assert subprocess.check_output(['git','-C','baseline-src','rev-parse','HEAD'],text=True).strip() == p['cbvault_baseline']
+          PY
+          { rustc +1.97.1 -vV; uname -a; lscpu; git rev-parse HEAD; git -C brett-src rev-parse HEAD; git -C baseline-src rev-parse HEAD; } > report/environment.txt
+          cp crates/cbvault/examples/brett_qualification.rs baseline-src/crates/cbvault/examples/
+          cp scripts/brett-qualification/brett_worker.rs brett-src/examples/
+          cp scripts/brett-qualification/brett_writer_probe.rs brett-src/examples/
+          cargo +1.97.1 build --locked --release -p cbvault --example brett_qualification --manifest-path baseline-src/Cargo.toml --target-dir "$RUNNER_TEMP/base"
+          cargo +1.97.1 build --locked --release -p cbvault --example brett_qualification --target-dir "$RUNNER_TEMP/head"
+          cp -a brett-src "$RUNNER_TEMP/brett-src"
+          cargo +1.97.1 build --locked --release --example brett_worker --example brett_writer_probe --manifest-path "$RUNNER_TEMP/brett-src/Cargo.toml" --target-dir "$RUNNER_TEMP/brett"
+      - name: Generated writer experiment and independent readback
+        run: |
+          "$RUNNER_TEMP/brett/release/examples/brett_writer_probe" "$RUNNER_TEMP/generated"
+          python3 scripts/brett-qualification/writer_check.py --worker "$RUNNER_TEMP/head/release/examples/brett_qualification" --fixtures "$RUNNER_TEMP/generated" --report report/writer.json
+      - name: Fetch and verify licensed public corpus
+        run: |
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > report/member-hashes.json
+          python3 - <<'PY'
+          import json, os
+          expected=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]["members"]
+          assert json.load(open("report/member-hashes.json")) == expected
+          PY
+      - name: Run paired differential measurements
+        run: |
+          read -r stem slots < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],max(m["slots"].values()))')
+          for ext in cbh 2cbh; do
+            python3 scripts/brett-qualification/compare.py --database "$RUNNER_TEMP/native/$stem.$ext" --baseline "$RUNNER_TEMP/base/release/examples/brett_qualification" --candidate "$RUNNER_TEMP/head/release/examples/brett_qualification" --brett "$RUNNER_TEMP/brett/release/examples/brett_worker" --limit "$slots" --repetitions "$REPETITIONS" --report "report/$ext.json"
+          done
+      - name: Upload aggregate evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: brett-${{ env.TIER }}-${{ github.sha }}
+          path: report/
+          if-no-files-found: error

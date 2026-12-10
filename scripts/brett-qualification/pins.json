@@ -1,0 +1,13 @@
+{
+  "brett": {
+    "repository": "https://github.com/Lakis01/Brett",
+    "revision": "61cf21fa7f9a05f7031df5287e20b04741d9a7be",
+    "license": "MIT, Copyright (c) 2026 Markus Hinterreiter",
+    "version": "0.3.3",
+    "classic_move_table": "CBVault MIT; see upstream THIRD_PARTY_NOTICES.md",
+    "external_format_dependency": "cbvault-format 0.1.4 (MIT; archive only)"
+  },
+  "cbvault_baseline": "fa7e011a67ad0e2f4329be5a7e5723e273898a62",
+  "rust": "1.97.1",
+  "public_corpus": "scripts/bench-corpus/native-manifest.json"
+}
