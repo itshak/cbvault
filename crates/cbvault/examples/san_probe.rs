@@ -171,7 +171,8 @@ impl MoveSink for Sink {
                                 Role::King => KING_ATT[to.index()],
                                 _ => 0,
                             };
-                            let others = att & before.piece_bb(piece.color, piece.role) & !(1u64 << mv.from().index() as u8);
+                            let others =
+                                att & before.piece_bb(piece.color, piece.role) & !(1u64 << mv.from().index() as u8);
                             let mut report = format!(
                                 "DIAG move {}{:?} piece {:?} fen {} | gigachess {} | mine {} | candidates:",
                                 mv.from(),
@@ -192,9 +193,11 @@ impl MoveSink for Sink {
                                 match tmp.play(cm) {
                                     Err(_) => report.push_str(&format!(" {cs}:rejected,")),
                                     Ok(undo) => {
-                                        let safe =
-                                            tmp.attackers_to(tmp.king_square(mover).index() as u8, mover.other(), tmp.occupied())
-                                                == 0;
+                                        let safe = tmp.attackers_to(
+                                            tmp.king_square(mover).index() as u8,
+                                            mover.other(),
+                                            tmp.occupied(),
+                                        ) == 0;
                                         tmp.unmake_move(cm, undo);
                                         let tag = if safe { "legal" } else { "pinned" };
                                         report.push_str(&format!(" {cs}:{tag},"));
