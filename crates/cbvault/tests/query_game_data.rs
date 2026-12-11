@@ -870,7 +870,7 @@ fn shared_explorer_native_scores_ratings_terminal_and_cursor() {
     let start = Board::startpos();
     let target = q::ExactPosition::from_board(&start);
     let moves = |b: &Board, from: u8, to: u8| {
-        b.legal_moves().iter().find(|m| m.from().0 == from && m.to().0 == to).copied().unwrap()
+        b.legal_moves().iter().find(|m| m.from().index() as u8 == from && m.to().index() as u8 == to).copied().unwrap()
     };
     let e4 = moves(&start, 12, 28);
     let f3 = moves(&start, 13, 21);

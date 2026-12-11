@@ -322,7 +322,7 @@ impl<S: MoveSink> Walker<'_, S> {
     fn step(&self, from: u8, delta: (i8, i8), promotion: Option<Role>) -> Move {
         let x = ((from / 8) as i8 + delta.0) & 7;
         let y = ((from % 8) as i8 + delta.1) & 7;
-        Move::new(Square(from_cb_square(from)), Square::from_coords(x as u8, y as u8), promotion)
+        Move::new(Square::new(from_cb_square(from)), Square::from_coords(x as u8, y as u8), promotion)
     }
 
     /// A move given by its squares, as the two-byte and simple forms give it.
@@ -334,7 +334,7 @@ impl<S: MoveSink> Walker<'_, S> {
     #[inline(always)]
     fn by_squares(&self, v: u16, chess960: bool) -> Result<u16> {
         let (from, to) = ((v & 63) as u8, (v >> 6 & 63) as u8);
-        let (from_sq, to_sq) = (Square(from_cb_square(from)), Square(from_cb_square(to)));
+        let (from_sq, to_sq) = (Square::new(from_cb_square(from)), Square::new(from_cb_square(to)));
         let us = self.board.turn();
         let back = super::start::back_rank(us);
         if from == to {

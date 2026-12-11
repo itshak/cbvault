@@ -37,13 +37,13 @@ fn san_body_per_candidate(board: &Board, mv: Move) -> Option<San> {
             let occ = board.occupied();
             let att = match piece.role {
                 Role::Knight => KNIGHT_ATT[to.index()],
-                Role::Bishop => attacks::bishop_attacks(to.0, occ),
-                Role::Rook => attacks::rook_attacks(to.0, occ),
-                Role::Queen => attacks::queen_attacks(to.0, occ),
+                Role::Bishop => attacks::bishop_attacks(to.index() as u8, occ),
+                Role::Rook => attacks::rook_attacks(to.index() as u8, occ),
+                Role::Queen => attacks::queen_attacks(to.index() as u8, occ),
                 Role::King => KING_ATT[to.index()],
                 _ => 0,
             };
-            let others = att & board.piece_bb(piece.color, piece.role) & !(1u64 << from.0);
+            let others = att & board.piece_bb(piece.color, piece.role) & !(1u64 << from.index() as u8);
             if others != 0 {
                 let mut same_file = false;
                 let mut same_rank = false;
@@ -61,7 +61,7 @@ fn san_body_per_candidate(board: &Board, mv: Move) -> Option<San> {
                     // pinned candidate fails.
                     let mover = board.turn();
                     if let Ok(undo) = tmp.play(cm)
-                        && tmp.attackers_to(tmp.king_square(mover).0, mover.other(), tmp.occupied()) == 0
+                        && tmp.attackers_to(tmp.king_square(mover).index() as u8, mover.other(), tmp.occupied()) == 0
                     {
                         tmp.unmake_move(cm, undo);
                         any = true;
@@ -137,13 +137,13 @@ impl MoveSink for Sink {
             let to = mv.to();
             let att = match piece.role {
                 Role::Knight => KNIGHT_ATT[to.index()],
-                Role::Bishop => attacks::bishop_attacks(to.0, occ),
-                Role::Rook => attacks::rook_attacks(to.0, occ),
-                Role::Queen => attacks::queen_attacks(to.0, occ),
+                Role::Bishop => attacks::bishop_attacks(to.index() as u8, occ),
+                Role::Rook => attacks::rook_attacks(to.index() as u8, occ),
+                Role::Queen => attacks::queen_attacks(to.index() as u8, occ),
                 Role::King => KING_ATT[to.index()],
                 _ => 0,
             };
-            if att & before.piece_bb(piece.color, piece.role) & !(1u64 << mv.from().0) != 0 {
+            if att & before.piece_bb(piece.color, piece.role) & !(1u64 << mv.from().index() as u8) != 0 {
                 self.stats.prefilter_hits += 1;
             }
         }
@@ -165,13 +165,13 @@ impl MoveSink for Sink {
                             let occ = before.occupied();
                             let att = match piece.role {
                                 Role::Knight => KNIGHT_ATT[to.index()],
-                                Role::Bishop => attacks::bishop_attacks(to.0, occ),
-                                Role::Rook => attacks::rook_attacks(to.0, occ),
-                                Role::Queen => attacks::queen_attacks(to.0, occ),
+                                Role::Bishop => attacks::bishop_attacks(to.index() as u8, occ),
+                                Role::Rook => attacks::rook_attacks(to.index() as u8, occ),
+                                Role::Queen => attacks::queen_attacks(to.index() as u8, occ),
                                 Role::King => KING_ATT[to.index()],
                                 _ => 0,
                             };
-                            let others = att & before.piece_bb(piece.color, piece.role) & !(1u64 << mv.from().0);
+                            let others = att & before.piece_bb(piece.color, piece.role) & !(1u64 << mv.from().index() as u8);
                             let mut report = format!(
                                 "DIAG move {}{:?} piece {:?} fen {} | gigachess {} | mine {} | candidates:",
                                 mv.from(),
@@ -193,7 +193,7 @@ impl MoveSink for Sink {
                                     Err(_) => report.push_str(&format!(" {cs}:rejected,")),
                                     Ok(undo) => {
                                         let safe =
-                                            tmp.attackers_to(tmp.king_square(mover).0, mover.other(), tmp.occupied())
+                                            tmp.attackers_to(tmp.king_square(mover).index() as u8, mover.other(), tmp.occupied())
                                                 == 0;
                                         tmp.unmake_move(cm, undo);
                                         let tag = if safe { "legal" } else { "pinned" };

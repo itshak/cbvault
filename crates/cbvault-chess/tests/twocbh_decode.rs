@@ -90,8 +90,8 @@ fn test_v2_castling_standard() {
     // White castling e1g1 is at ply 7 (index 6), king-to-rook: e1h1 (e1 = 4, h1 = 7)
     let castle_move = sink.0[6];
     let mv = Move::from_word(castle_move);
-    assert_eq!(mv.from(), Square(4));
-    assert_eq!(mv.to(), Square(7));
+    assert_eq!(mv.from(), Square::new(4));
+    assert_eq!(mv.to(), Square::new(7));
 }
 
 #[test]
@@ -202,8 +202,8 @@ fn test_v2_setup_castling_rights_recipe_6_2() {
     assert_eq!(stats.total_plies, 1);
     let mv = Move::from_word(sink.0[0]);
     // Castling e1 to h1 (king to rook)
-    assert_eq!(mv.from(), Square(4));
-    assert_eq!(mv.to(), Square(7));
+    assert_eq!(mv.from(), Square::new(4));
+    assert_eq!(mv.to(), Square::new(7));
 }
 
 // Every mode must decode the same moves and positions; only the requested

@@ -157,8 +157,8 @@ fn reference_word_to_move(board: &Board, word: u16) -> Result<Move> {
                     format!("move out of turn: word {word:#06x}, turn {:?}", board.turn()),
                 ));
             }
-            let from_sq = Square(from);
-            let to_sq = Square(to);
+            let from_sq = Square::try_new(from).ok_or_else(|| Error::corrupt("<move>", 0, "source square out of range"))?;
+            let to_sq = Square::try_new(to).ok_or_else(|| Error::corrupt("<move>", 0, "target square out of range"))?;
             let expected_role = match p {
                 movetable::Piece::King => Role::King,
                 movetable::Piece::Queen => Role::Queen,

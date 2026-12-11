@@ -171,7 +171,7 @@ impl Pieces {
         let mut p = Pieces { kinds: Default::default(), pawns: [Pawns([Pawns::ABSENT; 8]); 2] };
         let mut next_pawn = [0usize; 2];
         for cb in 0..64u8 {
-            let Some(piece) = board.piece_at(Square(from_cb_square(cb))) else { continue };
+            let Some(piece) = board.piece_at(Square::new(from_cb_square(cb))) else { continue };
             let side = piece.color.index();
             if piece.role == Role::Pawn {
                 let slot = p.pawns[side].0.get_mut(next_pawn[side]).ok_or_else(|| lists("more than eight pawns"))?;

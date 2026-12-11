@@ -203,7 +203,7 @@ fn promotions_castling_and_en_passant_decode() {
     let buf = decode(&record(&board, &toks, 0));
     let castled = buf.moves()[6];
     assert_eq!(
-        (Square((castled & 63) as u8).to_alg(), Square((castled >> 6 & 63) as u8).to_alg()),
+        (Square::new((castled & 63) as u8).to_alg(), Square::new((castled >> 6 & 63) as u8).to_alg()),
         (*b"e1", *b"h1"),
         "castling is king-to-rook"
     );

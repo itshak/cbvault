@@ -459,7 +459,7 @@ impl Fen {
     fn en_passant(&mut self, setup: &Setup, file: Option<u8>) {
         match usable_ep(setup, file) {
             Some(square) => {
-                let square = Square(square);
+                let square = Square::new(square);
                 let [file, rank] = square.to_alg();
                 self.byte(file);
                 self.byte(rank);
@@ -529,7 +529,7 @@ mod tests {
     fn placement_of(board: &Board) -> [Option<(Color, Role)>; 64] {
         let mut pieces = [None; 64];
         for index in 0..64u8 {
-            pieces[index as usize] = board.piece_at(Square(index)).map(|p| (p.color, p.role));
+            pieces[index as usize] = board.piece_at(Square::new(index)).map(|p| (p.color, p.role));
         }
         pieces
     }

@@ -294,7 +294,7 @@ fn pack(word: MoveWord) -> u32 {
         Captured::Knight => gigachess::Piece::new(turn.other(), gigachess::Role::Knight).code() + 1,
         Captured::Pawn => gigachess::Piece::new(turn.other(), gigachess::Role::Pawn).code() + 1,
     };
-    let mv = gigachess::Move::new(gigachess::Square(from), gigachess::Square(to), promotion.map(role));
+    let mv = gigachess::Move::new(gigachess::Square::new(from), gigachess::Square::new(to), promotion.map(role));
     u32::from(mv.word()) | (u32::from(source) << 16) | (u32::from(cap) << 20) | ((turn as u32) << 24)
 }
 fn unpack(x: u32) -> MoveWord {
@@ -316,8 +316,8 @@ fn unpack(x: u32) -> MoveWord {
     MoveWord::Normal {
         color: if source.color == gigachess::Color::White { Color::White } else { Color::Black },
         piece: piece(source.role),
-        from: mv.from().0,
-        to: mv.to().0,
+        from: mv.from().index() as u8,
+        to: mv.to().index() as u8,
         captured,
         promotion: mv.promotion().map(piece),
     }
