@@ -11,3 +11,11 @@ This branch migrates Square construction/index access to public APIs.
 Historical benchmark sources remain unchanged. Registry checksum,
 ordinary registry-only resolution, native correctness/performance, and
 final downstream release qualification remain mandatory.
+
+## Published foundation
+
+GigaChess 0.5.1 and the three ChessDB 0.3.0 crates are published and
+independently archive-verified. The workspace now uses ordinary
+registry requirements, with no foundation source overrides. Complete
+CBVault 0.6 version alignment, consolidation, and native qualification
+before publication. This is not the final 0.6 candidate.

@@ -102,8 +102,9 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "chessdb"
-version = "0.2.1"
-source = "git+https://github.com/itshak/chessdb.git?rev=d187430fb6435d824a8e19e820b3ea50ab550042#d187430fb6435d824a8e19e820b3ea50ab550042"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8dc8570d6766b9c954cf18e99d34c6880c100d51e196e4866048b5ee8562e5b1"
 dependencies = [
  "gigachess",
  "serde",
@@ -112,8 +113,9 @@ dependencies = [
 
 [[package]]
 name = "chessdb-exec"
-version = "0.2.1"
-source = "git+https://github.com/itshak/chessdb.git?rev=d187430fb6435d824a8e19e820b3ea50ab550042#d187430fb6435d824a8e19e820b3ea50ab550042"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ec604c0c03a809bf29b3d0b9999536114c7899fac481ade2c4747a8925a3d90"
 dependencies = [
  "chessdb",
  "gigachess",
@@ -244,12 +246,11 @@ checksum = "252afb9ae5eaa683babdc6a068b3f5726eb19e05070c731f9b2a23a7c3e8ed34"
 
 [[package]]
 name = "gigachess"
-version = "0.4.1"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c23f788e7b4e46b74d3bf1f23523b36b2322b2c737de8dcc42822e2ba9fbf2fa"
+checksum = "22c969da2e614fc4d78290ac210ccd406aa9c7d739896bdca9e9d16819118c5c"
 dependencies = [
  "arrayvec",
- "rayon",
 ]
 
 [[package]]

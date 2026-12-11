@@ -46,14 +46,3 @@ todo = "warn"
 lto = "fat"
 codegen-units = 1
 panic = "abort"
-
-
-# Unified development source: all dependants use the same Board identity.
-
-[patch.crates-io]
-
-chessdb = { git = "https://github.com/forceply/chessdb.git", rev = "a913f906c3a618217d4cbc083f96389dc08804e0" }
-
-chessdb-exec = { git = "https://github.com/forceply/chessdb.git", rev = "a913f906c3a618217d4cbc083f96389dc08804e0" }
-
-gigachess = { git = "https://github.com/itshak/gigachess-rs.git", rev = "76dab009047e4e852b204f230fa4eb25ac49e82c" }
