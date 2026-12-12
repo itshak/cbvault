@@ -1,13 +1,13 @@
-# 0.5.1 development — direct native conversion facts
+## [0.6.0] — candidate, not published
 
 - Cancellable borrowed variation traversal.
 - Resolved native annotation payload visitation retains language, symbol slots, provenance and unresolved attachment identity.
 
 # Changelog
 
-## [0.5.0] — coordinated ChessDB foundation (candidate)
+## [0.5.0] — 2026-12-07 — coordinated ChessDB foundation
 
-- Develop against exact ChessDB 0.2 and GigaChess 0.4 development revisions; registry publication is not authorized.
+- Published with the ChessDB 0.2 and GigaChess 0.4 foundation.
 - Native shared Material, metadata, position and annotation queries with explicit source inventory.
 - Preserve explicit Chess960 starting variant through native conversion.
 - Remove prototype and legacy dialog query APIs without compatibility aliases; execute CLI searches through the canonical typed session. Required corruption and cancellation return errors rather than successful partial results.
@@ -26,7 +26,7 @@ The project is pre-1.0.
 
 ### Added
 
-- **"Material" search.** `BoardAtom::Material` uses the shared canonical `MaterialCondition`: per-side minimum and maximum of queens, rooks, bishops, knights, pawns, minor pieces and the total (king and pieces), the pawn boxes Doubled, Passed, Connected, Isolated and Backward and their negations, Ignore colours, Difference, Total, opposite / even and good / bad bishops, symmetric pawns, one or both wings, and `Length` / `Last`. It is tested on the main line in the same replay pass as the "Position" page, through specialized native replay, and stops a game as soon as a minimum can no longer be reached. "Tablebases", "Blocked" and "Not blocked" are refused as unsupported. `cbvault search` gains `--white-material`, `--black-material`, `--white-pawns`, `--black-pawns`, `--material-flags`, `--material-length`, `--material-last` and `--material-from-fen`; `parse_material_side` and `parse_pawn_flags` read the same text. Independent predecessor evidence is in [Material qualification](docs/material-search-final-qualification.md); this consolidation is unreleased.
+- **"Material" search.** `BoardAtom::Material` uses the shared canonical `MaterialCondition`: per-side minimum and maximum of queens, rooks, bishops, knights, pawns, minor pieces and the total (king and pieces), the pawn boxes Doubled, Passed, Connected, Isolated and Backward and their negations, Ignore colours, Difference, Total, opposite / even and good / bad bishops, symmetric pawns, one or both wings, and `Length` / `Last`. It is tested on the main line in the same replay pass as the "Position" page, through specialized native replay, and stops a game as soon as a minimum can no longer be reached. "Tablebases", "Blocked" and "Not blocked" are refused as unsupported. `cbvault search` gains `--white-material`, `--black-material`, `--white-pawns`, `--black-pawns`, `--material-flags`, `--material-length`, `--material-last` and `--material-from-fen`; `parse_material_side` and `parse_pawn_flags` read the same text. Independent predecessor evidence is in [Material qualification](docs/material-search-final-qualification.md); the Material functionality shipped in 0.5.0.
 
 ## [0.4.0] - 2026-12-04
 

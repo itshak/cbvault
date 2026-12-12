@@ -32,21 +32,24 @@
 
 Unlike a workflow that requires importing an entire collection into a new database format, **cbvault can read the original files directly**. It is a library and CLI rather than a full chess GUI. The downstream application chooses how to store, index or display the results.
 
-## Development: ChessDB 0.2 native search
+## CBVault 0.6 release candidate
 
-The unreleased 0.5 integration uses the canonical ChessDB query contract and
-`cbvault::query::NativeQuerySession`. ID pages and single-record witnesses
-have distinct capabilities. See [the native consolidation status](docs/final-native-v05.md)
-for the exact development pins, migration boundary and qualification gates.
-This is not a published release or an assurance of old API compatibility.
+The planned 0.6.0 release adopts [ChessDB 0.3](https://github.com/forceply/chessdb)
+and GigaChess 0.5.1. Until publication, the current registry release is 0.5.0.
+This is a breaking pre-1.0 update; use version-matched documentation, not
+temporary Git dependencies. Final native performance, resource, correctness
+and contributor extension qualification are required before publication.
+
+See the [migration and release guide](docs/release-0.6.md) and
+[search roadmap](docs/search-roadmap.md).
 
 ## Get started
 
-Requires **Rust 1.88+**.
+Requires **Rust 1.88+**. After the 0.6.0 release is published:
 
 ```bash
-cargo add cbvault@0.4.0
-cargo install cbvault-cli --version 0.4.0
+cargo add cbvault@0.6.0
+cargo install cbvault-cli --version 0.6.0 --locked
 ```
 
 Open a database with Rust. Pass either a classic `.cbh` file, a modern `.2cbh` file, or an unambiguous database base path:

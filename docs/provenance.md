@@ -195,3 +195,17 @@ remains MIT. The original contributor's explicit Latin letter expansions
 are retained; non-Latin marks remain significant.
 
 - Experimental query/native.rs: original coordinated P0 native header adapter; shared query contracts from MIT PlyByte chessdb-core-poc 4b6b462. Existing CBVault native header/namebase paths reused. The coordinated candidate retains PR #16 ancestry and contributor CLI parsing, with canonical predicate semantics from the shared PlyByte pin a8226404199d97de4160e0cd15ee8588090c18eb. PR #17 guide and roadmap retain Tulio Vianna authorship. Native annotation-only access extends the existing attributed decoders.
+
+### Canonical logical exchange and borrowed native visitors
+
+| Module | Regime | Repository introduction and source boundary |
+|---|---|---|
+| `cbvault/src/logical.rs` | Original | `cdef25c`; native logical projection into the shared ChessDB schema, using existing attributed format readers |
+| `cbvault/src/bridge/annotation_view.rs` | Original | `ed0b496`; selective native annotation facts, derived from existing native annotation primitives |
+| `cbvault/src/bridge/variation_view.rs` | Original | `3d27ad6`; borrowed line visitation through the existing native decoder |
+| `cbvault/src/failures.rs` | Original | `1c3ccf8`; bounded typed failure diagnostics |
+
+Introduction commits are repository-history evidence; existing ported format
+readers retain their preceding ledger entries. Shared ChessDB 0.3 contracts
+are registry dependencies, not vendored source. Independent provenance
+review of these additions remains required for final publication.
