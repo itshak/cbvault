@@ -45,7 +45,7 @@ experimental speedups into release claims before final requalification.
   implementation. Recheck catalogue, typed errors, pagination and cancellation.
 - PlyBridge: use direct native logical records and borrowed variation/annotation
   visitors rather than an intermediate PGN; preserve coverage reporting.
-- BlindBase: migrate query construction and native session entry points, verify
+- Desktop chess application: migrate query construction and native session entry points, verify
   capabilities, page totals and cancellation, and re-run CBH/2CBH integration.
 
 The archive decode contract preserves the pre-call output prefix on returned

@@ -684,9 +684,7 @@ mod entity_defaults_tests {
     fn absent_entities_do_not_alias_zero() {
         let mut b = Builder::new();
         let rec = b.game(12);
-        for slot in rec[0x18..0x58].chunks_exact(8) {
-            assert_eq!(slot, &(-1i64).to_le_bytes());
-        }
+        assert_eq!(&rec[0x18..0x58], &[0xff; 64]);
         set_entities(rec, 0, 1, 0);
         assert_eq!(&rec[0x18..0x20], &0i64.to_le_bytes());
         assert_eq!(&rec[0x28..0x30], &0i64.to_le_bytes());

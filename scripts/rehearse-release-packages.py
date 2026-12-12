@@ -101,10 +101,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
             let db = Database::open_with_mode(&path, mode)?;
             let session = NativeQuerySession::new(&db)?;
-            let rating = |field| q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Number {
-                field, min: Some(2200), max: None
+            let rating = |side| q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Rating {
+                side, kind: q::RatingKind::ELO, min: Some(2200), max: None
             }));
-            let query = q::Query::new(rating(q::NumberField::WhiteElo).and(rating(q::NumberField::BlackElo)));
+            let query = q::Query::new(rating(q::PlayerSide::White).and(rating(q::PlayerSide::Black)));
             let expected: Vec<_> = (0..256u64).filter(|i| i % 103 != 0 && i % 801 >= 100 && (i*7) % 801 >= 100)
                 .map(|i| chessdb::GameId(i + 1)).collect();
             let (ids, _) = session.search_ids(&query, q::Cancellation::default())?;
