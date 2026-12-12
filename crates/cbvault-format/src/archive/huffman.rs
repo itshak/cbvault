@@ -281,7 +281,7 @@ impl<'a> Bits<'a> {
 ///
 /// Reports a block whose table is not a complete prefix code, or whose coded
 /// data ends before the declared length yields a symbol the table cannot
-/// resolve.
+/// resolve. On a returned error the original output prefix is preserved.
 ///
 /// # Panics
 ///

@@ -95,7 +95,7 @@ def main():
                 f'[dependencies]\ncbvault = "={a.version}"\nchessdb = "={a.chessdb}"\ngigachess = "={a.gigachess}"\n')
             (consumer / "src/main.rs").write_text(r'''
 use cbvault::{bridge::{Database, ReadMode}, query::NativeQuerySession};
-use chessdb::query as q;
+use chessdb::{query as q, read::{Database as ReadDatabase, RecordRead}, record::Cancel};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     for path in std::env::args().skip(1) {
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
@@ -112,6 +112,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let page = session.page(&query, &q::PageRequest::new(3)?.with_total(), q::Cancellation::default())?;
             assert_eq!(page.exact_total, Some(expected.len() as u64));
             assert_eq!(page.ids, expected[..3]);
+            let cancel = Cancel::default();
+            ReadDatabase::read(&db, &cancel, |s| {
+                let mut scratch = Default::default();
+                let record = s.read_record(expected[0], &mut scratch)?;
+                assert_eq!(record, db.playable_record(expected[0], &cancel)?);
+                Ok(())
+            })?;
             let board = gigachess::Board::startpos();
             let position = q::ExactPosition::from_board(&board);
             let query = q::Query::new(q::Expr::atom(q::RecordAtom::Exists(q::PositionSearch::new(

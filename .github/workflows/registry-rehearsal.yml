@@ -41,6 +41,7 @@ jobs:
           assert all(not x.get("source", "").startswith("git+") for x in lock["package"])
           assert tomllib.loads(pathlib.Path("Cargo.toml").read_text())["workspace"]["package"]["version"] == "0.6.0"
           assert tomllib.loads(pathlib.Path("crates/cbvault-fixtures/Cargo.toml").read_text())["package"]["publish"] is False
+          assert all(x["version"] != "1.0.229" for x in lock["package"] if x["name"] in {"serde", "serde_core", "serde_derive"})
           for name, version in [("gigachess", "0.5.1"), ("chessdb", "0.3.0"), ("chessdb-exec", "0.3.0")]:
               entries = [x for x in lock["package"] if x["name"] == name]
               assert len(entries) == 1 and entries[0]["version"] == version
