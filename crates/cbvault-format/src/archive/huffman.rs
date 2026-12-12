@@ -294,6 +294,17 @@ pub fn decode(
     block_at: u64,
     limit: usize,
 ) -> Result<()> {
+    super::codec::rollback_on_error(out, |out| decode_inner(name, body, out, table, block_at, limit))
+}
+
+fn decode_inner(
+    name: &str,
+    body: &[u8],
+    out: &mut Vec<u8>,
+    table: &mut Table,
+    block_at: u64,
+    limit: usize,
+) -> Result<()> {
     let mut bits = Bits::new(name, body, block_at);
 
     // The declared length is big-endian, unlike every other length in the

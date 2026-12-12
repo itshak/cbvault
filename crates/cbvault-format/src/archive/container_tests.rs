@@ -530,3 +530,40 @@ fn explicit_member_limits_preserve_output_prefix_and_scratch_reuse() {
     assert_eq!(&out[..6], b"prefix");
     assert_eq!(&out[6..], fixtures[0].content.as_slice());
 }
+
+#[test]
+fn direct_codec_rolls_back_partial_member_and_reuses_output() {
+    let fixtures = [Fixture::stored("one", b"abc")];
+    let path = temp("direct-codec-rollback", &build(&fixtures));
+    let archive = Archive::open(&path).unwrap();
+    let member = archive.member(0).unwrap();
+    let good = fixtures[0].stream();
+    let mut broken = good.clone();
+    broken.push(0);
+    let mut out = b"prefix".to_vec();
+    let mut scratch = Scratch::new();
+    assert!(codec::decode(member, &broken, &mut out, &mut scratch).is_err());
+    assert_eq!(out, b"prefix");
+    let mut too_much = good.clone();
+    too_much.extend_from_slice(&good);
+    let mut limited = Scratch::with_limits(usize::MAX, 4);
+    assert!(codec::decode(member, &too_much, &mut out, &mut limited).is_err());
+    assert_eq!(out, b"prefix");
+    let mut packed = Scratch::with_limits(0, usize::MAX);
+    assert!(codec::decode(member, &good, &mut out, &mut packed).is_err());
+    assert_eq!(out, b"prefix");
+    assert!(codec::decode(member, &good, &mut out, &mut scratch).unwrap().exact());
+    assert_eq!(out, b"prefixabc");
+}
+
+#[test]
+fn direct_lz_rolls_back_literal_before_limit_error() {
+    let mut out = b"prefix".to_vec();
+    // All literal tokens, followed by an output budget failure in a later group.
+    let mut body = lz_literals(b"abcdefghijklmnopq");
+    assert!(lz::decode("one", &body, &mut out, 0, 22).is_err());
+    assert_eq!(out, b"prefix");
+    body = lz_literals(b"abc");
+    lz::decode("one", &body, &mut out, 0, 9).unwrap();
+    assert_eq!(out, b"prefixabc");
+}

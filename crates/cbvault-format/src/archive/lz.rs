@@ -74,7 +74,7 @@ const RUN_BASE: usize = 3;
 ///
 /// # Errors
 ///
-/// A typed error, and nothing further is written:
+/// A typed error; the original output prefix is preserved:
 ///
 /// - a token that needs a byte past the end of `input`;
 /// - a back-reference reaching before the start of `out`.
@@ -83,6 +83,10 @@ const RUN_BASE: usize = 3;
 ///
 /// Never.
 pub fn decode(name: &str, input: &[u8], out: &mut Vec<u8>, block_at: u64, limit: usize) -> Result<()> {
+    super::codec::rollback_on_error(out, |out| decode_inner(name, input, out, block_at, limit))
+}
+
+fn decode_inner(name: &str, input: &[u8], out: &mut Vec<u8>, block_at: u64, limit: usize) -> Result<()> {
     let mut at = 0usize;
 
     while at < input.len() {

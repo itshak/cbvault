@@ -306,12 +306,7 @@ impl Archive {
             return Err(FormatError::corrupt(&self.path, member.offset(), "packed member exceeds input budget").into());
         }
         let stream = self.stream(member)?;
-        let start = out.len();
-        let result = codec::decode(member, &stream, out, scratch);
-        if result.is_err() {
-            out.truncate(start);
-        }
-        result
+        codec::decode(member, &stream, out, scratch)
     }
 
     /// Whether every block of `member`'s stream names a mode this build decodes.

@@ -288,7 +288,8 @@ impl Report {
 ///
 /// # Errors
 ///
-/// A typed error; callers must discard partial member output:
+/// A typed error; the original output prefix is preserved and all partial
+/// member output is discarded:
 ///
 /// - incomplete block headers and empty payloads;
 /// - a block whose payload runs past the end of the stream;
@@ -302,6 +303,23 @@ impl Report {
 ///
 /// Never. Every length is bounds-checked before it is used.
 pub fn decode(member: &Member, stream: &[u8], out: &mut Vec<u8>, scratch: &mut Scratch) -> Result<Report> {
+    if stream.len() > scratch.packed_limit() {
+        return Err(crate::error::Error::corrupt(member.name(), 0, "packed member exceeds input budget").into());
+    }
+    rollback_on_error(out, |out| decode_inner(member, stream, out, scratch))
+}
+
+#[inline]
+pub(super) fn rollback_on_error<T>(out: &mut Vec<u8>, f: impl FnOnce(&mut Vec<u8>) -> Result<T>) -> Result<T> {
+    let start = out.len();
+    let result = f(out);
+    if result.is_err() {
+        out.truncate(start);
+    }
+    result
+}
+
+fn decode_inner(member: &Member, stream: &[u8], out: &mut Vec<u8>, scratch: &mut Scratch) -> Result<Report> {
     let name = member.name();
     let start = out.len();
 
