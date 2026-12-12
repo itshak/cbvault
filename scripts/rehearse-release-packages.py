@@ -44,14 +44,17 @@ def extract(archive, dest):
         for v in manifest.get(key, {}).values():
             assert not isinstance(v, dict) or not ({"git", "path"} & v.keys()), archive
     assert "patch" not in manifest, archive
+    for key in ("dependencies", "dev-dependencies", "build-dependencies"):
+        assert "cbvault-fixtures" not in manifest.get(key, {}), archive
     return package, manifest["package"]["name"], manifest["package"]["version"]
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--archives", type=Path, required=True)
     p.add_argument("--version", required=True)
-    p.add_argument("--chessdb", default="0.2.0")
-    p.add_argument("--gigachess", default="0.4.1")
+    p.add_argument("--chessdb", default="0.3.0")
+    p.add_argument("--chessdb-exec", default="0.3.0")
+    p.add_argument("--gigachess", default="0.5.1")
     p.add_argument("--upstream-archive", action="append", type=Path, default=[])
     p.add_argument("--revision", help="Require matching embedded VCS SHA for CBVault archives")
     p.add_argument("--report", type=Path, required=True)
@@ -60,7 +63,7 @@ def main():
               "mode": "development-upstream-archives" if a.upstream_archive else "registry-upstream",
               "packages": [], "passed": False}
     expected_versions = {**dict.fromkeys(NAMES, a.version),
-                         "chessdb": a.chessdb, "gigachess": a.gigachess}
+                         "chessdb": a.chessdb, "chessdb-exec": a.chessdb_exec, "gigachess": a.gigachess}
     try:
         with tempfile.TemporaryDirectory(prefix="cbvault-package-consumer-") as tmp:
             t = Path(tmp)
@@ -124,10 +127,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cargo = ["cargo", "--config", str(config)]
             command(cargo + ["generate-lockfile"], consumer, env)
             metadata = json.loads(command(cargo + ["metadata", "--locked", "--format-version", "1"], consumer, env, True))
-            for name in ("cbvault", "cbvault-chess", "cbvault-format", "chessdb", "gigachess"):
+            for name in ("cbvault", "cbvault-chess", "cbvault-format", "chessdb", "chessdb-exec", "gigachess"):
                 found = [x for x in metadata["packages"] if x["name"] == name]
                 assert len(found) == 1 and found[0]["version"] == expected_versions[name], (name, found)
                 assert (found[0]["source"] is None) == (name in paths), (name, found)
+            assert all(x["name"] != "cbvault-fixtures" for x in metadata["packages"])
             report["consumer_lock_sha256"] = hashlib.sha256((consumer / "Cargo.lock").read_bytes()).hexdigest()
             # Generate deterministic, noncommercial databases from the source
             # workspace. They never enter the package archives.
