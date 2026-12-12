@@ -675,7 +675,6 @@ impl Builder {
     }
 }
 
-
 #[cfg(test)]
 mod entity_defaults_tests {
     use super::*;
