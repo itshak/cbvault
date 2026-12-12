@@ -452,6 +452,8 @@ impl Builder {
         rec[2] = 1;
         rec[3] = 1;
         rec[0x08..0x10].copy_from_slice(&moves_offset.to_le_bytes());
+        // Entity ID zero is valid; absent references are signed -1.
+        rec[0x18..0x58].fill(0xff);
         rec[0x58] = 2; // 1-0 result
         self.records.push(rec);
         self.records.last_mut().unwrap()
@@ -493,6 +495,7 @@ impl Builder {
         rec[0x08..0x10].copy_from_slice(&moves_offset.to_le_bytes());
         rec[0x18..0x20].copy_from_slice(&title_tag.to_le_bytes());
         rec[0x28..0x30].copy_from_slice(&author_player.to_le_bytes());
+        rec[0x38..0x40].copy_from_slice(&(-1i64).to_le_bytes());
         rec[0x4c..0x50].copy_from_slice(&packed_date.to_le_bytes());
         rec[0x50..0x52].copy_from_slice(&move_count.to_le_bytes());
         self.records.push(rec);
@@ -669,5 +672,25 @@ impl Builder {
             d
         };
         std::fs::write(dir.join(format!("{stem}.2lid")), lid_data).unwrap();
+    }
+}
+
+
+#[cfg(test)]
+mod entity_defaults_tests {
+    use super::*;
+
+    #[test]
+    fn absent_entities_do_not_alias_zero() {
+        let mut b = Builder::new();
+        let rec = b.game(12);
+        for slot in rec[0x18..0x58].chunks_exact(8) {
+            assert_eq!(slot, &(-1i64).to_le_bytes());
+        }
+        set_entities(rec, 0, 1, 0);
+        assert_eq!(&rec[0x18..0x20], &0i64.to_le_bytes());
+        assert_eq!(&rec[0x28..0x30], &0i64.to_le_bytes());
+        assert_eq!(&b.deleted_game(12)[0x50..0x58], &(-1i64).to_le_bytes());
+        assert_eq!(&b.analysis(0, 0, 12)[0x38..0x40], &(-1i64).to_le_bytes());
     }
 }
