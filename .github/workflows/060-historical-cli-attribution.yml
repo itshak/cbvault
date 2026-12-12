@@ -1,0 +1,94 @@
+name: CBVault 0.6 historical CLI attribution
+on:
+  push:
+    branches: [research/cbvault-060-historical-cli]
+    paths: [".github/workflows/060-historical-cli-attribution.yml", "scripts/bench-corpus/review-cli-paired.py"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        pair: [historical-registry, historical-native, historical-migration, native-migration]
+        tier: [smoke, rich]
+        seed: [4824, 19471]
+    env:
+      PAIR: ${{ matrix.pair }}
+      TIER: ${{ matrix.tier }}
+      SEED: ${{ matrix.seed }}
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_RELEASE_LTO: fat
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 1
+      CARGO_PROFILE_RELEASE_PANIC: abort
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.97.1 --profile minimal
+      - name: Record environment and verify corpus
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          { rustc +1.97.1 -vV; uname -a; lscpu; git rev-parse HEAD; env | sort | grep '^CARGO_'; } > evidence/environment.txt
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > evidence/member-hashes.json
+          python3 - <<'VERIFY'
+          import json,os
+          expected=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]["members"]
+          assert json.load(open("evidence/member-hashes.json"))==expected
+          VERIFY
+          rm "$RUNNER_TEMP/fixture.tar.zst"
+      - name: Build exact comparison arms
+        run: |
+          set -euo pipefail
+          historical=e98d8c510040808ef33489167b572e164fb43d42
+          native=ba00c586a627641fdb56c7df5f02bfb320fb4e6c
+          migration=e223e07030e15f094939b0671b8444bb429b0c66
+          case "$PAIR" in
+            historical-registry) base=$historical; head=registry ;;
+            historical-native) base=$historical; head=$native ;;
+            historical-migration) base=$historical; head=$migration ;;
+            native-migration) base=$native; head=$migration ;;
+            *) exit 2 ;;
+          esac
+          printf 'base=%s\nhead=%s\n' "$base" "$head" > evidence/arms.txt
+          for arm in base head; do
+            rev="${!arm}"
+            mkdir -p "$RUNNER_TEMP/$arm-bin"
+            if [[ "$rev" == registry ]]; then
+              archive="$RUNNER_TEMP/cbvault-cli-0.5.0.crate"
+              curl --fail --location --retry 3 https://static.crates.io/crates/cbvault-cli/cbvault-cli-0.5.0.crate -o "$archive"
+              sha256sum "$archive" > evidence/registry-archive.sha256
+              mkdir "$RUNNER_TEMP/registry"
+              tar -xzf "$archive" -C "$RUNNER_TEMP/registry"
+              src="$RUNNER_TEMP/registry/cbvault-cli-0.5.0"
+              cp "$src/Cargo.lock" "evidence/$arm.lock"
+              cp "$src/.cargo_vcs_info.json" evidence/registry-vcs.json
+              cargo +1.97.1 build --locked --release --manifest-path "$src/Cargo.toml" --target-dir "$RUNNER_TEMP/$arm-target"
+            else
+              git fetch --no-tags --depth=1 origin "$rev"
+              git worktree add --detach "$RUNNER_TEMP/$arm-src" "$rev"
+              src="$RUNNER_TEMP/$arm-src"
+              test "$(git -C "$src" rev-parse HEAD)" = "$rev"
+              cp "$src/Cargo.lock" "evidence/$arm.lock"
+              cargo +1.97.1 build --locked --release -p cbvault-cli --manifest-path "$src/Cargo.toml" --target-dir "$RUNNER_TEMP/$arm-target"
+            fi
+            cp "$RUNNER_TEMP/$arm-target/release/cbvault" "$RUNNER_TEMP/$arm-bin/cbvault"
+            sha256sum "$RUNNER_TEMP/$arm-bin/cbvault" >> evidence/binaries.sha256
+            rm -rf "$RUNNER_TEMP/$arm-target"
+          done
+      - name: Unchanged historical paired gate
+        run: |
+          python3 scripts/bench-corpus/review-cli-paired.py --tier "$TIER" --seed "$SEED" --fixtures "$RUNNER_TEMP/native" --base "$RUNNER_TEMP/base-bin/cbvault" --head "$RUNNER_TEMP/head-bin/cbvault" --report evidence/cli.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: cli-${{ matrix.pair }}-${{ matrix.tier }}-${{ matrix.seed }}
+          path: evidence/
+          retention-days: 30
