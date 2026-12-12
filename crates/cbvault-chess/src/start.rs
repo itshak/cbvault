@@ -224,9 +224,8 @@ fn decode_board(bits: &[u8]) -> Result<[Option<(Color, Role)>; 64]> {
 
 /// The board a game starts from.
 ///
-/// Positions other than the standard one are built through
-/// `gigachess::fen::parse_fen` with Shredder-FEN castling letters, so the one
-/// chess core validates the directly constructed Board96 fields.
+/// Positions other than the standard one are constructed directly from
+/// Board96 fields and validated by GigaChess.
 pub fn start_board(start: &Start) -> Result<Board> {
     start_board_with(start, setup_board)
 }
