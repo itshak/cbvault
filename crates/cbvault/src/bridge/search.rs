@@ -28,7 +28,9 @@ use rayon::prelude::*;
 use super::namebase::{Entities, Name};
 use super::sink::GameHeaderRef;
 use super::{Database, walk::Flow};
-use cbvault_chess::decode::{GameRef as Walked, MoveSink, TreeStats, start_as_played, walk_from};
+use cbvault_chess::decode::{
+    GameRef as Walked, MoveSink, TreeStats, WalkScratch, start_as_played, walk_from, walk_from_board,
+};
 use cbvault_chess::start::{Start, StartCache, start_board_cached};
 use gigachess::Board;
 use std::collections::HashMap;
@@ -1016,10 +1018,11 @@ pub(crate) fn visit_matching_ids(
 
 /// Scan one header chunk, counting actual records visited. A false visitor
 /// response or cancellation stops at a confirmed prefix.
-pub(crate) fn visit_query_records(
+pub(crate) fn visit_query_records_with_scratch(
     db: &Database,
     first: u32,
     last: u32,
+    scratch: &mut Vec<u8>,
     predicate: &impl HeaderPredicate,
     cancelled: impl Fn() -> bool,
     mut visit: impl FnMut(GameHeaderRef<'_>) -> bool,
@@ -1027,30 +1030,27 @@ pub(crate) fn visit_query_records(
     let mut records = 0u64;
     match db.header_source() {
         super::HeaderSource::Classic(_) => {
-            for header in db.record_batch(first, last)? {
-                // Keep the classic concrete predicate fast (no header wrapping).
+            let window = db.classic_header_window(first, last, scratch)?;
+            for id in first..=last {
                 if records.is_multiple_of(256) && cancelled() {
                     return Ok((records, false));
                 }
+                let header = window.get_ref(id).ok_or(Error::NoSuchGame { id })?;
                 records += 1;
-                if predicate.accepts(header.id(), &header) && !visit(GameHeaderRef::from(header)) {
+                if predicate.accepts(id, &header) && !visit(GameHeaderRef::from(header)) {
                     return Ok((records, false));
                 }
             }
         }
         super::HeaderSource::TwoCbh(_) => {
-            let mut one = |id: u32, header: &cbvault_format::twocbh::GameHeader| {
-                if records.is_multiple_of(256) && cancelled() {
-                    return false;
-                }
-                records += 1;
-                !predicate.accepts(id, header) || visit(GameHeaderRef::from(*header))
-            };
-            let mut scratch = Vec::new();
-            let window = db.v2_header_window(first, last, &mut scratch)?;
+            let window = db.v2_header_window(first, last, scratch)?;
             for id in first..=last {
-                let header = window.get(id).ok_or(Error::NoSuchGame { id })?;
-                if !one(id, &header) {
+                if records.is_multiple_of(256) && cancelled() {
+                    return Ok((records, false));
+                }
+                let header = window.get_ref(id).ok_or(Error::NoSuchGame { id })?;
+                records += 1;
+                if predicate.accepts(id, &header) && !visit(GameHeaderRef::from(header.to_owned())) {
                     return Ok((records, false));
                 }
             }
@@ -1892,12 +1892,13 @@ pub(crate) struct SelectedReplay<'db> {
     db: &'db Database,
     scratch: Vec<u8>,
     cache: StartCache,
+    walk_scratch: WalkScratch,
     native: Option<cbvault_format::twocbh::segment::SegmentReader<'db>>,
 }
 
 impl<'db> SelectedReplay<'db> {
     pub(crate) fn new(db: &'db Database) -> Self {
-        Self { db, scratch: Vec::new(), cache: StartCache::new(), native: None }
+        Self { db, scratch: Vec::new(), cache: StartCache::new(), walk_scratch: WalkScratch::new(), native: None }
     }
 
     pub(crate) fn walk(&mut self, header: GameHeaderRef<'_>, sink: &mut impl MoveSink) -> Result<Board> {
@@ -1934,7 +1935,7 @@ impl<'db> SelectedReplay<'db> {
             let start = cbvault_chess::v2::decode_v2_start(&game)?;
             let initial = start_board_cached(&start, &mut self.cache)?;
             if !on_start(sink, &initial) {
-                cbvault_chess::v2::walk_v2_from(what, &game, &start, sink)?;
+                cbvault_chess::v2::walk_v2_from_board(what, &game, initial, &mut self.walk_scratch, sink)?;
             }
             Ok(initial)
         } else {
@@ -1944,7 +1945,7 @@ impl<'db> SelectedReplay<'db> {
             let start = start_as_played(what, &game)?;
             let initial = start_board_cached(&start, &mut self.cache)?;
             if !on_start(sink, &initial) {
-                walk_from(what, &game, &start, sink)?;
+                walk_from_board(what, &game, &start, initial, &mut self.walk_scratch, sink)?;
             }
             Ok(initial)
         }

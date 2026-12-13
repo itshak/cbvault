@@ -45,7 +45,7 @@ pub mod testdata;
 pub use annotations::Annotations;
 pub use entities::Entities;
 pub use frame::checksum;
-pub use header::GameHeader;
+pub use header::{GameHeader, GameHeaderRef};
 pub use moves::GameMoves;
 pub use record::Record;
 pub use segment::{Segment, SegmentRecord};

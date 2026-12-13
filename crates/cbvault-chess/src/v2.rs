@@ -11,47 +11,51 @@ use cbvault_format::error::{Error, Result};
 use cbvault_format::twocbh::moves::{ALTERNATIVE, END_OF_LINE, GameMoves};
 use gigachess::{Board, Color, Move, Role, Square};
 
-use super::decode::{GameRef, MoveSink, NULL_MOVE, TreeStats};
+use super::decode::{GameRef, MoveSink, NULL_MOVE, TreeStats, WalkScratch};
 use super::movetable::{self, Captured, CastleSide, MoveWord};
 use super::start::{Setup, Start, start_board};
 
 /// The most variations open at once in one walk.
 pub const MAX_VARIATION_DEPTH: usize = 1024;
 
-/// Decodes the start position of a 2CBH game.
+/// Decodes the start position of a 2CBH game without heap allocation.
 pub fn decode_v2_start(game: &GameMoves<'_>) -> Result<Start> {
     let start_bytes = game.start_slice();
     if start_bytes.is_empty() {
         return Ok(Start::Standard);
     }
-    // Must start with START_POSITION (0xfffb)
-    let w: Vec<u16> = start_bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .skip(1) // skip 0xfffb
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-        .collect();
-
-    if game.is_chess960() && w.len() == 1 {
-        return Ok(Start::Chess960(w[0]));
+    let chunks = start_bytes.as_chunks::<2>().0;
+    // Skip leading START_POSITION (0xfffb)
+    let raw = chunks.get(1..).unwrap_or(&[]);
+    #[inline]
+    fn word_at(s: &[[u8; 2]], i: usize) -> u16 {
+        u16::from_le_bytes(s[i])
     }
 
-    let (chess960, s) =
-        if game.is_chess960() && w.first() == Some(&1000) { (true, &w[1..]) } else { (game.is_chess960(), &w[..]) };
+    if game.is_chess960() && raw.len() == 1 {
+        return Ok(Start::Chess960(word_at(raw, 0)));
+    }
+
+    let (chess960, s) = if game.is_chess960() && !raw.is_empty() && word_at(raw, 0) == 1000 {
+        (true, &raw[1..])
+    } else {
+        (game.is_chess960(), raw)
+    };
 
     if s.len() < 3 {
         return Err(Error::corrupt("<moves>", 0, "short 2CBH set-up section"));
     }
 
-    let move_number = s[0];
-    let side_to_move = if s[1] & 0xff == 0 { Color::White } else { Color::Black };
-    let castling = (s[1] >> 8) as u8;
-    let ep_raw = s[2];
+    let move_number = word_at(s, 0);
+    let flags = word_at(s, 1);
+    let side_to_move = if flags & 0xff == 0 { Color::White } else { Color::Black };
+    let castling = (flags >> 8) as u8;
+    let ep_raw = word_at(s, 2);
     let en_passant_file = if (1..=8).contains(&ep_raw) { Some((ep_raw - 1) as u8) } else { None };
 
     let mut pieces = [None; 64];
-    for &pw in &s[3..] {
+    for pair in &s[3..] {
+        let pw = u16::from_le_bytes(*pair);
         let (c, p, sq) = movetable::decode_piece_word(pw)
             .ok_or_else(|| Error::corrupt("<moves>", 0, format!("bad piece word {pw:#06x}")))?;
         let color = match c {
@@ -253,14 +257,40 @@ pub fn walk_v2(what: GameRef, game: &GameMoves<'_>, sink: &mut impl MoveSink) ->
 
 /// Walks every line of a 2CBH move tree from an explicit start position.
 pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &mut impl MoveSink) -> Result<TreeStats> {
-    let mut board = start_board(start)?;
-    let mut stack: Vec<Board> = Vec::new();
+    let board = start_board(start)?;
+    let mut stack = Vec::new();
+    walk_v2_board_with_stack(what, game, board, &mut stack, sink)
+}
+
+/// Walks a 2CBH move tree reusing an already-validated initial `Board` and
+/// reusable variation stack across games.
+pub fn walk_v2_from_board(
+    what: GameRef,
+    game: &GameMoves<'_>,
+    initial: Board,
+    scratch: &mut WalkScratch,
+    sink: &mut impl MoveSink,
+) -> Result<TreeStats> {
+    walk_v2_board_with_stack(what, game, initial, scratch.v2_stack(), sink)
+}
+
+fn walk_v2_board_with_stack(
+    what: GameRef,
+    game: &GameMoves<'_>,
+    mut board: Board,
+    stack: &mut Vec<Board>,
+    sink: &mut impl MoveSink,
+) -> Result<TreeStats> {
+    stack.clear();
     let mut saved: Option<Board> = None;
     let mut stats = TreeStats { lines: 1, ..Default::default() };
     let mut main = true;
     let mut ended = false;
     let mut words = game.tree_slice().as_chunks::<2>().0.iter();
     let checks = movetable::normal_checks();
+    let wants_zobrist = sink.wants_zobrist();
+    let wants_checkers = sink.wants_checkers();
+    let wants_variation_caches = sink.wants_variation_caches();
 
     while let Some(bytes) = words.next() {
         if ended {
@@ -319,8 +349,8 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
                 // Match the classic decoder: maintain only the caches requested
                 // by the sink. All four entry points validate legality, including
                 // null moves (which test fresh king attacks, not cached checkers).
-                let keep_caches = main || sink.wants_variation_caches();
-                let result = match (keep_caches && sink.wants_zobrist(), keep_caches && sink.wants_checkers()) {
+                let keep_caches = main || wants_variation_caches;
+                let result = match (keep_caches && wants_zobrist, keep_caches && wants_checkers) {
                     (true, true) => board.play(mv),
                     (true, false) => board.play_hashed(mv),
                     (false, true) => board.play_checkered(mv),

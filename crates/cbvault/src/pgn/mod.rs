@@ -251,49 +251,45 @@ impl MoveSink for Tree {
 #[inline]
 fn write_move(out: &mut String, tree: &Tree, n: u32, force_number: bool) {
     let node = &tree.nodes[n as usize];
-    // The number, the SAN and the space after it, in one reservation: this
-    // runs 869,502,065 times over the reference database.
-    out.reserve(node.san.len() + 8);
-    if node.white {
-        push_move_number(out, node.fullmove, false);
-    } else if force_number {
-        push_move_number(out, node.fullmove, true);
+    // Assemble `[number][. | ... ]` + `[SAN]` on the stack and copy in one push_str:
+    // max 5 digits + 4 punctuation/space bytes + 10 SAN bytes <= 19 bytes.
+    if !node.white && !force_number {
+        out.push_str(node.san.as_str());
+        return;
     }
-    out.push_str(node.san.as_str());
+    let mut buf = [0u8; 32];
+    out.push_str(format_move_token(&mut buf, node.fullmove, node.white, node.san.as_str()));
 }
 
-/// A move's number: `12. ` for White, `12... ` where a number is forced (the
-/// alternatives of a variation). Written without `core::fmt`: this runs once
-/// per move, 869,502,065 times over the reference database.
 #[inline]
-fn push_move_number(out: &mut String, n: u16, black: bool) {
-    push_u16(out, n);
-    // Byte pushes, not a `push_str`: a three-byte copy is a `memcpy` call, and
-    // this runs once per move — 869,502,065 times over the reference database.
-    if black {
-        out.push('.');
-        out.push('.');
-    }
-    out.push('.');
-    out.push(' ');
-}
-
-/// An unsigned number in decimal, without the formatting machinery: the
-/// per-move and per-tag numbers, the medal, the evaluation, the time.
-#[inline]
-fn push_u16(out: &mut String, n: u16) {
+fn format_move_token<'a>(buf: &'a mut [u8; 32], fullmove: u16, white: bool, san_str: &str) -> &'a str {
+    let san = san_str.as_bytes();
     let mut digits = [0u8; 5];
-    let mut i = digits.len();
-    let mut n = u32::from(n);
+    let mut di = 5usize;
+    let mut num = u32::from(fullmove);
     loop {
-        i -= 1;
-        digits[i] = b'0' + (n % 10) as u8;
-        n /= 10;
-        if n == 0 {
+        di -= 1;
+        digits[di] = b'0' + (num % 10) as u8;
+        num /= 10;
+        if num == 0 {
             break;
         }
     }
-    push_ascii(out, &digits[i..]);
+    let dlen = 5 - di;
+    buf[..dlen].copy_from_slice(&digits[di..]);
+    let mut len = dlen;
+    if !white {
+        buf[len] = b'.';
+        buf[len + 1] = b'.';
+        len += 2;
+    }
+    buf[len] = b'.';
+    buf[len + 1] = b' ';
+    len += 2;
+    buf[len..len + san.len()].copy_from_slice(san);
+    len += san.len();
+    // Both the ASCII move-number prefix and `san_str` are valid UTF-8.
+    std::str::from_utf8(&buf[..len]).expect("ASCII prefix and valid UTF-8 SAN")
 }
 
 /// A `u32` in decimal, without the formatting machinery.
@@ -1248,21 +1244,13 @@ mod tests {
     #[test]
     fn number_writers_match_the_formatting_machinery() {
         for n in [0u16, 1, 9, 10, 99, 100, 999, 9999, u16::MAX] {
+            let mut buf = [0u8; 32];
             let mut want = String::new();
-            let _ = write!(want, "{n}");
-            let mut got = String::new();
-            push_u16(&mut got, n);
-            assert_eq!(got, want, "u16 {n}");
+            let _ = write!(want, "{n}... Nf6");
+            assert_eq!(format_move_token(&mut buf, n, false, "Nf6"), want, "black {n}");
             let mut want = String::new();
-            let _ = write!(want, "{n}... ");
-            let mut got = String::new();
-            push_move_number(&mut got, n, true);
-            assert_eq!(got, want, "black {n}");
-            let mut want = String::new();
-            let _ = write!(want, "{n}. ");
-            let mut got = String::new();
-            push_move_number(&mut got, n, false);
-            assert_eq!(got, want, "white {n}");
+            let _ = write!(want, "{n}. e4");
+            assert_eq!(format_move_token(&mut buf, n, true, "e4"), want, "white {n}");
         }
         for n in [0u32, 7, 10, 4096, 32768, u32::from(u16::MAX), u32::MAX] {
             let mut want = String::new();

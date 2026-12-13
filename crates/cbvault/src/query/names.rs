@@ -35,6 +35,7 @@ const BATCH_BYTES: usize = 256 << 10;
 /// queries can cancel without waiting for another query's build.
 #[derive(Debug, Default)]
 pub(crate) struct NameCache {
+    pub(crate) snapshot: std::sync::OnceLock<chessdb::query::Snapshot>,
     tables: [std::sync::OnceLock<FoldedTable>; 4],
     tournament_flags: std::sync::OnceLock<std::collections::BTreeMap<i64, u8>>,
 }
@@ -44,13 +45,45 @@ pub(crate) struct FoldedTable {
     text: String,
     // ID, first-field start, second-field start, end. No per-name heap allocation.
     rows: Vec<(i64, usize, usize, usize)>,
+    // Optional 1-based dense row lookup (`0` = absent) when IDs are dense and non-negative.
+    dense: Vec<u32>,
+}
+
+/// Which projected text part of a two-field entity row a predicate inspects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EntityPart {
+    First,
+    Second,
+    Combined,
+}
+
+/// Pre-evaluated 2-bit entity predicate over a [`FoldedTable`].
+/// Evaluates once per distinct entity row instead of formatting/matching once per game.
+pub(crate) struct EntityTruthMap<'a> {
+    table: &'a FoldedTable,
+    part: EntityPart,
+    packed2: Vec<u64>,
+    dense_len: usize,
+    sparse_needle: Option<chessdb::text::Needle>,
+    missing_truth: chessdb::query::Truth,
+    present_yes: chessdb::query::Truth,
+    undecodable_msg: &'static str,
+    twocbh: bool,
 }
 
 impl FoldedTable {
     /// Physical name enumeration is ordered in both formats. A missing
     /// cache row is not proof of a successfully decoded empty 2CBH name.
+    #[inline]
     pub(crate) fn fields(&self, id: i64) -> Option<(&str, &str)> {
-        let (_, start, mid, end) = self.rows[self.rows.binary_search_by_key(&id, |r| r.0).ok()?];
+        let row_idx = if !self.dense.is_empty() {
+            let u = usize::try_from(id).ok()?;
+            let slot = *self.dense.get(u)?;
+            (slot as usize).checked_sub(1)?
+        } else {
+            self.rows.binary_search_by_key(&id, |r| r.0).ok()?
+        };
+        let (_, start, mid, end) = self.rows[row_idx];
         Some((&self.text[start..mid], &self.text[mid..end]))
     }
 
@@ -60,6 +93,185 @@ impl FoldedTable {
         let mid = self.text.len();
         fold_into(b, &mut self.text);
         self.rows.push((id, start, mid, self.text.len()));
+    }
+
+    fn seal(&mut self) {
+        let (Some(&(min_id, ..)), Some(&(max_id, ..))) = (self.rows.first(), self.rows.last()) else {
+            return;
+        };
+        if min_id < 0 || max_id < 0 || self.rows.len() >= u32::MAX as usize {
+            return;
+        }
+        let Ok(max_idx) = usize::try_from(max_id) else {
+            return;
+        };
+        let Some(dense_len) = max_idx.checked_add(1) else {
+            return;
+        };
+        if dense_len <= 16_777_216
+            && dense_len <= self.rows.len().saturating_mul(4).saturating_add(65)
+            && self.rows.windows(2).all(|w| w[0].0 < w[1].0)
+        {
+            let mut dense = vec![0u32; dense_len];
+            for (i, &(id, ..)) in self.rows.iter().enumerate() {
+                dense[id as usize] = (i as u32) + 1;
+            }
+            self.dense = dense;
+        }
+    }
+
+    pub(crate) fn compile_text<'a>(
+        &'a self,
+        part: EntityPart,
+        needle: chessdb::text::Needle,
+        twocbh: bool,
+    ) -> EntityTruthMap<'a> {
+        use chessdb::query::Truth;
+        let dense_len = self.dense.len();
+        let mut packed2 = Vec::new();
+        if dense_len > 0 {
+            packed2.resize(dense_len.div_ceil(32), 0u64);
+            let mut combined = String::new();
+            for &(id, start, mid, end) in &self.rows {
+                let a = &self.text[start..mid];
+                let b = &self.text[mid..end];
+                let code = match eval_row_text(part, a, b, &needle, &mut combined) {
+                    None => 1u64,
+                    Some(false) => 2u64,
+                    Some(true) => 3u64,
+                };
+                let u = id as usize;
+                packed2[u >> 5] |= code << ((u & 31) << 1);
+            }
+        }
+        EntityTruthMap {
+            table: self,
+            part,
+            packed2,
+            dense_len,
+            sparse_needle: (dense_len == 0).then_some(needle),
+            missing_truth: Truth::Unknown,
+            present_yes: Truth::Yes,
+            undecodable_msg: "metadata field",
+            twocbh,
+        }
+    }
+
+    pub(crate) fn compile_presence<'a>(
+        &'a self,
+        part: EntityPart,
+        want_present: bool,
+        twocbh: bool,
+    ) -> EntityTruthMap<'a> {
+        use chessdb::query::Truth;
+        let dense_len = self.dense.len();
+        let mut packed2 = Vec::new();
+        if dense_len > 0 {
+            packed2.resize(dense_len.div_ceil(32), 0u64);
+            for &(id, start, mid, end) in &self.rows {
+                let a = &self.text[start..mid];
+                let b = &self.text[mid..end];
+                let non_empty = match part {
+                    EntityPart::First => !a.is_empty(),
+                    EntityPart::Second => !b.is_empty(),
+                    EntityPart::Combined => !a.is_empty() || !b.is_empty(),
+                };
+                let code = if non_empty { 3u64 } else { 1u64 };
+                let u = id as usize;
+                packed2[u >> 5] |= code << ((u & 31) << 1);
+            }
+        }
+        EntityTruthMap {
+            table: self,
+            part,
+            packed2,
+            dense_len,
+            sparse_needle: None,
+            missing_truth: Truth::known(!want_present),
+            present_yes: Truth::known(want_present),
+            undecodable_msg: "metadata presence",
+            twocbh,
+        }
+    }
+}
+
+#[inline]
+fn eval_row_text(
+    part: EntityPart,
+    a: &str,
+    b: &str,
+    needle: &chessdb::text::Needle,
+    combined: &mut String,
+) -> Option<bool> {
+    match part {
+        EntityPart::First => (!a.is_empty()).then(|| needle.matches_folded(a)),
+        EntityPart::Second => (!b.is_empty()).then(|| needle.matches_folded(b)),
+        EntityPart::Combined => {
+            if a.is_empty() && b.is_empty() {
+                None
+            } else if b.is_empty() {
+                Some(needle.matches_folded(a))
+            } else if a.is_empty() {
+                Some(needle.matches_folded(b))
+            } else {
+                combined.clear();
+                combined.reserve(a.len() + b.len() + 2);
+                combined.push_str(a);
+                combined.push_str(", ");
+                combined.push_str(b);
+                Some(needle.matches_folded(combined))
+            }
+        }
+    }
+}
+
+impl EntityTruthMap<'_> {
+    #[inline]
+    pub(crate) fn evaluate(&self, id: i64) -> chessdb::query::Result<chessdb::query::Truth> {
+        use chessdb::query::{QueryError, Truth};
+        if id < 0 {
+            return Ok(self.missing_truth);
+        }
+        if self.dense_len > 0 {
+            let code = match usize::try_from(id).ok().filter(|&u| u < self.dense_len) {
+                Some(u) => (self.packed2[u >> 5] >> ((u & 31) << 1)) & 3,
+                None => 0,
+            };
+            return match code {
+                3 => Ok(self.present_yes),
+                2 => Ok(Truth::No),
+                1 => Ok(self.missing_truth),
+                _ => {
+                    if self.twocbh {
+                        Err(QueryError::Undecodable(self.undecodable_msg))
+                    } else {
+                        Ok(self.missing_truth)
+                    }
+                }
+            };
+        }
+        let Some((a, b)) = self.table.fields(id) else {
+            return if self.twocbh {
+                Err(QueryError::Undecodable(self.undecodable_msg))
+            } else {
+                Ok(self.missing_truth)
+            };
+        };
+        if let Some(needle) = &self.sparse_needle {
+            let mut combined = String::new();
+            Ok(match eval_row_text(self.part, a, b, needle, &mut combined) {
+                None => self.missing_truth,
+                Some(true) => self.present_yes,
+                Some(false) => Truth::No,
+            })
+        } else {
+            let non_empty = match self.part {
+                EntityPart::First => !a.is_empty(),
+                EntityPart::Second => !b.is_empty(),
+                EntityPart::Combined => !a.is_empty() || !b.is_empty(),
+            };
+            Ok(if non_empty { self.present_yes } else { self.missing_truth })
+        }
     }
 }
 
@@ -110,6 +322,7 @@ pub(crate) fn cached<'a>(
     if !complete || cancelled() {
         return Err(chessdb::query::QueryError::Cancelled.into());
     }
+    data.seal();
     let _ = slot.set(data);
     Ok(slot.get().expect("cache initialized"))
 }

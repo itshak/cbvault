@@ -20,7 +20,7 @@ use cbvault_format::error::{Error, Result};
 use cbvault_format::tables;
 use gigachess::{Board, Color, Move, Role, Square};
 
-use super::pieces::{KINDS, Pieces, to_cb};
+use super::pieces::{KINDS, MoveHint, Pieces, to_cb};
 use super::start::{Start, decode_start, from_cb_square, standard_board, start_board};
 
 /// Most variations open at once in a game. Each open one keeps a board and the
@@ -172,12 +172,31 @@ fn missing_number(what: GameRef, ply: u32, kind: Option<Role>, index: usize) -> 
     Error::Move { game: what.id, ply, offset: what.offset, detail }
 }
 
-struct Walker<'v, S> {
+/// Reusable variation scratch across classic `.cbg` and `.2cbg` walks.
+#[derive(Default)]
+pub struct WalkScratch {
+    classic: Vec<(Board, Pieces)>,
+    v2: Vec<Board>,
+}
+
+impl WalkScratch {
+    /// Empty reusable variation stacks.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn v2_stack(&mut self) -> &mut Vec<Board> {
+        self.v2.clear();
+        &mut self.v2
+    }
+}
+
+struct Walker<'v, 's, S> {
     what: GameRef,
     sink: &'v mut S,
     board: Board,
     pieces: Pieces,
-    stack: Vec<(Board, Pieces)>,
+    stack: &'s mut Vec<(Board, Pieces)>,
     stats: TreeStats,
     main: bool,
     ended: bool,
@@ -185,11 +204,14 @@ struct Walker<'v, S> {
     branch_next: bool,
     table: &'static [u8; 256],
     pre: bool,
+    wants_zobrist: bool,
+    wants_checkers: bool,
+    wants_variation_caches: bool,
     /// The castling right a castling move lacked, when that stopped the walk.
     missing_right: Cell<Option<(Color, bool)>>,
 }
 
-impl<S: MoveSink> Walker<'_, S> {
+impl<S: MoveSink> Walker<'_, '_, S> {
     fn translate(&self, byte: u8) -> u8 {
         let n = self.stats.total_plies as u8;
         if self.pre { self.table[byte.wrapping_sub(n) as usize] } else { self.table[byte as usize].wrapping_sub(n) }
@@ -233,40 +255,27 @@ impl<S: MoveSink> Walker<'_, S> {
 
     /// Plays one move (`NULL_MOVE` is a null move); `code` names it in errors.
     #[inline(always)]
-    fn play(&mut self, mv: u16, code: u16) -> Result<()> {
-        // `if`, not `bool::then_some`: the tuple is built eagerly, and building
-        // it copies a `Board` plus the piece lists — 883M times over the
-        // reference database, all but a handful discarded. A variation opens on
-        // far less than one ply in a hundred (`pgn-export-sota-performance`
-        // task 6.3).
+    fn play(&mut self, mv: u16, code: u16, hint: MoveHint) -> Result<()> {
         let saved = if self.branch_next { Some((self.board, self.pieces)) } else { None };
         self.branch_next = false;
         let mv = Move::from_word(mv);
-        // A pass needs no special case: since `gigachess` 0.1.9 the null word is
-        // `Move::NULL` and every make entry point dispatches it, so the walk
-        // hands it over like any other move and the board flips the side, clears
-        // a pending double push, and advances the clocks and the move number.
-        // What the sink sees is the same `0xffff` word it always saw.
         self.sink.play(&self.board, mv.word(), self.main);
-        let before = self.board;
-        let us = before.turn();
-        // Which make to use is exactly what the sink reads, and `gigachess`
-        // 0.1.7 turned that from a two-way choice into a four-way one:
-        //
-        //   neither  → `play_fast`   — no hash, no checkers cache
-        //   key only → `play_hashed` — incremental hash live, `checkers` stale
-        //   cache    → `play_checkered` — `checkers` live, hash stale
-        //   both     → `play`        — both live
-        //
-        // A `Tree` sink appends the check/mate suffix from the position the move
-        // leaves behind, and that reads `checkers`; a key-only sink reads
-        // `zobrist()`. Picking the exact one each needs is what the four-way
-        // split buys: a sink that wants only the key no longer pays the ~4.4 ns
-        // `attackers_to` refresh per ply, measured over 883M plies of the
-        // reference database. Sinks that want neither keep `play_fast`, which is
-        // the replay verifier — it validates legality and nothing else.
-        let keep_caches = self.main || self.sink.wants_variation_caches();
-        let res = match (keep_caches && self.sink.wants_zobrist(), keep_caches && self.sink.wants_checkers()) {
+        let us = self.board.turn();
+        let (moving, target) = if !mv.is_null() {
+            let to_bit = 1u64 << mv.to().index();
+            let target = if self.board.occupied() & to_bit != 0 { self.board.piece_at(mv.to()) } else { None };
+            let moving = match hint {
+                MoveHint::King => Some(Role::King),
+                MoveHint::Pawn(_) => Some(Role::Pawn),
+                MoveHint::Kind(k, _) => Some(KINDS[k as usize]),
+                MoveHint::None => self.board.piece_at(mv.from()).map(|p| p.role),
+            };
+            (moving, target)
+        } else {
+            (None, None)
+        };
+        let keep_caches = self.main || self.wants_variation_caches;
+        let res = match (keep_caches && self.wants_zobrist, keep_caches && self.wants_checkers) {
             (true, true) => self.board.play(mv).map(|_| ()),
             (true, false) => self.board.play_hashed(mv).map(|_| ()),
             (false, true) => self.board.play_checkered(mv).map(|_| ()),
@@ -275,13 +284,8 @@ impl<S: MoveSink> Walker<'_, S> {
         if res.is_err() {
             return Err(illegal_move(self.what, self.stats.total_plies + 1, mv, code));
         }
-        // A pass moves no piece, so the piece lists are unchanged and must not be
-        // touched: `update` checks that the moving piece matches the board, and
-        // the null word names no piece. It also has to be skipped, not made
-        // tolerant, or the invariant that the lists mirror the board stops being
-        // checked on every other move.
         if !mv.is_null() {
-            self.pieces.update(&before, us, mv)?;
+            self.pieces.update_resolved(us, mv, moving, target, hint)?;
         }
         self.sink.played(&self.board);
         self.stats.total_plies += 1;
@@ -372,7 +376,7 @@ impl<S: MoveSink> Walker<'_, S> {
 
     /// A one-byte compact code other than the markers.
     #[inline(always)]
-    fn by_code(&self, code: u8) -> Result<u16> {
+    fn by_code(&self, code: u8) -> Result<(u16, MoveHint)> {
         const KING: [(i8, i8); 8] = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)];
         const KNIGHT: [(i8, i8); 8] = [(2, 1), (1, 2), (-1, 2), (-2, 1), (-2, -1), (-1, -2), (1, -2), (2, -1)];
         const Q: [(i8, i8); 4] = [(0, 1), (1, 0), (1, 1), (1, -1)];
@@ -384,14 +388,14 @@ impl<S: MoveSink> Walker<'_, S> {
             (d.0 * s, d.1 * s)
         };
         let (kind, index, delta) = match code {
-            0 => return Ok(NULL_MOVE),
+            0 => return Ok((NULL_MOVE, MoveHint::None)),
             1..=8 => {
                 let from = to_cb(self.board.king_square(us));
                 let mv = self.step(from, KING[(code - 1) as usize], None);
-                return self.ordinary(mv, u16::from(code));
+                return Ok((self.ordinary(mv, u16::from(code))?, MoveHint::King));
             }
-            9 => return self.castle(true, u16::from(code)),
-            10 => return self.castle(false, u16::from(code)),
+            9 => return Ok((self.castle(true, u16::from(code))?, MoveHint::None)),
+            10 => return Ok((self.castle(false, u16::from(code))?, MoveHint::None)),
             11..=38 => (0, 0, line(code - 11, &Q)),
             39..=52 => (1, 0, line(code - 39, &R)),
             53..=66 => (1, 1, line(code - 53, &R)),
@@ -411,7 +415,7 @@ impl<S: MoveSink> Walker<'_, S> {
                 if mv.to().rank() == 0 || mv.to().rank() == 7 {
                     return Err(self.fail("a promotion in a one-byte move".into()));
                 }
-                return self.ordinary(mv, u16::from(code));
+                return Ok((self.ordinary(mv, u16::from(code))?, MoveHint::Pawn(pawn)));
             }
             143..=170 => (0, 1, line(code - 143, &Q)),
             171..=198 => (0, 2, line(code - 171, &Q)),
@@ -423,7 +427,7 @@ impl<S: MoveSink> Walker<'_, S> {
         let from = self.pieces.kinds[us.index()][kind]
             .get(index)
             .ok_or_else(|| missing_number(self.what, self.stats.total_plies + 1, Some(KINDS[kind]), index))?;
-        self.ordinary(self.step(from, delta, None), u16::from(code))
+        Ok((self.ordinary(self.step(from, delta, None), u16::from(code))?, MoveHint::Kind(kind as u8, index as u8)))
     }
 
     /// The compact stream: one-byte codes, two-byte moves after 235, 254 for a
@@ -451,12 +455,12 @@ impl<S: MoveSink> Walker<'_, S> {
                     let word = u16::from(self.translate(pair[0])) << 8 | u16::from(self.translate(pair[1]));
                     i += 2;
                     let mv = self.by_squares(word, chess960)?;
-                    self.play(mv, word)?;
+                    self.play(mv, word, MoveHint::None)?;
                 }
                 237..=253 => return Err(self.fail(format!("code {v} is not used"))),
                 code => {
-                    let mv = self.by_code(code)?;
-                    self.play(mv, u16::from(code))?;
+                    let (mv, hint) = self.by_code(code)?;
+                    self.play(mv, u16::from(code), hint)?;
                 }
             }
         }
@@ -478,7 +482,7 @@ impl<S: MoveSink> Walker<'_, S> {
                 self.start_variation()?;
             }
             let mv = self.by_squares(word & 0x3fff, false)?;
-            self.play(mv, word)?;
+            self.play(mv, word, MoveHint::None)?;
             if word & 0x4000 != 0 {
                 self.end_line()?;
             }
@@ -502,13 +506,29 @@ pub fn start_of(game: &GameMoves<'_>) -> Result<Start> {
 /// Walks every line of the tree, checking each move, and reports it to `sink`
 /// in the stored order of the format: the main line first at each position.
 pub fn walk(what: GameRef, game: &GameMoves<'_>, sink: &mut impl MoveSink) -> Result<TreeStats> {
-    run(what, game, &start_as_played(what, game)?, sink).0
+    let mut stack = Vec::new();
+    run(what, game, &start_as_played(what, game)?, None, &mut stack, sink).0
 }
 
 /// [`walk`] from a start the caller has already worked out (and can hand to
 /// the sink itself, as [`crate::tree::decode_game_into`] does).
 pub fn walk_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &mut impl MoveSink) -> Result<TreeStats> {
-    run(what, game, start, sink).0
+    let mut stack = Vec::new();
+    run(what, game, start, None, &mut stack, sink).0
+}
+
+/// [`walk_from`] reusing an already-validated initial `Board` and reusable
+/// variation scratch buffer across games.
+pub fn walk_from_board(
+    what: GameRef,
+    game: &GameMoves<'_>,
+    start: &Start,
+    initial: Board,
+    scratch: &mut WalkScratch,
+    sink: &mut impl MoveSink,
+) -> Result<TreeStats> {
+    scratch.classic.clear();
+    run(what, game, start, Some(initial), &mut scratch.classic, sink).0
 }
 
 struct Silent;
@@ -532,7 +552,7 @@ pub fn start_as_played(what: GameRef, game: &GameMoves<'_>) -> Result<Start> {
         if setup.castling == 0x0f {
             break;
         }
-        let (result, missing) = run(what, game, &Start::Setup(setup.clone()), &mut Silent);
+        let (result, missing) = run(what, game, &Start::Setup(setup.clone()), None, &mut Vec::new(), &mut Silent);
         let Some((color, kingside)) = missing.filter(|_| result.is_err()) else { break };
         let bit = 1 << super::start::castling_index_of(color, kingside);
         if setup.castling & bit != 0 {
@@ -558,14 +578,19 @@ fn run(
     what: GameRef,
     game: &GameMoves<'_>,
     start: &Start,
+    initial: Option<Board>,
+    stack: &mut Vec<(Board, Pieces)>,
     sink: &mut impl MoveSink,
 ) -> (Result<TreeStats>, Option<(Color, bool)>) {
     let setup = || -> Result<(&'static [u8; 256], bool, bool, Board, Pieces)> {
         let (table, pre, simple) = mode(game.mode())?;
         let (board, pieces) = match start {
-            Start::Standard => (standard_board(), Pieces::standard()),
+            Start::Standard => (initial.unwrap_or_else(standard_board), Pieces::standard()),
             _ => {
-                let b = start_board(start)?;
+                let b = match initial {
+                    Some(b) => b,
+                    None => start_board(start)?,
+                };
                 let p = Pieces::scan(&b)?;
                 (b, p)
             }
@@ -580,18 +605,25 @@ fn run(
         }
         Err(e) => return (Err(e), None),
     };
+    stack.clear();
+    let wants_zobrist = sink.wants_zobrist();
+    let wants_checkers = sink.wants_checkers();
+    let wants_variation_caches = sink.wants_variation_caches();
     let mut w = Walker {
         what,
         sink,
         board,
         pieces,
-        stack: Vec::new(),
+        stack,
         stats: TreeStats { lines: 1, ..Default::default() },
         main: true,
         ended: false,
         branch_next: false,
         table,
         pre,
+        wants_zobrist,
+        wants_checkers,
+        wants_variation_caches,
         missing_right: Cell::new(None),
     };
     let stream = game.stream();

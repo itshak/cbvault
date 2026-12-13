@@ -194,7 +194,7 @@ or Unicode data tables are copied into the cbvault tree. CBVault's own code
 remains MIT. The original contributor's explicit Latin letter expansions
 are retained; non-Latin marks remain significant.
 
-- query/native.rs: original coordinated P0 native header adapter; historical shared query contracts from MIT PlyByte chessdb-core-poc 4b6b462; current contracts and optional execution primitives from published MIT chessdb and chessdb-exec 0.3.0. Existing CBVault native header/namebase paths reused. The coordinated candidate retains PR #16 ancestry and contributor CLI parsing, with canonical predicate semantics from the shared PlyByte pin a8226404199d97de4160e0cd15ee8588090c18eb. PR #17 guide and roadmap retain Tulio Vianna authorship. Native annotation-only access extends the existing attributed decoders.
+- query/native.rs: original coordinated P0 native header adapter; historical shared query contracts from MIT PlyByte chessdb-core-poc 4b6b462; current contracts and optional execution primitives from MIT chessdb and chessdb-exec 0.4.0 (including `PreparedOpeningExplorer`, `NativeHeaderExpr` 2-bit entity truth maps, and zero-allocation `KernelSink` over `MainlineKernel`). Existing CBVault native header/namebase paths reused. The coordinated candidate retains PR #16 ancestry and contributor CLI parsing, with canonical predicate semantics from the shared PlyByte pin a8226404199d97de4160e0cd15ee8588090c18eb. PR #17 guide and roadmap retain Tulio Vianna authorship. Native annotation-only access extends the existing attributed decoders.
 
 ### Canonical logical exchange and borrowed native visitors
 

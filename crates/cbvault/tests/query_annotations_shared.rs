@@ -915,11 +915,17 @@ fn scoped_application_read_profile_preserves_native_coverage_and_snapshot() {
             Ok(p.next.unwrap())
         })
         .unwrap();
-        ReadDatabase::read(&db, &cancel, |s| {
+        let db2 = Database::open(f.base()).unwrap();
+        ReadDatabase::read(&db2, &cancel, |s| {
             assert_eq!(
-                s.browse(q::Eligibility::Games, &q::PageRequest::new(1)?.after(cursor)).unwrap_err().kind(),
+                s.browse(q::Eligibility::Games, &q::PageRequest::new(1)?.after(cursor.clone())).unwrap_err().kind(),
                 ErrorKind::StaleCursor
             );
+            Ok(())
+        })
+        .unwrap();
+        ReadDatabase::read(&db, &cancel, |s| {
+            assert_eq!(s.browse(q::Eligibility::Games, &q::PageRequest::new(1)?.after(cursor))?.ids, [GameId(2)]);
             cancel.cancel();
             assert_eq!(
                 s.browse(q::Eligibility::Games, &q::PageRequest::count_only()).unwrap_err().kind(),

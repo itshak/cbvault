@@ -1,9 +1,9 @@
 //! Native ChessDB query execution over classic CBH and 2CBH databases.
 //! Header-first execution, selective native replay and borrowed annotation facts.
-use super::names::{self, FoldedTable, Table};
+use super::names::{self, EntityPart, EntityTruthMap, FoldedTable, Table};
 use crate::bridge::{
     Database, GameHeaderRef,
-    search::{HeaderPredicate, ranges_sized, visit_query_records},
+    search::{HeaderPredicate, ranges_sized, visit_query_records_with_scratch},
 };
 use cbvault_format::{
     error::Error,
@@ -211,34 +211,398 @@ impl q::Capabilities for NativeCapabilities {
         )
     }
 }
-/// Cold-selected concrete scalar membership; all semantic facts use the
-/// same canonical calendar and score projections as the general evaluator.
-trait NativeScalarPredicate {
-    fn evaluate<H: Head>(&self, h: H) -> q::Result<q::Truth>;
+#[derive(Clone, Copy)]
+enum EntitySlot {
+    White,
+    Black,
+    Tournament,
+    Annotator,
+    Source,
+    AnalysisAuthor,
 }
-struct NativeDate(chessdb::metadata::CompiledDateRange);
-impl NativeScalarPredicate for NativeDate {
+impl EntitySlot {
     #[inline]
-    fn evaluate<H: Head>(&self, h: H) -> q::Result<q::Truth> {
-        let d = h.played_date();
-        self.0.evaluate_parts(
-            (d.year() != 0).then_some(d.year()),
-            (d.month() != 0).then_some(d.month()),
-            (d.day() != 0).then_some(d.day()),
-        )
-    }
-}
-struct NativeScore(q::Score);
-impl NativeScalarPredicate for NativeScore {
-    #[inline]
-    fn evaluate<H: Head>(&self, h: H) -> q::Result<q::Truth> {
-        match q::MetadataView::score(&ScalarFacts(h)) {
-            q::Fact::Value(s) => Ok(q::Truth::known(s == self.0)),
-            q::Fact::Missing => Ok(q::Truth::Unknown),
-            q::Fact::Undecodable => Err(q::QueryError::Undecodable("metadata field")),
-            q::Fact::Unsupported => Err(q::QueryError::Unsupported("metadata field")),
+    fn id<H: Head>(self, h: H) -> i64 {
+        match self {
+            Self::White => {
+                if h.kind() == RecordKind::Game {
+                    h.white()
+                } else {
+                    -1
+                }
+            }
+            Self::Black => {
+                if h.kind() == RecordKind::Game {
+                    h.black()
+                } else {
+                    -1
+                }
+            }
+            Self::Tournament => h.tournament(),
+            Self::Annotator => h.annotator(),
+            Self::Source => h.source(),
+            Self::AnalysisAuthor => {
+                if h.kind() == RecordKind::Analysis && !h.classic_move_count() {
+                    h.other().map_or(-1, |(_, author)| author)
+                } else {
+                    -1
+                }
+            }
         }
     }
+}
+
+enum NativeMetaOp<'db> {
+    Entity { slot: EntitySlot, map: EntityTruthMap<'db> },
+    EcoText(chessdb::text::Needle),
+    EcoTextPresence(bool),
+    RoundText(chessdb::text::Needle),
+    RoundTextPresence(bool),
+    Date(chessdb::metadata::CompiledDateRange),
+    Year(Option<u32>, Option<u32>),
+    Rating(q::PlayerSide, Option<u32>, Option<u32>),
+    RatingPair(q::RatingRelation, q::Range),
+    EcoRange(q::EcoRange),
+    Score(q::Score),
+    AwardMethod(q::AwardMethod),
+    ReportedCount(Option<u32>, Option<u32>),
+    TimeControl(&'db std::collections::BTreeMap<i64, u8>, q::TimeControl),
+    TimeControlPresence(&'db std::collections::BTreeMap<i64, u8>, bool),
+    ScalarPresence(q::Field, bool),
+}
+
+impl<'db> NativeMetaOp<'db> {
+    fn entity_target(field: q::TextField) -> Option<(Table, EntitySlot, EntityPart)> {
+        Some(match field {
+            q::TextField::White => (Table::Player, EntitySlot::White, EntityPart::Combined),
+            q::TextField::Black => (Table::Player, EntitySlot::Black, EntityPart::Combined),
+            q::TextField::WhiteLastName => (Table::Player, EntitySlot::White, EntityPart::First),
+            q::TextField::WhiteFirstName => (Table::Player, EntitySlot::White, EntityPart::Second),
+            q::TextField::BlackLastName => (Table::Player, EntitySlot::Black, EntityPart::First),
+            q::TextField::BlackFirstName => (Table::Player, EntitySlot::Black, EntityPart::Second),
+            q::TextField::AnalysisAuthor => (Table::Player, EntitySlot::AnalysisAuthor, EntityPart::Combined),
+            q::TextField::Event => (Table::Tournament, EntitySlot::Tournament, EntityPart::First),
+            q::TextField::Site => (Table::Tournament, EntitySlot::Tournament, EntityPart::Second),
+            q::TextField::Annotator => (Table::Annotator, EntitySlot::Annotator, EntityPart::Combined),
+            q::TextField::Source => (Table::Source, EntitySlot::Source, EntityPart::First),
+            _ => return None,
+        })
+    }
+
+    fn compile(
+        db: &'db Database,
+        m: &q::MetadataAtom,
+        caps: &NativeCapabilities,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<Self> {
+        use q::Capabilities;
+        if !m.fields().all(|f| caps.field(f)) {
+            return Err(q::QueryError::Unsupported("metadata field").into());
+        }
+        let twocbh = db.entity_source().as_twocbh().is_some();
+        Ok(match m {
+            q::MetadataAtom::Text { field, mode, value } => {
+                let needle =
+                    chessdb::text::Needle::new(value, *mode).ok_or(q::QueryError::Invalid("empty text needle"))?;
+                if let Some((table, slot, part)) = Self::entity_target(*field) {
+                    let cached = names::cached(db, table, cancelled)?;
+                    Self::Entity { slot, map: cached.compile_text(part, needle, twocbh) }
+                } else {
+                    match field {
+                        q::TextField::Eco => Self::EcoText(needle),
+                        q::TextField::Round => Self::RoundText(needle),
+                        _ => return Err(q::QueryError::Unsupported("native header text field").into()),
+                    }
+                }
+            }
+            q::MetadataAtom::Number { field: q::NumberField::Year, min, max } => Self::Year(*min, *max),
+            q::MetadataAtom::Number { .. } => return Err(q::QueryError::Unsupported("metadata field").into()),
+            q::MetadataAtom::Date(r) => Self::Date(chessdb::metadata::CompiledDateRange::new(*r)?),
+            q::MetadataAtom::Rating { side, kind: q::RatingKind::ELO, min, max } => Self::Rating(*side, *min, *max),
+            q::MetadataAtom::Rating { .. } => return Err(q::QueryError::Unsupported("metadata field").into()),
+            q::MetadataAtom::RatingPair { relation, range } => Self::RatingPair(*relation, *range),
+            q::MetadataAtom::EcoRange(r) => Self::EcoRange(*r),
+            q::MetadataAtom::Score(s) => Self::Score(*s),
+            q::MetadataAtom::AwardMethod(a) => Self::AwardMethod(*a),
+            q::MetadataAtom::ReportedCount { unit: q::CountUnit::FullMoves, min, max } => {
+                Self::ReportedCount(*min, *max)
+            }
+            q::MetadataAtom::ReportedCount { .. } => return Err(q::QueryError::Unsupported("metadata field").into()),
+            q::MetadataAtom::TimeControl(tc) => Self::TimeControl(names::tournament_flags(db, cancelled)?, *tc),
+            q::MetadataAtom::Missing(f) | q::MetadataAtom::Present(f) => {
+                let want = matches!(m, q::MetadataAtom::Present(_));
+                match *f {
+                    q::Field::Text(tf) => {
+                        if let Some((table, slot, part)) = Self::entity_target(tf) {
+                            let cached = names::cached(db, table, cancelled)?;
+                            Self::Entity { slot, map: cached.compile_presence(part, want, twocbh) }
+                        } else {
+                            match tf {
+                                q::TextField::Eco => Self::EcoTextPresence(want),
+                                q::TextField::Round => Self::RoundTextPresence(want),
+                                _ => return Err(q::QueryError::Unsupported("native header presence").into()),
+                            }
+                        }
+                    }
+                    q::Field::TimeControl => Self::TimeControlPresence(names::tournament_flags(db, cancelled)?, want),
+                    other => Self::ScalarPresence(other, want),
+                }
+            }
+            _ => return Err(q::QueryError::Unsupported("metadata atom").into()),
+        })
+    }
+
+    #[inline]
+    fn evaluate<H: Head>(&self, h: H) -> q::Result<q::Truth> {
+        fn presence<T>(f: q::Fact<T>, want: bool) -> q::Result<q::Truth> {
+            match f {
+                q::Fact::Value(_) => Ok(q::Truth::known(want)),
+                q::Fact::Missing => Ok(q::Truth::known(!want)),
+                q::Fact::Undecodable => Err(q::QueryError::Undecodable("metadata presence")),
+                q::Fact::Unsupported => Err(q::QueryError::Unsupported("metadata presence")),
+            }
+        }
+        match self {
+            Self::Entity { slot, map } => map.evaluate(slot.id(h)),
+            Self::EcoText(needle) => match h.eco() {
+                Eco::Code { code, .. } => {
+                    let bytes = [b'a' + (code / 100) as u8, b'0' + (code / 10 % 10) as u8, b'0' + (code % 10) as u8];
+                    let s = std::str::from_utf8(&bytes).unwrap_or("");
+                    Ok(q::Truth::known(needle.matches_folded(s)))
+                }
+                Eco::None | Eco::Chess960(_) => Ok(q::Truth::Unknown),
+                Eco::Invalid(_) => Err(q::QueryError::Undecodable("metadata field")),
+            },
+            Self::EcoTextPresence(want) => match h.eco() {
+                Eco::Code { .. } => Ok(q::Truth::known(*want)),
+                Eco::None | Eco::Chess960(_) => Ok(q::Truth::known(!*want)),
+                Eco::Invalid(_) => Err(q::QueryError::Undecodable("metadata presence")),
+            },
+            Self::RoundText(needle) => {
+                let mut buf = [0u8; ROUND_TEXT_BYTES];
+                let (r, s) = h.round();
+                let t = round_text(r, s, &mut buf);
+                if t.is_empty() { Ok(q::Truth::Unknown) } else { Ok(q::Truth::known(needle.matches_folded(t))) }
+            }
+            Self::RoundTextPresence(want) => {
+                let (r, _) = h.round();
+                Ok(q::Truth::known(if r > 0 { *want } else { !*want }))
+            }
+            Self::Date(r) => {
+                let d = h.played_date();
+                r.evaluate_ymd(d.year(), d.month(), d.day())
+            }
+            Self::Year(min, max) => match q::MetadataView::number(&ScalarFacts(h), q::NumberField::Year) {
+                q::Fact::Value(v) => Ok(q::Truth::known(min.is_none_or(|lo| v >= lo) && max.is_none_or(|hi| v <= hi))),
+                q::Fact::Missing => Ok(q::Truth::Unknown),
+                q::Fact::Undecodable => Err(q::QueryError::Undecodable("metadata field")),
+                q::Fact::Unsupported => Err(q::QueryError::Unsupported("metadata field")),
+            },
+            Self::Rating(side, min, max) => {
+                if h.kind() != RecordKind::Game {
+                    return Ok(q::Truth::Unknown);
+                }
+                let (w, b) = h.elo();
+                let n = match side {
+                    q::PlayerSide::White => w,
+                    q::PlayerSide::Black => b,
+                };
+                if n <= 0 {
+                    Ok(q::Truth::Unknown)
+                } else {
+                    let v = n as u32;
+                    Ok(q::Truth::known(min.is_none_or(|lo| v >= lo) && max.is_none_or(|hi| v <= hi)))
+                }
+            }
+            Self::RatingPair(rel, range) => q::rating_pair(&ScalarFacts(h), *rel, *range),
+            Self::EcoRange(range) => match q::MetadataView::eco_code(&ScalarFacts(h)) {
+                q::Fact::Value(code) => q::eco_matches(code, *range),
+                q::Fact::Missing => Ok(q::Truth::Unknown),
+                q::Fact::Undecodable => Err(q::QueryError::Undecodable("ECO")),
+                q::Fact::Unsupported => Err(q::QueryError::Unsupported("ECO")),
+            },
+            Self::Score(score) => match q::MetadataView::score(&ScalarFacts(h)) {
+                q::Fact::Value(s) => Ok(q::Truth::known(s == *score)),
+                q::Fact::Missing => Ok(q::Truth::Unknown),
+                q::Fact::Undecodable => Err(q::QueryError::Undecodable("metadata field")),
+                q::Fact::Unsupported => Err(q::QueryError::Unsupported("metadata field")),
+            },
+            Self::AwardMethod(method) => match q::MetadataView::award_method(&ScalarFacts(h)) {
+                q::Fact::Value(a) => Ok(q::Truth::known(a == *method)),
+                q::Fact::Missing => Ok(q::Truth::Unknown),
+                q::Fact::Undecodable => Err(q::QueryError::Undecodable("metadata field")),
+                q::Fact::Unsupported => Err(q::QueryError::Unsupported("metadata field")),
+            },
+            Self::ReportedCount(min, max) => {
+                match q::MetadataView::reported_count(&ScalarFacts(h), q::CountUnit::FullMoves) {
+                    q::Fact::Value(c) => c.matches(*min, *max),
+                    q::Fact::Missing => Ok(q::Truth::Unknown),
+                    q::Fact::Undecodable => Err(q::QueryError::Undecodable("reported count")),
+                    q::Fact::Unsupported => Err(q::QueryError::Unsupported("reported count")),
+                }
+            }
+            Self::TimeControl(map, tc) => {
+                let tid = h.tournament();
+                let flags = match map.get(&tid).copied() {
+                    Some(v) => q::Fact::Value(v),
+                    None if tid < 0 => q::Fact::Missing,
+                    None => q::Fact::Undecodable,
+                };
+                match native_time_controls(flags) {
+                    q::Fact::Value(set) => Ok(q::Truth::known(set.contains(*tc))),
+                    q::Fact::Missing => Ok(q::Truth::Unknown),
+                    q::Fact::Undecodable => Err(q::QueryError::Undecodable("metadata field")),
+                    q::Fact::Unsupported => Err(q::QueryError::Unsupported("metadata field")),
+                }
+            }
+            Self::TimeControlPresence(map, want) => {
+                let tid = h.tournament();
+                match map.get(&tid).copied() {
+                    Some(_) => Ok(q::Truth::known(*want)),
+                    None if tid < 0 => Ok(q::Truth::known(!*want)),
+                    None => Err(q::QueryError::Undecodable("metadata presence")),
+                }
+            }
+            Self::ScalarPresence(field, want) => {
+                let view = ScalarFacts(h);
+                match *field {
+                    q::Field::EcoCode => match q::MetadataView::eco_code(&view) {
+                        q::Fact::Value(c) if !q::eco_valid(c) => Err(q::QueryError::Undecodable("ECO")),
+                        f => presence(f, *want),
+                    },
+                    q::Field::Date => presence(q::MetadataView::date(&view), *want),
+                    q::Field::Rating(side, kind) => presence(q::MetadataView::rating(&view, side, kind), *want),
+                    q::Field::ReportedCount(unit) => presence(q::MetadataView::reported_count(&view, unit), *want),
+                    q::Field::Score => presence(q::MetadataView::score(&view), *want),
+                    q::Field::AwardMethod => presence(q::MetadataView::award_method(&view), *want),
+                    q::Field::Number(nf) => presence(q::MetadataView::number(&view, nf), *want),
+                    _ => Err(q::QueryError::Unsupported("metadata field")),
+                }
+            }
+        }
+    }
+}
+
+fn expr_any_atom(e: &q::Expr<q::RecordAtom>, f: &mut impl FnMut(&q::RecordAtom) -> bool) -> bool {
+    match e {
+        q::Expr::Atom(a) => f(a),
+        q::Expr::All(v) | q::Expr::Any(v) => v.iter().any(|x| expr_any_atom(x, f)),
+        q::Expr::Not(x) => expr_any_atom(x, f),
+        _ => false,
+    }
+}
+
+struct NativeHeaderExpr<'db>(q::Expr<NativeMetaOp<'db>>);
+impl<'db> NativeHeaderExpr<'db> {
+    fn eligible_expr(e: &q::Expr<q::RecordAtom>) -> bool {
+        match e {
+            q::Expr::True | q::Expr::False => true,
+            q::Expr::Atom(q::RecordAtom::Metadata(m)) => {
+                !m.fields().any(|f| matches!(f, q::Field::Text(q::TextField::AnalysisTitle)))
+            }
+            q::Expr::All(v) | q::Expr::Any(v) => v.iter().all(Self::eligible_expr),
+            q::Expr::Not(x) => Self::eligible_expr(x),
+            _ => false,
+        }
+    }
+
+    fn compile_expr(
+        db: &'db Database,
+        expr: &q::Expr<q::RecordAtom>,
+        caps: &NativeCapabilities,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<q::Expr<NativeMetaOp<'db>>> {
+        match expr {
+            q::Expr::True => Ok(q::Expr::True),
+            q::Expr::False => Ok(q::Expr::False),
+            q::Expr::Not(x) => Ok(q::Expr::Not(Box::new(Self::compile_expr(db, x, caps, cancelled)?))),
+            q::Expr::All(v) => {
+                let mut out = Vec::with_capacity(v.len());
+                for x in v {
+                    out.push(Self::compile_expr(db, x, caps, cancelled)?);
+                }
+                Ok(q::Expr::All(out))
+            }
+            q::Expr::Any(v) => {
+                let mut out = Vec::with_capacity(v.len());
+                for x in v {
+                    out.push(Self::compile_expr(db, x, caps, cancelled)?);
+                }
+                Ok(q::Expr::Any(out))
+            }
+            q::Expr::Atom(q::RecordAtom::Metadata(m)) => {
+                Ok(q::Expr::Atom(NativeMetaOp::compile(db, m, caps, cancelled)?))
+            }
+            _ => Err(q::QueryError::Unsupported("non-header predicate").into()),
+        }
+    }
+
+    fn try_new(
+        db: &'db Database,
+        query: &q::Query,
+        caps: &NativeCapabilities,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<Option<Self>> {
+        if query.projection() != q::Projection::Ids || !Self::eligible_expr(query.expression()) {
+            return Ok(None);
+        }
+        NativeQuerySession::validate_scope(query)?;
+        q::validate_capabilities(query, caps)?;
+        let cancelled = || cancel.check().is_err();
+        Ok(Some(Self(Self::compile_expr(db, query.expression(), caps, &cancelled)?)))
+    }
+
+    /// Compile the pure-metadata prefix of a top-level `Expr::All` when
+    /// paired with [`chessdb_exec::query::ReplayPlan::residual_mainline_kernel`].
+    fn try_prefix(
+        db: &'db Database,
+        query: &q::Query,
+        caps: &NativeCapabilities,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<Option<Self>> {
+        let q::Expr::All(children) = query.expression() else {
+            return Ok(None);
+        };
+        let mut prefix_exprs = Vec::new();
+        for child in children {
+            if Self::eligible_expr(child) {
+                prefix_exprs.push(child);
+            } else if expr_any_atom(child, &mut |a| {
+                matches!(a, q::RecordAtom::Metadata(_) | q::RecordAtom::Annotation(_))
+            }) {
+                return Ok(None);
+            }
+        }
+        if prefix_exprs.is_empty() {
+            return Ok(None);
+        }
+        let cancelled = || cancel.check().is_err();
+        let mut compiled = Vec::with_capacity(prefix_exprs.len());
+        for child in prefix_exprs {
+            compiled.push(Self::compile_expr(db, child, caps, &cancelled)?);
+        }
+        Ok(Some(Self(q::Expr::All(compiled))))
+    }
+
+    #[inline]
+    fn evaluate<H: Head>(&self, h: H) -> q::Result<q::Truth> {
+        self.0.evaluate(&mut |op| op.evaluate(h))
+    }
+}
+
+fn mint_snapshot() -> Result<q::Snapshot> {
+    let serial = loop {
+        let current = NEXT_SESSION.load(Ordering::Relaxed);
+        let next = current.checked_add(1).ok_or(q::QueryError::ResourceLimit)?;
+        if NEXT_SESSION.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+            break current;
+        }
+    };
+    let mut source = [0; 16];
+    let namespace = SESSION_NAMESPACE.get_or_init(|| RandomState::new().hash_one("CBVault query session namespace"));
+    source[..8].copy_from_slice(&namespace.to_le_bytes());
+    source[8..].copy_from_slice(&serial.to_le_bytes());
+    Ok(q::Snapshot { source, generation: 0 })
 }
 struct Eligible(q::Eligibility);
 impl HeaderPredicate for Eligible {
@@ -305,22 +669,7 @@ impl<'db> NativeQuerySession<'db> {
     }
     /// Bind a new in-process query session to an immutable open database.
     pub fn new(db: &'db Database) -> Result<Self> {
-        let serial = loop {
-            let current = NEXT_SESSION.load(Ordering::Relaxed);
-            let next = current.checked_add(1).ok_or(q::QueryError::ResourceLimit)?;
-            if NEXT_SESSION.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
-                break current;
-            }
-        };
-        let mut source = [0; 16];
-        // Prevent a serialized cursor from aliasing the first session of a
-        // different process. RandomState supplies a process-random namespace;
-        // the serial is unique within this process. This is not token authentication.
-        let namespace =
-            SESSION_NAMESPACE.get_or_init(|| RandomState::new().hash_one("CBVault query session namespace"));
-        source[..8].copy_from_slice(&namespace.to_le_bytes());
-        source[8..].copy_from_slice(&serial.to_le_bytes());
-        Ok(Self { db, snapshot: q::Snapshot { source, generation: 0 }, scoped_cancel: None })
+        Ok(Self { db, snapshot: mint_snapshot()?, scoped_cancel: None })
     }
     /// Live session identity for validating a portable cursor. A fresh
     /// session, even over the same files, is a different snapshot.
@@ -353,22 +702,9 @@ impl<'db> NativeQuerySession<'db> {
         if query.projection() != q::Projection::Ids {
             return Err(q::QueryError::Unsupported("use record_witnesses for evidence").into());
         }
-        // Select scalar execution once, outside the concrete native scan.
-        if query.sort() == q::Sort::Id && query.eligibility() == q::Eligibility::Games {
-            match query.expression() {
-                q::Expr::Atom(q::RecordAtom::Metadata(q::MetadataAtom::Date(range))) => {
-                    return self.native_scalar_page(
-                        query,
-                        request,
-                        NativeDate(chessdb::metadata::CompiledDateRange::new(*range)?),
-                        cancel,
-                    );
-                }
-                q::Expr::Atom(q::RecordAtom::Metadata(q::MetadataAtom::Score(score))) => {
-                    return self.native_scalar_page(query, request, NativeScore(*score), cancel);
-                }
-                _ => (),
-            }
+        let caps = self.capabilities();
+        if let Some(header_expr) = NativeHeaderExpr::try_new(self.db, query, &caps, cancel)? {
+            return self.native_header_page(query, request, &header_expr, cancel);
         }
         let mut collector = chessdb_exec::query::PageCollector::new(self.snapshot, query, request)?;
         let resume = collector.ordered_resume_after();
@@ -376,7 +712,7 @@ impl<'db> NativeQuerySession<'db> {
             if after.0 >= u64::from(self.db.records()) {
                 // Validate the query even if the cursor exhausts the range.
                 Self::validate_scope(query)?;
-                let plan = chessdb_exec::query::ReplayPlan::new(query, &self.capabilities())?;
+                let plan = chessdb_exec::query::ReplayPlan::new(query, &caps)?;
                 let mut diagnostics = new_diagnostics(!plan.needs_replay() && !query.references_annotations());
                 diagnostics.resumed_id_scan = true;
                 return Ok(chessdb_exec::query::MeasuredPage { page: collector.finish()?, diagnostics });
@@ -385,44 +721,54 @@ impl<'db> NativeQuerySession<'db> {
         } else {
             1
         };
-        let mut diagnostics = self.scan_ids(query, first_id, 0, cancel, |id, view| {
-            collector.push(id, view)?;
-            Ok(!collector.ordered_id_complete())
-        })?;
+        let mut diagnostics =
+            if !query.references_annotations() && !query.references(q::Field::Text(q::TextField::AnalysisTitle)) {
+                self.scan_ids_fast(query, first_id, 0, cancel, |id, h| {
+                    collector.push(id, &ScalarFacts(h))?;
+                    Ok(!collector.ordered_id_complete())
+                })?
+            } else {
+                self.scan_ids(query, first_id, 0, cancel, |id, view| {
+                    collector.push(id, view)?;
+                    Ok(!collector.ordered_id_complete())
+                })?
+            };
         diagnostics.resumed_id_scan = resume.is_some();
         Ok(chessdb_exec::query::MeasuredPage { page: collector.finish()?, diagnostics })
     }
-    fn native_scalar_page<P: NativeScalarPredicate>(
+    fn native_header_page(
         &self,
         query: &q::Query,
         request: &q::PageRequest,
-        predicate: P,
+        predicate: &NativeHeaderExpr<'_>,
         cancel: q::Cancellation<'_>,
     ) -> Result<chessdb_exec::query::MeasuredPage> {
-        let prepared = request.prepare(self.snapshot, query, None)?;
-        Self::validate_scope(query)?;
-        q::validate_capabilities(query, &self.capabilities())?;
-        let after = prepared.boundary().map(|k| k.id().0);
-        let resume = if request.wants_total() { None } else { after };
-        let first = resume.map_or(1, |id| id.saturating_add(1));
+        let mut collector = chessdb_exec::query::PageCollector::new(self.snapshot, query, request)?;
+        let resume = collector.ordered_resume_after();
+        let first = if let Some(after) = resume {
+            if after.0 >= u64::from(self.db.records()) {
+                let mut d = new_diagnostics(true);
+                d.resumed_id_scan = true;
+                return Ok(chessdb_exec::query::MeasuredPage { page: collector.finish()?, diagnostics: d });
+            }
+            u32::try_from(after.0 + 1).map_err(|_| q::QueryError::ResourceLimit)?
+        } else {
+            1
+        };
         let last = self.db.records();
         let mut d = new_diagnostics(true);
         d.resumed_id_scan = resume.is_some();
-        let mut keys = Vec::with_capacity(request.limit());
-        let mut more = false;
+        let eligible = Eligible(query.eligibility());
         let mut scratch = Vec::new();
-        // The closure's predicate is monomorphized separately for the two
-        // formats. No enum-wrapped GameHeaderRef or generic replay state.
-        fn one<H: Head, P: NativeScalarPredicate>(
+        #[inline]
+        fn one<H: Head>(
             h: H,
-            p: &P,
-            after: Option<u64>,
-            request: &q::PageRequest,
-            keys: &mut Vec<q::SortKey>,
-            more: &mut bool,
+            eligible: &Eligible,
+            p: &NativeHeaderExpr<'_>,
+            collector: &mut chessdb_exec::query::PageCollector<'_>,
             d: &mut chessdb_exec::query::ExecutionDiagnostics,
         ) -> Result<bool> {
-            if !Eligible(q::Eligibility::Games).accepts(h.id(), &h) {
+            if !eligible.accepts(h.id(), &h) {
                 return Ok(true);
             }
             d.eligible_headers += 1;
@@ -432,26 +778,21 @@ impl<'db> NativeQuerySession<'db> {
             }
             d.header_accepted += 1;
             d.matches += 1;
-            let id = GameId(u64::from(h.id()));
-            if !request.is_count_only() && after.is_none_or(|a| id.0 > a) {
-                if keys.len() < request.limit() {
-                    keys.push(q::SortKey::by_id(id));
-                } else {
-                    *more = true;
-                }
-            }
-            Ok(!*more || request.wants_total())
+            collector.push(GameId(u64::from(h.id())), &ScalarFacts(h))?;
+            Ok(!collector.ordered_id_complete())
         }
-        if first <= u64::from(last) {
-            'ranges: for (lo, hi) in ranges_sized(self.db, first as u32, last, 8192) {
+        if first <= last {
+            'ranges: for (lo, hi) in ranges_sized(self.db, first, last, 8192) {
                 cancel.check()?;
                 match self.db.header_source() {
                     crate::bridge::HeaderSource::Classic(_) => {
-                        for h in self.db.record_batch(lo, hi)? {
-                            if h.id().is_multiple_of(256) {
+                        let window = self.db.classic_header_window(lo, hi, &mut scratch)?;
+                        for id in lo..=hi {
+                            if id.is_multiple_of(256) {
                                 cancel.check()?;
                             }
-                            if !one(h, &predicate, after, request, &mut keys, &mut more, &mut d)? {
+                            let h = window.get_ref(id).ok_or(Error::NoSuchGame { id })?;
+                            if !one(h, &eligible, predicate, &mut collector, &mut d)? {
                                 break 'ranges;
                             }
                         }
@@ -462,8 +803,8 @@ impl<'db> NativeQuerySession<'db> {
                             if id.is_multiple_of(256) {
                                 cancel.check()?;
                             }
-                            let h = window.get(id).ok_or(Error::NoSuchGame { id })?;
-                            if !one(h, &predicate, after, request, &mut keys, &mut more, &mut d)? {
+                            let h = window.get_ref(id).ok_or(Error::NoSuchGame { id })?;
+                            if !one(h, &eligible, predicate, &mut collector, &mut d)? {
                                 break 'ranges;
                             }
                         }
@@ -472,8 +813,7 @@ impl<'db> NativeQuerySession<'db> {
             }
         }
         cancel.check()?;
-        let page = prepared.finish_ordered(keys.into_iter(), more, request.wants_total().then_some(d.matches))?;
-        Ok(chessdb_exec::query::MeasuredPage { page, diagnostics: d })
+        Ok(chessdb_exec::query::MeasuredPage { page: collector.finish()?, diagnostics: d })
     }
     /// Exact complete ascending ID membership. Unlike a page, this
     /// intentionally materializes all matching IDs, without occurrences.
@@ -486,61 +826,44 @@ impl<'db> NativeQuerySession<'db> {
         if query.sort() != q::Sort::Id || query.projection() != q::Projection::Ids {
             return Err(q::QueryError::Unsupported("complete ID search requires ID sort and ID projection").into());
         }
-        if Self::scalar_metadata(query) {
-            Self::validate_scope(query)?;
-            let plan = chessdb_exec::query::CompiledMetadata::new(query, &self.capabilities())?;
-            return self.scalar_range(&plan, query.eligibility(), 1, self.db.records(), None, cancel);
+        let caps = self.capabilities();
+        if let Some(plan) = NativeHeaderExpr::try_new(self.db, query, &caps, cancel)? {
+            return self.header_range(&plan, query.eligibility(), 1, self.db.records(), None, cancel);
         }
         let mut ids = Vec::new();
-        let diagnostics = self.scan_ids(query, 1, 0, cancel, |id, _| {
-            ids.push(id);
-            Ok(true)
-        })?;
+        let diagnostics =
+            if !query.references_annotations() && !query.references(q::Field::Text(q::TextField::AnalysisTitle)) {
+                self.scan_ids_fast(query, 1, 0, cancel, |id, _| {
+                    ids.push(id);
+                    Ok(true)
+                })?
+            } else {
+                self.scan_ids(query, 1, 0, cancel, |id, _| {
+                    ids.push(id);
+                    Ok(true)
+                })?
+            };
         Ok((ids, diagnostics))
     }
-    fn scalar_metadata(query: &q::Query) -> bool {
-        fn scalar(e: &q::Expr<q::RecordAtom>) -> bool {
-            match e {
-                q::Expr::True | q::Expr::False => true,
-                q::Expr::Atom(q::RecordAtom::Metadata(m)) => m.fields().all(|f| {
-                    matches!(
-                        f,
-                        q::Field::Number(_)
-                            | q::Field::Date
-                            | q::Field::EcoCode
-                            | q::Field::Score
-                            | q::Field::Rating(_, _)
-                            | q::Field::ReportedCount(_)
-                            | q::Field::AwardMethod
-                    )
-                }),
-                q::Expr::All(v) | q::Expr::Any(v) => v.iter().all(scalar),
-                q::Expr::Not(e) => scalar(e),
-                _ => false,
-            }
-        }
-        scalar(query.expression())
-    }
 
-    fn scalar_range(
+    fn header_range(
         &self,
-        plan: &chessdb_exec::query::CompiledMetadata,
+        plan: &NativeHeaderExpr<'_>,
         eligibility: q::Eligibility,
         first: u32,
         last: u32,
         retain: Option<usize>,
         cancel: q::Cancellation<'_>,
     ) -> Result<(Vec<GameId>, chessdb_exec::query::ExecutionDiagnostics)> {
-        struct Scan<'a, 'c> {
-            plan: &'a chessdb_exec::query::CompiledMetadata,
+        struct Scan<'a, 'db, 'c> {
+            plan: &'a NativeHeaderExpr<'db>,
             eligible: Eligible,
             retain: Option<usize>,
             cancel: q::Cancellation<'c>,
-            scratch: String,
             ids: Vec<GameId>,
             d: chessdb_exec::query::ExecutionDiagnostics,
         }
-        impl Scan<'_, '_> {
+        impl Scan<'_, '_, '_> {
             #[inline]
             fn visit<H: Head>(&mut self, h: H) -> Result<()> {
                 if h.id().is_multiple_of(256) {
@@ -550,7 +873,7 @@ impl<'db> NativeQuerySession<'db> {
                     return Ok(());
                 }
                 self.d.eligible_headers += 1;
-                if self.plan.evaluate(&ScalarFacts(h), &mut self.scratch)? == q::Truth::Yes {
+                if self.plan.evaluate(h)? == q::Truth::Yes {
                     self.d.header_accepted += 1;
                     self.d.matches += 1;
                     if self.retain.is_none_or(|n| self.ids.len() < n) {
@@ -562,29 +885,23 @@ impl<'db> NativeQuerySession<'db> {
                 Ok(())
             }
         }
-        let mut scan = Scan {
-            plan,
-            eligible: Eligible(eligibility),
-            retain,
-            cancel,
-            scratch: String::new(),
-            ids: Vec::new(),
-            d: new_diagnostics(true),
-        };
+        let mut scan =
+            Scan { plan, eligible: Eligible(eligibility), retain, cancel, ids: Vec::new(), d: new_diagnostics(true) };
         cancel.check()?;
         let mut bytes = Vec::new();
         for (lo, hi) in ranges_sized(self.db, first, last, 8192) {
             cancel.check()?;
             match self.db.header_source() {
                 crate::bridge::HeaderSource::Classic(_) => {
-                    for h in self.db.record_batch(lo, hi)? {
-                        scan.visit(h)?;
+                    let window = self.db.classic_header_window(lo, hi, &mut bytes)?;
+                    for id in lo..=hi {
+                        scan.visit(window.get_ref(id).ok_or(Error::NoSuchGame { id })?)?;
                     }
                 }
                 crate::bridge::HeaderSource::TwoCbh(_) => {
                     let window = self.db.v2_header_window(lo, hi, &mut bytes)?;
                     for id in lo..=hi {
-                        scan.visit(window.get(id).ok_or(Error::NoSuchGame { id })?)?;
+                        scan.visit(window.get_ref(id).ok_or(Error::NoSuchGame { id })?)?;
                     }
                 }
             }
@@ -611,37 +928,53 @@ impl<'db> NativeQuerySession<'db> {
             return Err(q::QueryError::Unsupported("bulk search requires ID sort and ID projection").into());
         }
         Self::validate_scope(query)?;
-        let plan = chessdb_exec::query::ReplayPlan::new(query, &self.capabilities())?;
+        let caps = self.capabilities();
+        let plan = chessdb_exec::query::ReplayPlan::new(query, &caps)?;
         let mut total = new_diagnostics(!plan.needs_replay() && !query.references_annotations());
         let first = first.max(1);
         let last = if last == 0 { self.db.records() } else { last.min(self.db.records()) };
         if first > last {
             return Ok((Vec::new(), total));
         }
-        let scalar = if Self::scalar_metadata(query) {
-            Some(chessdb_exec::query::CompiledMetadata::new(query, &self.capabilities())?)
+        let header_only_plan =
+            if !plan.needs_replay() { NativeHeaderExpr::try_new(self.db, query, &caps, cancel)? } else { None };
+        let fast_replay = header_only_plan.is_none()
+            && !query.references_annotations()
+            && !query.references(q::Field::Text(q::TextField::AnalysisTitle));
+        let prefix = if fast_replay && plan.residual_mainline_kernel().is_some() {
+            NativeHeaderExpr::try_prefix(self.db, query, &caps, cancel)?
         } else {
             None
         };
         let run = |lo, hi, retain| {
-            if let Some(p) = &scalar {
-                return self.scalar_range(p, query.eligibility(), lo, hi, retain, cancel);
+            if let Some(p) = &header_only_plan {
+                return self.header_range(p, query.eligibility(), lo, hi, retain, cancel);
             }
             let mut ids = Vec::new();
-            let d = self.scan_ids(query, lo, hi, cancel, |id, _| {
-                if retain.is_none_or(|limit| ids.len() < limit) {
-                    ids.push(id);
-                }
-                Ok(true)
-            })?;
+            let d = if fast_replay {
+                self.scan_ids_fast_with_plan(query, &plan, prefix.as_ref(), lo, hi, cancel, |id, _| {
+                    if retain.is_none_or(|limit| ids.len() < limit) {
+                        ids.push(id);
+                    }
+                    Ok(true)
+                })?
+            } else {
+                self.scan_ids(query, lo, hi, cancel, |id, _| {
+                    if retain.is_none_or(|limit| ids.len() < limit) {
+                        ids.push(id);
+                    }
+                    Ok(true)
+                })?
+            };
             Ok((ids, d))
         };
         if context.threads() <= 1 {
             return run(first, last, retain);
         }
-        // Name caches are shared; do not initialize a large per-record
-        // view for scalar-only membership.
-        if scalar.is_none() {
+        if header_only_plan.is_none()
+            && prefix.is_none()
+            && (!fast_replay || expr_any_atom(query.expression(), &mut |a| matches!(a, q::RecordAtom::Metadata(_))))
+        {
             drop(HeaderValues::new(self.db, query, cancel)?);
         }
         let workers = context.threads().min(u32::MAX as usize) as u32;
@@ -649,12 +982,20 @@ impl<'db> NativeQuerySession<'db> {
         let span = (last - first + 1).div_ceil(partitions).max(1024);
         let ranges = ranges_sized(self.db, first, last, span);
         let mut ids = Vec::new();
-        for wave in ranges.chunks(context.threads().saturating_mul(2)) {
+        let wave_len =
+            if retain.is_some() { context.threads().saturating_mul(2) } else { context.threads().saturating_mul(16) };
+        for wave in ranges.chunks(wave_len) {
             let remaining = retain.map(|limit| limit.saturating_sub(ids.len()));
             let parts = context.collect_query_ranges(wave, |&(lo, hi)| run(lo, hi, remaining))?;
-            for (part, d) in parts {
-                let remaining = retain.map_or(usize::MAX, |limit| limit.saturating_sub(ids.len()));
-                ids.extend(part.into_iter().take(remaining));
+            for (mut part, d) in parts {
+                match retain {
+                    Some(limit) => {
+                        let remaining = limit.saturating_sub(ids.len());
+                        ids.extend(part.into_iter().take(remaining));
+                    }
+                    None if ids.is_empty() => ids = part,
+                    None => ids.append(&mut part),
+                }
                 total.eligible_headers += d.eligible_headers;
                 total.header_accepted += d.header_accepted;
                 total.header_rejected += d.header_rejected;
@@ -666,6 +1007,139 @@ impl<'db> NativeQuerySession<'db> {
         }
         cancel.check()?;
         Ok((ids, total))
+    }
+
+    fn scan_ids_fast(
+        &self,
+        query: &q::Query,
+        first_id: u32,
+        last_id: u32,
+        cancel: q::Cancellation<'_>,
+        accept: impl FnMut(GameId, GameHeaderRef<'_>) -> Result<bool>,
+    ) -> Result<chessdb_exec::query::ExecutionDiagnostics> {
+        cancel.check()?;
+        Self::validate_scope(query)?;
+        let caps = self.capabilities();
+        let plan = chessdb_exec::query::ReplayPlan::new(query, &caps)?;
+        let prefix = if plan.residual_mainline_kernel().is_some() {
+            NativeHeaderExpr::try_prefix(self.db, query, &caps, cancel)?
+        } else {
+            None
+        };
+        self.scan_ids_fast_with_plan(query, &plan, prefix.as_ref(), first_id, last_id, cancel, accept)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn scan_ids_fast_with_plan(
+        &self,
+        query: &q::Query,
+        plan: &chessdb_exec::query::ReplayPlan,
+        prefix: Option<&NativeHeaderExpr<'_>>,
+        first_id: u32,
+        last_id: u32,
+        cancel: q::Cancellation<'_>,
+        mut accept: impl FnMut(GameId, GameHeaderRef<'_>) -> Result<bool>,
+    ) -> Result<chessdb_exec::query::ExecutionDiagnostics> {
+        cancel.check()?;
+        let mut diagnostics = new_diagnostics(!plan.needs_replay() && !query.references_annotations());
+        let kernel = plan.mainline_kernel();
+        let residual_kernel = plan.residual_mainline_kernel();
+        let scalar_meta_only = !expr_any_atom(query.expression(), &mut |a| match a {
+            q::RecordAtom::Metadata(m) => m.fields().any(|f| matches!(f, q::Field::Text(_) | q::Field::TimeControl)),
+            _ => false,
+        });
+        if kernel.is_none() && !(residual_kernel.is_some() && prefix.is_some()) && !scalar_meta_only {
+            return self.scan_ids(query, first_id, last_id, cancel, |id, view| accept(id, view.header));
+        }
+        let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
+        let mut state = (kernel.is_none() && !(residual_kernel.is_some() && prefix.is_some())).then(|| plan.state());
+        let mut header_bytes = Vec::new();
+        let mut scratch = String::new();
+        let cancelled = || cancel.check().is_err();
+        let eligible = Eligible(query.eligibility());
+        let mut stopped = false;
+        for (first, last) in ranges_sized(self.db, first_id, last_id, 4096) {
+            let mut error = None;
+            let (_, complete) =
+                visit_query_records_with_scratch(self.db, first, last, &mut header_bytes, &eligible, cancelled, |h| {
+                    let result = (|| -> Result<bool> {
+                        cancel.check()?;
+                        diagnostics.eligible_headers += 1;
+                        let matches = if let Some(k) = &kernel {
+                            diagnostics.replayed_records += 1;
+                            replay_kernel(&mut replay, h, k, cancel)?
+                        } else if let (Some(k), Some(pref)) = (&residual_kernel, prefix) {
+                            match pref.evaluate(h) {
+                                Ok(q::Truth::No) => {
+                                    diagnostics.header_rejected += 1;
+                                    false
+                                }
+                                Ok(q::Truth::Yes) => {
+                                    diagnostics.replayed_records += 1;
+                                    replay_kernel(&mut replay, h, k, cancel)?
+                                }
+                                Ok(q::Truth::Unknown) => {
+                                    diagnostics.replayed_records += 1;
+                                    let _ = replay_kernel(&mut replay, h, k, cancel)?;
+                                    false
+                                }
+                                Err(e) => {
+                                    diagnostics.replayed_records += 1;
+                                    let _ = replay_kernel(&mut replay, h, k, cancel)?;
+                                    return Err(e.into());
+                                }
+                            }
+                        } else {
+                            let scalar = ScalarFacts(h);
+                            let st = state.as_mut().expect("general replay state");
+                            if let Some(answer) = plan.header_decision(&scalar, &mut scratch) {
+                                if answer {
+                                    diagnostics.header_accepted += 1;
+                                } else {
+                                    diagnostics.header_rejected += 1;
+                                }
+                                answer
+                            } else {
+                                st.reset();
+                                diagnostics.replayed_records += 1;
+                                if !plan.needs_variations() && query.projection() == q::Projection::Ids {
+                                    replay_mainline_membership(&mut replay, h, st, cancel, !plan.is_terminal())?;
+                                } else {
+                                    replay_mainline(&mut replay, h, st, cancel)?;
+                                }
+                                st.finish(&scalar, &mut scratch)?.0 == q::Truth::Yes
+                            }
+                        };
+                        if matches {
+                            diagnostics.matches += 1;
+                            return accept(GameId(u64::from(h.id())), h);
+                        }
+                        Ok(true)
+                    })();
+                    match result {
+                        Ok(v) => {
+                            stopped = !v;
+                            v
+                        }
+                        Err(e) => {
+                            error = Some(e);
+                            false
+                        }
+                    }
+                })?;
+            if let Some(e) = error {
+                return Err(e);
+            }
+            cancel.check()?;
+            if stopped {
+                break;
+            }
+            if !complete {
+                return Err(q::QueryError::Backend("native query execution").into());
+            }
+        }
+        cancel.check()?;
+        Ok(diagnostics)
     }
     fn scan_ids(
         &self,
@@ -679,39 +1153,33 @@ impl<'db> NativeQuerySession<'db> {
         Self::validate_scope(query)?;
         let plan = chessdb_exec::query::ReplayPlan::new(query, &self.capabilities())?;
         let mut diagnostics = new_diagnostics(!plan.needs_replay() && !query.references_annotations());
-        let material = plan.material_existence();
-        // Membership-only fragment/exact predicates need boards, not outgoing
-        // edges. Never demand an irrelevant corrupt suffix to prove them.
-        fn terminal(e: &q::Expr<q::RecordAtom>) -> bool {
-            match e {
-                q::Expr::Atom(q::RecordAtom::Terminal(_)) => true,
-                q::Expr::All(xs) | q::Expr::Any(xs) => xs.iter().any(terminal),
-                q::Expr::Not(x) => terminal(x),
-                _ => false,
-            }
-        }
-        let board_only = query.projection() == q::Projection::Ids
-            && !plan.needs_variations()
-            && !plan.has_material_bounds()
-            && !terminal(query.expression());
+        let kernel = plan.mainline_kernel();
+        let board_only = query.projection() == q::Projection::Ids && !plan.needs_variations() && !plan.is_terminal();
         let mut values = HeaderValues::new(self.db, query, cancel)?;
         values.set_annotation_predicates(plan.annotation_predicates());
         let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
         let mut state = plan.state();
+        let mut header_bytes = Vec::new();
         let cancelled = || cancel.check().is_err();
         let mut stopped = false;
         for (first, last) in ranges_sized(self.db, first_id, last_id, 4096) {
             let mut error = None;
-            let (_, complete) =
-                visit_query_records(self.db, first, last, &Eligible(query.eligibility()), cancelled, |h| {
+            let (_, complete) = visit_query_records_with_scratch(
+                self.db,
+                first,
+                last,
+                &mut header_bytes,
+                &Eligible(query.eligibility()),
+                cancelled,
+                |h| {
                     let result = (|| -> Result<bool> {
                         cancel.check()?;
                         values.with_view(h, |view, scratch| {
                             diagnostics.eligible_headers += 1;
                             let mut replayed = false;
-                            let (matches, header_only) = if let Some(material) = &material {
+                            let (matches, header_only) = if let Some(k) = &kernel {
                                 replayed = true;
-                                (replay_material(&mut replay, h, material, cancel)?, false)
+                                (replay_kernel(&mut replay, h, k, cancel)?, false)
                             } else if plan.needs_replay() {
                                 let answer = plan.header_decision(view, scratch).or_else(|| {
                                     if !query.references_annotations() {
@@ -771,7 +1239,8 @@ impl<'db> NativeQuerySession<'db> {
                             false
                         }
                     }
-                })?;
+                },
+            )?;
             if let Some(e) = error {
                 return Err(e);
             }
@@ -837,17 +1306,124 @@ impl<'db> NativeQuerySession<'db> {
     /// Exact query membership count, without ranking or collecting witnesses.
     pub fn count(&self, query: &q::Query, cancel: q::Cancellation<'_>) -> Result<u64> {
         let selection = query.clone().with_sort(q::Sort::Id);
-        if Self::scalar_metadata(&selection) {
-            Self::validate_scope(&selection)?;
-            let plan = chessdb_exec::query::CompiledMetadata::new(&selection, &self.capabilities())?;
+        let caps = self.capabilities();
+        if let Some(plan) = NativeHeaderExpr::try_new(self.db, &selection, &caps, cancel)? {
             return Ok(self
-                .scalar_range(&plan, selection.eligibility(), 1, self.db.records(), Some(0), cancel)?
+                .header_range(&plan, selection.eligibility(), 1, self.db.records(), Some(0), cancel)?
                 .1
                 .matches);
         }
         self.page(&selection, &q::PageRequest::count_only(), cancel)?
             .exact_total
             .ok_or_else(|| q::QueryError::Backend("native query execution").into())
+    }
+    /// Prepare an owned, snapshot-bound opening explorer result under explicit
+    /// retained/working byte and match limits.
+    pub fn prepare_opening(
+        &self,
+        query: &q::Query,
+        target: &q::ExactPosition,
+        limits: chessdb::read::OpeningPreparationLimits,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<chessdb_exec::query::PreparedOpeningRows> {
+        cancel.check()?;
+        if query.eligibility() == q::Eligibility::GuidingTexts {
+            return Err(q::QueryError::Unsupported("guiding texts have no opening position").into());
+        }
+        let caps = self.capabilities();
+        let selection = query.clone().with_sort(q::Sort::Id);
+        let (mut builder, compiled_meta) = chessdb_exec::query::PreparedOpeningRowsBuilder::with_metadata(
+            self.snapshot,
+            &selection,
+            target,
+            limits,
+            &caps,
+        )?;
+        let header_expr = NativeHeaderExpr::try_new(self.db, &selection, &caps, cancel)?;
+        let mut values =
+            if header_expr.is_none() { Some(HeaderValues::new(self.db, &selection, cancel)?) } else { None };
+        let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
+        let mut header_bytes = Vec::new();
+        let cancelled = || cancel.check().is_err();
+        let eligible = Eligible(selection.eligibility());
+        for (first, last) in ranges_sized(self.db, 1, 0, 4096) {
+            let mut error = None;
+            let (_, complete) =
+                visit_query_records_with_scratch(self.db, first, last, &mut header_bytes, &eligible, cancelled, |h| {
+                    let result = (|| -> Result<()> {
+                        cancel.check()?;
+                        let header_matches = if let Some(expr) = &header_expr {
+                            expr.evaluate(h)? == q::Truth::Yes
+                        } else if let Some(vals) = &mut values {
+                            vals.with_view(h, |view, scratch| {
+                                Ok(compiled_meta.evaluate(view, scratch)? == q::Truth::Yes)
+                            })?
+                        } else {
+                            false
+                        };
+                        if header_matches {
+                            let mut sink = OpeningSink { target, cancel, last: None, found: None, done: false, ply: 0 };
+                            replay.walk_with_start(h, &mut sink, OpeningSink::start)?;
+                            cancel.check()?;
+                            sink.terminal();
+                            if let Some((ply, next)) = sink.found {
+                                builder.push(q::ExplorerRow { id: GameId(u64::from(h.id())), ply, next })?;
+                            }
+                        }
+                        Ok(())
+                    })();
+                    if let Err(e) = result {
+                        error = Some(e);
+                        false
+                    } else {
+                        true
+                    }
+                })?;
+            if let Some(e) = error {
+                return Err(e);
+            }
+            cancel.check()?;
+            if !complete {
+                return Err(q::QueryError::Backend("native query execution").into());
+            }
+        }
+        cancel.check()?;
+        Ok(builder.finish())
+    }
+    /// Exact match count from an already prepared opening explorer handle.
+    pub fn prepared_opening_count(
+        &self,
+        prepared: &chessdb_exec::query::PreparedOpeningRows,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<u64> {
+        Ok(prepared.count(self.snapshot, cancel)?)
+    }
+    /// Exact continuation aggregates from an already prepared opening explorer handle.
+    pub fn prepared_opening_statistics(
+        &self,
+        prepared: &chessdb_exec::query::PreparedOpeningRows,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<q::OpeningStatistics> {
+        Ok(prepared.statistics(self.snapshot, &self.capabilities(), cancel, |id, stats| {
+            let native = u32::try_from(id).map_err(|_| q::QueryError::Invalid("record id outside native range"))?;
+            let h = self.db.header_ref(native).map_err(|_| q::QueryError::Undecodable("prepared record header"))?;
+            stats.observe(&ScalarFacts(h))
+        })?)
+    }
+    /// Ranked page of matching first-occurrence rows from an already prepared opening explorer handle.
+    pub fn prepared_opening_rows(
+        &self,
+        prepared: &chessdb_exec::query::PreparedOpeningRows,
+        query: &q::Query,
+        target: &q::ExactPosition,
+        request: &q::PageRequest,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<q::OpeningRows> {
+        Ok(prepared.rows(self.snapshot, query, target, request, &self.capabilities(), cancel, |id, sort| {
+            let native = u32::try_from(id).map_err(|_| q::QueryError::Invalid("record id outside native range"))?;
+            let h = self.db.header_ref(native).map_err(|_| q::QueryError::Undecodable("prepared record header"))?;
+            sort.key(id, &ScalarFacts(h))
+        })?)
     }
     /// Bounded ranked first-occurrence rows with an optional exact total.
     pub fn opening_rows(
@@ -887,26 +1463,42 @@ impl<'db> NativeQuerySession<'db> {
         } else {
             1
         };
-        let mut values = HeaderValues::new(self.db, query, cancel)?;
+        let header_expr =
+            NativeHeaderExpr::try_new(self.db, &query.clone().with_sort(q::Sort::Id), &self.capabilities(), cancel)?;
+        let mut values = if header_expr.is_none() { Some(HeaderValues::new(self.db, query, cancel)?) } else { None };
         let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
+        let mut header_bytes = Vec::new();
         let cancelled = || cancel.check().is_err();
         for (first, last) in ranges_sized(self.db, first_id, 0, 4096) {
             let mut error = None;
-            let (_, complete) =
-                visit_query_records(self.db, first, last, &Eligible(query.eligibility()), cancelled, |h| {
-                    let result = values.with_view(h, |view, scratch| {
+            let (_, complete) = visit_query_records_with_scratch(
+                self.db,
+                first,
+                last,
+                &mut header_bytes,
+                &Eligible(query.eligibility()),
+                cancelled,
+                |h| {
+                    let result = (|| -> Result<()> {
                         cancel.check()?;
-                        if collector.matches_header(view, scratch)? {
+                        let matches_header = if let Some(expr) = &header_expr {
+                            expr.evaluate(h)? == q::Truth::Yes
+                        } else if let Some(vals) = &mut values {
+                            vals.with_view(h, |view, scratch| Ok(collector.matches_header(view, scratch)?))?
+                        } else {
+                            false
+                        };
+                        if matches_header {
                             let mut sink = OpeningSink { target, cancel, last: None, found: None, done: false, ply: 0 };
-                            replay.walk_with_start(view.header, &mut sink, OpeningSink::start)?;
+                            replay.walk_with_start(h, &mut sink, OpeningSink::start)?;
                             cancel.check()?;
                             sink.terminal();
                             if let Some((ply, next)) = sink.found {
-                                collector.push(GameId(u64::from(view.header.id())), ply, next, view)?;
+                                collector.push(GameId(u64::from(h.id())), ply, next, &ScalarFacts(h))?;
                             }
                         }
                         Ok(())
-                    });
+                    })();
                     match result {
                         Ok(()) => !collector.ordered_id_complete(),
                         Err(e) => {
@@ -914,7 +1506,8 @@ impl<'db> NativeQuerySession<'db> {
                             false
                         }
                     }
-                })?;
+                },
+            )?;
             if let Some(e) = error {
                 return Err(e);
             }
@@ -1190,7 +1783,7 @@ impl MoveSink for OpeningSink<'_, '_> {
         self.done || self.found.is_some() || self.cancel.check().is_err()
     }
     fn wants_checkers(&self) -> bool {
-        true
+        false
     }
     fn wants_variation_caches(&self) -> bool {
         false
@@ -1321,52 +1914,58 @@ impl MoveSink for ReplaySink<'_, '_, '_> {
     }
 }
 
-/// No occurrence collection or general Boolean lane bookkeeping for a
-/// validated single material existential.
-struct MaterialSink<'a, 'p, 'c> {
-    plan: &'p chessdb_exec::query::MaterialExistence<'a>,
-    state: Option<chessdb_exec::query::MaterialExistenceState<'a>>,
+/// Zero-allocation stack-resident mainline ID-only kernel sink: observes boards
+/// in place without copying a 96-byte `Option<Board>` on every ply.
+struct KernelSink<'a, 'p, 'c> {
+    kernel: &'p chessdb_exec::query::MainlineKernel<'a>,
+    state: Option<chessdb_exec::query::MainlineKernelState<'a>>,
     cancel: q::Cancellation<'c>,
     ply: u32,
-    last: Option<Board>,
     done: bool,
     overflow: bool,
 }
-impl MaterialSink<'_, '_, '_> {
+impl KernelSink<'_, '_, '_> {
+    #[inline]
     fn start(&mut self, b: &Board) -> bool {
-        self.state = Some(self.plan.state(b));
-        self.last = Some(*b);
-        self.stopped()
-    }
-    fn terminal(&mut self) {
-        if !self.done
-            && let (Some(state), Some(b)) = (&mut self.state, &self.last)
-        {
-            state.observe(b, self.ply, None);
-        }
+        let mut st = self.kernel.state(b);
+        st.observe_board(b, 0);
+        let done = st.done();
+        self.state = Some(st);
+        self.done = done;
+        done || self.cancel.check().is_err()
     }
 }
-impl MoveSink for MaterialSink<'_, '_, '_> {
+impl MoveSink for KernelSink<'_, '_, '_> {
+    #[inline]
     fn play(&mut self, b: &Board, mv: u16, _: bool) {
-        if let Some(state) = &mut self.state {
-            state.observe(b, self.ply, Some(mv));
+        if !self.done
+            && let Some(state) = &mut self.state
+        {
+            state.advance_move(b, mv);
         }
     }
+    #[inline]
     fn played(&mut self, b: &Board) {
+        if self.done {
+            return;
+        }
         if let Some(ply) = self.ply.checked_add(1) {
             self.ply = ply;
-            self.last = Some(*b);
+            if let Some(state) = &mut self.state {
+                state.observe_board(b, ply);
+                self.done = state.done();
+            }
         } else {
             self.overflow = true;
         }
     }
     fn branch(&mut self) {}
     fn resume(&mut self) {
-        self.terminal();
         self.done = true;
     }
+    #[inline]
     fn stopped(&self) -> bool {
-        self.done || self.overflow || self.cancel.check().is_err() || self.state.as_ref().is_some_and(|s| s.done())
+        self.done || self.overflow || self.cancel.check().is_err()
     }
     fn wants_checkers(&self) -> bool {
         false
@@ -1375,25 +1974,24 @@ impl MoveSink for MaterialSink<'_, '_, '_> {
         false
     }
 }
-fn replay_material(
+fn replay_kernel(
     replay: &mut crate::bridge::search::SelectedReplay<'_>,
     h: GameHeaderRef<'_>,
-    plan: &chessdb_exec::query::MaterialExistence<'_>,
+    kernel: &chessdb_exec::query::MainlineKernel<'_>,
     cancel: q::Cancellation<'_>,
 ) -> Result<bool> {
-    let mut sink = MaterialSink { plan, state: None, cancel, ply: 0, last: None, done: false, overflow: false };
-    replay.walk_with_start(h, &mut sink, MaterialSink::start)?;
+    let mut sink = KernelSink { kernel, state: None, cancel, ply: 0, done: false, overflow: false };
+    replay.walk_with_start(h, &mut sink, KernelSink::start)?;
     cancel.check()?;
     if sink.overflow {
         return Err(q::QueryError::ResourceLimit.into());
     }
-    sink.terminal();
     Ok(sink.state.ok_or(q::QueryError::Backend("native query execution"))?.found())
 }
 
 // ID-only mainline execution needs neither a variation stack nor saved
-// occurrence paths. Keep the shared replay evaluator, but avoid copying a
-// terminal board for pure board membership and polling the same lanes twice.
+// occurrence paths. Non-terminal queries observe boards directly in `start` and
+// `played` and advance material epochs in `play` without copying a 96-byte Board.
 struct MainlineMembership<'s, 'p, 'c> {
     state: &'s mut chessdb_exec::query::ReplayState<'p>,
     cancel: q::Cancellation<'c>,
@@ -1402,18 +2000,31 @@ struct MainlineMembership<'s, 'p, 'c> {
     ply: u32,
     last: Option<Board>,
     board_only: bool,
+    checkers: bool,
     done: bool,
     error: Option<q::QueryError>,
 }
 impl MainlineMembership<'_, '_, '_> {
     fn start(&mut self, board: &Board) -> bool {
-        self.labels = Some(q::MoveLabels::new(board));
+        let labels = q::MoveLabels::new(board);
+        self.labels = Some(labels);
         if self.board_only {
-            self.observe(board, None);
+            self.observe_board_only(board, labels);
         } else {
             self.last = Some(*board);
         }
         self.stopped()
+    }
+    #[inline]
+    fn observe_board_only(&mut self, board: &Board, labels: q::MoveLabels) {
+        if self.done || self.error.is_some() {
+            return;
+        }
+        if let Err(e) = self.state.observe_mainline_id_board(board, labels, self.id, self.ply) {
+            self.error = Some(e);
+            return;
+        }
+        self.done = self.state.line_exhausted(labels, self.ply.saturating_add(1), false);
     }
     #[inline]
     fn observe(&mut self, board: &Board, next: Option<u16>) {
@@ -1429,8 +2040,7 @@ impl MainlineMembership<'_, '_, '_> {
             self.error = Some(e);
             return;
         }
-        let at = if self.board_only { self.ply.saturating_add(1) } else { self.ply };
-        self.done = self.state.line_exhausted(labels, at, false);
+        self.done = self.state.line_exhausted(labels, self.ply, false);
     }
     fn terminal(&mut self) {
         if !self.board_only
@@ -1445,7 +2055,9 @@ impl MainlineMembership<'_, '_, '_> {
 impl MoveSink for MainlineMembership<'_, '_, '_> {
     #[inline]
     fn play(&mut self, board: &Board, mv: u16, _: bool) {
-        if !self.board_only {
+        if self.board_only {
+            self.state.advance_move(board, mv);
+        } else {
             self.observe(board, Some(mv));
         }
     }
@@ -1460,7 +2072,8 @@ impl MoveSink for MainlineMembership<'_, '_, '_> {
         };
         self.ply = ply;
         if self.board_only {
-            self.observe(board, None);
+            let labels = self.labels.expect("initialized native start");
+            self.observe_board_only(board, labels);
         } else {
             self.last = Some(*board);
         }
@@ -1474,7 +2087,7 @@ impl MoveSink for MainlineMembership<'_, '_, '_> {
         self.done || self.error.is_some() || self.cancel.check().is_err()
     }
     fn wants_checkers(&self) -> bool {
-        self.state.needs_checkers()
+        self.checkers
     }
     fn wants_variation_caches(&self) -> bool {
         false
@@ -1487,6 +2100,7 @@ fn replay_mainline_membership(
     cancel: q::Cancellation<'_>,
     board_only: bool,
 ) -> Result<()> {
+    let checkers = state.needs_checkers();
     let mut sink = MainlineMembership {
         state,
         cancel,
@@ -1495,6 +2109,7 @@ fn replay_mainline_membership(
         ply: 0,
         last: None,
         board_only,
+        checkers,
         done: false,
         error: None,
     };
@@ -2018,6 +2633,7 @@ pub(crate) fn native_time_controls(flags: q::Fact<u8>) -> q::Fact<q::TimeControl
 }
 
 pub(crate) struct ScalarFacts<H: Head>(pub(crate) H);
+impl<H: Head> chessdb_exec::query::EvaluationView for ScalarFacts<H> {}
 impl<H: Head> q::MetadataView for ScalarFacts<H> {
     fn text(&self, _: q::TextField) -> q::Fact<&str> {
         q::Fact::Unsupported
@@ -2146,8 +2762,15 @@ impl chessdb::read::Database for Database {
         operation: impl FnOnce(&Self::Session<'_>) -> Result<T>,
     ) -> Result<T> {
         cancel.check()?;
-        let mut session = NativeQuerySession::new(self)?;
-        session.scoped_cancel = Some(cancel);
+        let snapshot = match self.query_names.snapshot.get() {
+            Some(&snap) => snap,
+            None => {
+                let minted = mint_snapshot()?;
+                let _ = self.query_names.snapshot.set(minted);
+                *self.query_names.snapshot.get().expect("snapshot initialized")
+            }
+        };
+        let session = NativeQuerySession { db: self, snapshot, scoped_cancel: Some(cancel) };
         operation(&session)
     }
 }
@@ -2173,6 +2796,7 @@ impl chessdb::read::Session for NativeQuerySession<'_> {
             S::experimental(P::OpeningStatistics),
             S::experimental(P::OpeningRows),
             S::experimental(P::OpeningCount),
+            S::experimental(P::PreparedOpeningExplorer),
             S::experimental(P::RecordStream),
             S::experimental(P::BorrowedMainline),
             S::experimental(P::BorrowedVariations),
@@ -2241,6 +2865,37 @@ impl chessdb::read::OpeningCount for NativeQuerySession<'_> {
     fn opening_count(&self, query: &q::Query, target: &q::ExactPosition) -> Result<u64> {
         let cancelled = || self.read_cancel().check().is_err();
         self.opening_count(query, target, q::Cancellation(Some(&cancelled)))
+    }
+}
+
+impl chessdb::read::PreparedOpeningExplorer for NativeQuerySession<'_> {
+    type Prepared = chessdb_exec::query::PreparedOpeningRows;
+    fn prepare_opening(
+        &self,
+        query: &q::Query,
+        target: &q::ExactPosition,
+        limits: chessdb::read::OpeningPreparationLimits,
+    ) -> Result<Self::Prepared> {
+        let cancelled = || self.read_cancel().check().is_err();
+        self.prepare_opening(query, target, limits, q::Cancellation(Some(&cancelled)))
+    }
+    fn prepared_opening_count(&self, prepared: &Self::Prepared) -> Result<u64> {
+        let cancelled = || self.read_cancel().check().is_err();
+        self.prepared_opening_count(prepared, q::Cancellation(Some(&cancelled)))
+    }
+    fn prepared_opening_statistics(&self, prepared: &Self::Prepared) -> Result<q::OpeningStatistics> {
+        let cancelled = || self.read_cancel().check().is_err();
+        self.prepared_opening_statistics(prepared, q::Cancellation(Some(&cancelled)))
+    }
+    fn prepared_opening_rows(
+        &self,
+        prepared: &Self::Prepared,
+        query: &q::Query,
+        target: &q::ExactPosition,
+        request: &q::PageRequest,
+    ) -> Result<q::OpeningRows> {
+        let cancelled = || self.read_cancel().check().is_err();
+        self.prepared_opening_rows(prepared, query, target, request, q::Cancellation(Some(&cancelled)))
     }
 }
 

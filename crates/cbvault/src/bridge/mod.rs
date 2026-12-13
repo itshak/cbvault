@@ -1618,9 +1618,57 @@ impl V2HeaderWindow<'_> {
         let i = id.checked_sub(self.first)? as usize;
         self.bytes.get(i).map(|b| cbvault_format::twocbh::GameHeader::from_bytes(id, b))
     }
+
+    #[inline]
+    pub(crate) fn get_ref(&self, id: u32) -> Option<cbvault_format::twocbh::GameHeaderRef<'_>> {
+        let i = id.checked_sub(self.first)? as usize;
+        self.bytes.get(i).map(|b| cbvault_format::twocbh::GameHeaderRef::from_bytes(id, b))
+    }
+}
+
+pub(crate) struct ClassicHeaderWindow<'a> {
+    first: u32,
+    bytes: &'a [[u8; cbvault_format::cbh::RECORD_SIZE]],
+}
+
+impl ClassicHeaderWindow<'_> {
+    #[inline]
+    pub(crate) fn get_ref(&self, id: u32) -> Option<cbvault_format::cbh::GameHeaderRef<'_>> {
+        let i = id.checked_sub(self.first)? as usize;
+        self.bytes.get(i).map(|b| cbvault_format::cbh::GameHeaderRef::from_bytes(id, b))
+    }
 }
 
 impl Database {
+    pub(crate) fn classic_header_window<'a>(
+        &'a self,
+        first: u32,
+        last: u32,
+        scratch: &'a mut Vec<u8>,
+    ) -> Result<ClassicHeaderWindow<'a>> {
+        use cbvault_format::cbh::RECORD_SIZE;
+        let headers = self
+            .header_source()
+            .as_classic()
+            .ok_or_else(|| Error::corrupt(self.base(), 0, "not a classic header file"))?;
+        if first == 0 || first > last || last > self.records() {
+            return Err(Error::NoSuchGame { id: if first == 0 || first > last { first } else { last } });
+        }
+        let count = last - first + 1;
+        let offset = u64::from(first) * RECORD_SIZE as u64;
+        let len = (count as usize)
+            .checked_mul(RECORD_SIZE)
+            .ok_or_else(|| Error::corrupt(self.base(), offset, "classic header batch too large"))?;
+        let data = if let Some(mapped) = headers.db_file().slice_at(offset, len) {
+            mapped
+        } else {
+            scratch.resize(len, 0);
+            headers.read_records(first, count, scratch)?;
+            &scratch[..]
+        };
+        Ok(ClassicHeaderWindow { first, bytes: data.as_chunks::<RECORD_SIZE>().0 })
+    }
+
     pub(crate) fn v2_header_window<'a>(
         &'a self,
         first: u32,

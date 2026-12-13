@@ -49,6 +49,7 @@ dependencies = [
  "cbvault-fixtures",
  "cbvault-format",
  "chessdb",
+ "chessdb-conformance",
  "chessdb-exec",
  "criterion",
  "gigachess",
@@ -102,9 +103,8 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "chessdb"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8dc8570d6766b9c954cf18e99d34c6880c100d51e196e4866048b5ee8562e5b1"
+version = "0.4.0"
+source = "git+https://github.com/forceply/chessdb.git?rev=16807fa6c161da50fbd2a22c9ccc58f1ee11a7ff#16807fa6c161da50fbd2a22c9ccc58f1ee11a7ff"
 dependencies = [
  "gigachess",
  "serde",
@@ -112,10 +112,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "chessdb-conformance"
+version = "0.4.0"
+source = "git+https://github.com/forceply/chessdb.git?rev=16807fa6c161da50fbd2a22c9ccc58f1ee11a7ff#16807fa6c161da50fbd2a22c9ccc58f1ee11a7ff"
+dependencies = [
+ "chessdb",
+]
+
+[[package]]
 name = "chessdb-exec"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ec604c0c03a809bf29b3d0b9999536114c7899fac481ade2c4747a8925a3d90"
+version = "0.4.0"
+source = "git+https://github.com/forceply/chessdb.git?rev=16807fa6c161da50fbd2a22c9ccc58f1ee11a7ff#16807fa6c161da50fbd2a22c9ccc58f1ee11a7ff"
 dependencies = [
  "chessdb",
  "gigachess",

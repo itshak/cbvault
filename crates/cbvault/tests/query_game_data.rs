@@ -926,6 +926,57 @@ fn shared_explorer_native_scores_ratings_terminal_and_cursor() {
             Err(NativeQueryError::Contract(q::QueryError::Cancelled))
         ));
     }
+    for path in [classic.base(), native.base()] {
+        for mode in [cbvault::bridge::ReadMode::MappedPreferred, cbvault::bridge::ReadMode::Positioned] {
+            let db = Database::open_with_mode(&path, mode).unwrap();
+            let stale_db = Database::open_with_mode(&path, mode).unwrap();
+            let full_query = q::Query::new(q::Expr::True).with_sort(q::Sort::WhiteEloDescending);
+            let full_req = q::PageRequest::new(10).unwrap().with_total();
+            let expected = NativeQuerySession::new(&db)
+                .unwrap()
+                .opening_page(&full_query, &target, &full_req, q::Cancellation::default())
+                .unwrap();
+            let golden = chessdb_conformance::GoldenPreparedOpening {
+                opening: chessdb_conformance::GoldenOpening {
+                    query: &full_query,
+                    target: &target,
+                    rows: &expected.rows,
+                    continuations: &expected.continuations,
+                },
+                additional_sorts: &[
+                    q::Sort::Id,
+                    q::Sort::BlackEloDescending,
+                    q::Sort::StrongestDescending,
+                    q::Sort::DateAscending,
+                    q::Sort::DateDescending,
+                    q::Sort::YearAscending,
+                    q::Sort::YearDescending,
+                ],
+                mismatch_target: &terminal,
+                stale_database: Some(&stale_db),
+            };
+            chessdb_conformance::check_prepared_opening(&db, &golden).unwrap();
+
+            // Multiple simultaneously retained prepared handles across distinct read scopes.
+            let cancel = chessdb::record::Cancel::default();
+            let (p_root, p_term) = chessdb::read::Database::read(&db, &cancel, |s| {
+                use chessdb::read::{OpeningPreparationLimits, PreparedOpeningExplorer};
+                let lim = OpeningPreparationLimits::default();
+                Ok((
+                    PreparedOpeningExplorer::prepare_opening(s, &full_query, &target, lim)?,
+                    PreparedOpeningExplorer::prepare_opening(s, &full_query, &terminal, lim)?,
+                ))
+            })
+            .unwrap();
+            chessdb::read::Database::read(&db, &cancel, |s| {
+                use chessdb::read::PreparedOpeningExplorer;
+                assert_eq!(PreparedOpeningExplorer::prepared_opening_count(s, &p_root)?, 5);
+                assert_eq!(PreparedOpeningExplorer::prepared_opening_count(s, &p_term)?, 4);
+                Ok(())
+            })
+            .unwrap();
+        }
+    }
 }
 
 /// Both native encodings reserve zero, not 13..=15, for an unknown month.
