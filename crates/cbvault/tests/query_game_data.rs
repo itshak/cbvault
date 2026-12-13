@@ -979,6 +979,42 @@ fn shared_explorer_native_scores_ratings_terminal_and_cursor() {
     }
 }
 
+#[test]
+fn dense_positioned_prepared_opening_preserves_order_and_statistics() {
+    use cbvault::bridge::ReadMode;
+    let records = (0..600).flat_map(|_| games()).take(603).collect();
+    let fixture = twocbh_records("prepared-dense-positioned", records);
+    let db = Database::open_with_mode(fixture.base(), ReadMode::Positioned).unwrap();
+    let session = NativeQuerySession::new(&db).unwrap();
+    let target = q::ExactPosition::from_board(&Board::startpos());
+    let query = q::Query::new(q::Expr::True).with_sort(q::Sort::WhiteEloDescending);
+    let cancel = q::Cancellation::default();
+    let prepared =
+        session.prepare_opening(&query, &target, chessdb::read::OpeningPreparationLimits::default(), cancel).unwrap();
+    assert_eq!(session.prepared_opening_count(&prepared, cancel).unwrap(), 603);
+    assert_eq!(
+        session.prepared_opening_statistics(&prepared, cancel).unwrap(),
+        session.opening_statistics(&query, &target, cancel).unwrap(),
+    );
+    for sort in [q::Sort::Id, q::Sort::WhiteEloDescending, q::Sort::DateDescending] {
+        let query = query.clone().with_sort(sort);
+        let req = q::PageRequest::new(300).unwrap().with_total();
+        let actual = session.prepared_opening_rows(&prepared, &query, &target, &req, cancel).unwrap();
+        let expected = session.opening_rows(&query, &target, &req, cancel).unwrap();
+        assert_eq!(actual.rows, expected.rows);
+        assert_eq!(actual.page, expected.page);
+        let next = req.after(actual.page.next.unwrap());
+        let actual = session.prepared_opening_rows(&prepared, &query, &target, &next, cancel).unwrap();
+        let expected = session.opening_rows(&query, &target, &next, cancel).unwrap();
+        assert_eq!(actual.rows, expected.rows);
+        assert_eq!(actual.page, expected.page);
+    }
+    assert!(matches!(
+        session.prepared_opening_statistics(&prepared, q::Cancellation(Some(&|| true))),
+        Err(NativeQueryError::Contract(q::QueryError::Cancelled))
+    ));
+}
+
 /// Both native encodings reserve zero, not 13..=15, for an unknown month.
 /// A corrupt needed date is an error even under negation or presence tests.
 #[test]
@@ -1228,6 +1264,34 @@ fn native_score_page_matches_generic_membership_and_pagination() {
                     }
                     assert_eq!(ids, expected);
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn native_score_page_preserves_forfeits_missing_and_corruption() {
+    use q::{Expr, MetadataAtom as M, RecordAtom as R};
+    let records = || {
+        let mut gs = games();
+        for (game, result) in gs.iter_mut().zip([6, 4, 5, 3, 255]) {
+            game.result = result;
+        }
+        gs
+    };
+    for fixture in [classic_records("score-facts-classic", records()), twocbh_records("score-facts-modern", records())]
+    {
+        let db = Database::open(fixture.base()).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
+        let cancel = q::Cancellation::default();
+        // The invalid fifth result must not be interpreted as an absent score.
+        for score in [q::Score::WhiteWin, q::Score::BlackWin, q::Score::Draw, q::Score::Unfinished] {
+            let atom = Expr::atom(R::Metadata(M::Score(score)));
+            for query in [q::Query::new(atom.clone()), q::Query::new(Expr::All(vec![atom, Expr::True]))] {
+                assert!(matches!(
+                    session.page(&query, &q::PageRequest::count_only(), cancel),
+                    Err(NativeQueryError::Contract(q::QueryError::Undecodable(_)))
+                ));
             }
         }
     }

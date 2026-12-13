@@ -738,11 +738,26 @@ impl NativeScalarPredicate for NativeDate {
         )
     }
 }
+// Canonical score projection for a native playable record. The specialized
+// game-only scan has already validated eligibility, so it need not decode the
+// record kind a second time. General metadata views still check guiding texts.
+#[inline(always)]
+fn native_result_score(result: cbvault_format::game::GameResult) -> q::Fact<q::Score> {
+    use cbvault_format::game::GameResult as R;
+    q::Fact::Value(match result {
+        R::WhiteWins | R::WhiteWinsForfeit => q::Score::WhiteWin,
+        R::BlackWins | R::BlackWinsForfeit => q::Score::BlackWin,
+        R::Draw | R::DrawForfeit => q::Score::Draw,
+        R::BothLost => q::Score::BothLost,
+        R::Line => return q::Fact::Missing,
+        R::Unknown(_) => return q::Fact::Undecodable,
+    })
+}
 struct NativeScore(q::Score);
 impl NativeScalarPredicate for NativeScore {
     #[inline]
     fn evaluate<H: Head>(&self, h: H) -> q::Result<q::Truth> {
-        match q::MetadataView::score(&ScalarFacts(h)) {
+        match native_result_score(h.result()) {
             q::Fact::Value(s) => Ok(q::Truth::known(s == self.0)),
             q::Fact::Missing => Ok(q::Truth::Unknown),
             q::Fact::Undecodable => Err(q::QueryError::Undecodable("metadata field")),
@@ -760,6 +775,71 @@ impl HeaderPredicate for Eligible {
                 RecordKind::Text => q::RecordKind::GuidingText,
                 RecordKind::Unknown(_) => q::RecordKind::NonPlayable,
             })
+    }
+}
+// Prepared rows are strictly ascending by ID. Dense positioned 2CBH
+// follow-ups otherwise issue a positioned header read per match, twice for
+// statistics and ranked rows. Use at most 256 adjacent headers (48 KiB)
+// transiently, and leave sparse or mapped requests on their existing path.
+struct PreparedV2Headers<'db> {
+    headers: &'db cbvault_format::twocbh::Headers,
+    first: u32,
+    end: u32,
+    final_id: u32,
+    bytes: Vec<u8>,
+}
+
+impl<'db> PreparedV2Headers<'db> {
+    fn dense(db: &'db Database, prepared: &chessdb_exec::query::PreparedOpeningRows) -> Option<Self> {
+        let headers = db.header_source().as_twocbh()?;
+        if headers.db_file().as_slice().is_some() {
+            return None;
+        }
+        let rows = prepared.rows_slice();
+        let first = rows.first()?.id.0;
+        let last = rows.last()?.id.0;
+        let span = last.checked_sub(first)?.checked_add(1)?;
+        // Avoid read amplification for selective workloads. No retained
+        // prepared-handle capacity changes and no allocation until a lookup.
+        if rows.len() < 256 || (rows.len() as u64).saturating_mul(8) < span {
+            return None;
+        }
+        let final_id = u32::try_from(last).ok()?;
+        if first == 0 || final_id > headers.games() {
+            return None;
+        }
+        Some(Self { headers, first: 0, end: 0, final_id, bytes: Vec::new() })
+    }
+
+    #[inline]
+    fn header(&mut self, id: u32) -> q::Result<cbvault_format::twocbh::GameHeaderRef<'_>> {
+        use cbvault_format::twocbh::{GameHeaderRef, RECORD_SIZE};
+        if id == 0 || id > self.final_id {
+            return Err(q::QueryError::Undecodable("prepared record header"));
+        }
+        if self.first == 0 || id < self.first || id > self.end {
+            let end = id.saturating_add(255).min(self.final_id);
+            let count = end - id + 1;
+            self.bytes.resize(count as usize * RECORD_SIZE, 0);
+            if self
+                .headers
+                .read_records(id, count, &mut self.bytes)
+                .map_err(|_| q::QueryError::Undecodable("prepared record header"))?
+                != count
+            {
+                return Err(q::QueryError::Undecodable("prepared record header"));
+            }
+            self.first = id;
+            self.end = end;
+        }
+        let offset = (id - self.first) as usize;
+        let bytes = self
+            .bytes
+            .as_chunks::<RECORD_SIZE>()
+            .0
+            .get(offset)
+            .ok_or(q::QueryError::Undecodable("prepared record header"))?;
+        Ok(GameHeaderRef::from_bytes(id, bytes))
     }
 }
 /// Session-local cursor identity. CBVault has no MVCC: callers must keep
@@ -1670,10 +1750,15 @@ impl<'db> NativeQuerySession<'db> {
         prepared: &chessdb_exec::query::PreparedOpeningRows,
         cancel: q::Cancellation<'_>,
     ) -> Result<q::OpeningStatistics> {
+        let mut dense_headers = PreparedV2Headers::dense(self.db, prepared);
         Ok(prepared.statistics(self.snapshot, &self.capabilities(), cancel, |id, stats| {
             let native = u32::try_from(id).map_err(|_| q::QueryError::Invalid("record id outside native range"))?;
-            let h = self.db.header_ref(native).map_err(|_| q::QueryError::Undecodable("prepared record header"))?;
-            stats.observe(&ScalarFacts(h))
+            if let Some(headers) = &mut dense_headers {
+                stats.observe(&ScalarFacts(headers.header(native)?))
+            } else {
+                let h = self.db.header_ref(native).map_err(|_| q::QueryError::Undecodable("prepared record header"))?;
+                stats.observe(&ScalarFacts(h))
+            }
         })?)
     }
     /// Ranked page of matching first-occurrence rows from an already prepared opening explorer handle.
@@ -1685,10 +1770,15 @@ impl<'db> NativeQuerySession<'db> {
         request: &q::PageRequest,
         cancel: q::Cancellation<'_>,
     ) -> Result<q::OpeningRows> {
+        let mut dense_headers = PreparedV2Headers::dense(self.db, prepared);
         Ok(prepared.rows(self.snapshot, query, target, request, &self.capabilities(), cancel, |id, sort| {
             let native = u32::try_from(id).map_err(|_| q::QueryError::Invalid("record id outside native range"))?;
-            let h = self.db.header_ref(native).map_err(|_| q::QueryError::Undecodable("prepared record header"))?;
-            sort.key(id, &ScalarFacts(h))
+            if let Some(headers) = &mut dense_headers {
+                sort.key(id, &ScalarFacts(headers.header(native)?))
+            } else {
+                let h = self.db.header_ref(native).map_err(|_| q::QueryError::Undecodable("prepared record header"))?;
+                sort.key(id, &ScalarFacts(h))
+            }
         })?)
     }
     /// Bounded ranked first-occurrence rows with an optional exact total.
@@ -2928,18 +3018,7 @@ impl<H: Head> q::MetadataView for ScalarFacts<H> {
         )
     }
     fn score(&self) -> q::Fact<q::Score> {
-        use cbvault_format::game::GameResult as R;
-        if self.0.kind() == RecordKind::Text {
-            return q::Fact::Missing;
-        }
-        q::Fact::Value(match self.0.result() {
-            R::WhiteWins | R::WhiteWinsForfeit => q::Score::WhiteWin,
-            R::BlackWins | R::BlackWinsForfeit => q::Score::BlackWin,
-            R::Draw | R::DrawForfeit => q::Score::Draw,
-            R::BothLost => q::Score::BothLost,
-            R::Line => return q::Fact::Missing,
-            R::Unknown(_) => return q::Fact::Undecodable,
-        })
+        if self.0.kind() == RecordKind::Text { q::Fact::Missing } else { native_result_score(self.0.result()) }
     }
     fn number(&self, f: q::NumberField) -> q::Fact<u32> {
         if f == q::NumberField::Year {
