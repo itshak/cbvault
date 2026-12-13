@@ -65,11 +65,11 @@ jobs:
     env:
       CARGO_BUILD_JOBS: 2
       CARGO_INCREMENTAL: 0
-      CARGO_TARGET_DIR: ${{ runner.temp }}/consumer-target
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/contract-target" >> "$GITHUB_ENV"
       - run: rustup toolchain install 1.88.0 --profile minimal
       - name: Build and run independent external consumer on synthetic fixtures
         run: python3 scripts/contributor-contract/consumer.py --source . --fixture-source scripts/contributor-contract/consumer.rs
@@ -90,11 +90,11 @@ jobs:
     env:
       CARGO_BUILD_JOBS: 2
       CARGO_INCREMENTAL: 0
-      CARGO_TARGET_DIR: ${{ runner.temp }}/negative-target
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/contract-target" >> "$GITHUB_ENV"
       - run: rustup toolchain install 1.88.0 --profile minimal
       - run: |
           set -o pipefail
