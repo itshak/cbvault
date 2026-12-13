@@ -117,6 +117,8 @@ def main():
                               text=True,stdout=subprocess.PIPE if capture else None).stdout
     try:
         pack=env_for("packager-home")
+        for test in ("annotation_facts", "query_annotations_shared", "twocbh_annotation_fail_closed", "classic_annotation_fidelity"):
+            run("+1.88.0","test","--locked","-p","cbvault","--test",test,env=pack)
         for n in NAMES:
             run("+1.97.1","package","--locked","--no-verify","-p",n,env=pack)
             stage(scratch/"target/package"/f"{n}-0.6.0.crate",n,"0.6.0",sha)

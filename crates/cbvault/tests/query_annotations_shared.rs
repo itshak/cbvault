@@ -411,7 +411,12 @@ fn canonical_nested_sibling_and_terminal_attachments() {
         (&[2, 0, 1, 0], 5),
         (&[2, 1], 3),
     ];
-    for fixture in [&classic, &modern] {
+    // Independent PGN emission sequence: e4 e5 Nf3 (Bc4 Nf6
+    // (Bc5 d3)) (d4) Nc6 d3. The native replay emits Nc6/d3 first.
+    let modern_order = [0usize, 1, 2, 5, 6, 7, 8, 9, 3, 4];
+    let modern_expected = modern_order.map(|i| expected[i]);
+    for (fixture, modern_format) in [(&classic, false), (&modern, true)] {
+        let expected = if modern_format { &modern_expected[..] } else { expected };
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
             let db = Database::open_with_mode(fixture.base(), mode).unwrap();
             let s = NativeQuerySession::new(&db).unwrap();
@@ -466,7 +471,10 @@ fn canonical_nested_sibling_and_terminal_attachments() {
                                 } else {
                                     let target = target.unwrap();
                                     assert_eq!((target.variation.as_slice(), target.ply), expected[i as usize]);
-                                    assert_eq!(target.stored_index, i);
+                                    assert_eq!(
+                                        target.stored_index,
+                                        if modern_format { modern_order[i as usize] as u32 } else { i }
+                                    );
                                 }
                             }
                         }
@@ -478,6 +486,20 @@ fn canonical_nested_sibling_and_terminal_attachments() {
                 .unwrap();
             assert_eq!(seen, 12);
             assert_eq!(read, cbvault::bridge::AnnotationRead::Present(12));
+            let owned = db.playable_record(chessdb::GameId(1), &chessdb::record::Cancel::default()).unwrap();
+            for (index, &(path, _)) in expected.iter().enumerate() {
+                let mut line = &owned.record.game.line;
+                for pair in path.chunks_exact(2) {
+                    line = &line.moves[pair[0] as usize].alternatives[pair[1] as usize];
+                }
+                let mv = db.resolve_annotation_move(1, index as u32).unwrap().unwrap();
+                let node = &line.moves[mv.local_index as usize];
+                assert_eq!(node.word, mv.word);
+                let text = format!("index {index}");
+                let comments = if index % 2 == 0 { &node.annotation.before } else { &node.annotation.after };
+                assert!(comments.contains(&text), "missing comment at raw index {index}");
+            }
+
             let mut tree = Vec::new();
             let start = db
                 .visit_record_lines(
