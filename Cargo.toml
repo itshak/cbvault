@@ -46,8 +46,3 @@ todo = "warn"
 lto = "fat"
 codegen-units = 1
 panic = "abort"
-
-[patch.crates-io]
-chessdb = { git = "https://github.com/forceply/chessdb.git", rev = "16807fa6c161da50fbd2a22c9ccc58f1ee11a7ff" }
-chessdb-exec = { git = "https://github.com/forceply/chessdb.git", rev = "16807fa6c161da50fbd2a22c9ccc58f1ee11a7ff" }
-chessdb-conformance = { git = "https://github.com/forceply/chessdb.git", rev = "16807fa6c161da50fbd2a22c9ccc58f1ee11a7ff" }
