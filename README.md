@@ -34,7 +34,7 @@ Unlike a workflow that requires importing an entire collection into a new databa
 
 ## CBVault 0.6 release candidate
 
-The planned 0.6.0 release adopts [ChessDB 0.3](https://github.com/forceply/chessdb)
+The planned 0.6.0 release adopts [ChessDB 0.4](https://github.com/forceply/chessdb)
 and GigaChess 0.5.1. Until publication, the current registry release is 0.5.0.
 This is a breaking pre-1.0 update; use version-matched documentation, not
 temporary Git dependencies. Final native performance, resource, correctness

@@ -206,6 +206,6 @@ are retained; non-Latin marks remain significant.
 | `cbvault/src/failures.rs` | Original | `1c3ccf8`; bounded typed failure diagnostics |
 
 Introduction commits are repository-history evidence; existing ported format
-readers retain their preceding ledger entries. Shared ChessDB 0.3 contracts
+readers retain their preceding ledger entries. Shared ChessDB 0.4 contracts
 are registry dependencies, not vendored source. Independent provenance
 review of these additions remains required for final publication.
