@@ -721,6 +721,35 @@ fn mint_snapshot() -> Result<q::Snapshot> {
     source[8..].copy_from_slice(&serial.to_le_bytes());
     Ok(q::Snapshot { source, generation: 0 })
 }
+/// Cold-selected concrete scalar membership; all semantic facts use the
+/// same canonical calendar and score projections as the general evaluator.
+trait NativeScalarPredicate {
+    fn evaluate<H: Head>(&self, h: H) -> q::Result<q::Truth>;
+}
+struct NativeDate(chessdb::metadata::CompiledDateRange);
+impl NativeScalarPredicate for NativeDate {
+    #[inline]
+    fn evaluate<H: Head>(&self, h: H) -> q::Result<q::Truth> {
+        let d = h.played_date();
+        self.0.evaluate_parts(
+            (d.year() != 0).then_some(d.year()),
+            (d.month() != 0).then_some(d.month()),
+            (d.day() != 0).then_some(d.day()),
+        )
+    }
+}
+struct NativeScore(q::Score);
+impl NativeScalarPredicate for NativeScore {
+    #[inline]
+    fn evaluate<H: Head>(&self, h: H) -> q::Result<q::Truth> {
+        match q::MetadataView::score(&ScalarFacts(h)) {
+            q::Fact::Value(s) => Ok(q::Truth::known(s == self.0)),
+            q::Fact::Missing => Ok(q::Truth::Unknown),
+            q::Fact::Undecodable => Err(q::QueryError::Undecodable("metadata field")),
+            q::Fact::Unsupported => Err(q::QueryError::Unsupported("metadata field")),
+        }
+    }
+}
 struct Eligible(q::Eligibility);
 impl HeaderPredicate for Eligible {
     fn accepts<H: Head>(&self, _: u32, h: &H) -> bool {
@@ -819,6 +848,23 @@ impl<'db> NativeQuerySession<'db> {
         if query.projection() != q::Projection::Ids {
             return Err(q::QueryError::Unsupported("use record_witnesses for evidence").into());
         }
+        // Select scalar execution once, outside the concrete native scan.
+        if query.sort() == q::Sort::Id && query.eligibility() == q::Eligibility::Games {
+            match query.expression() {
+                q::Expr::Atom(q::RecordAtom::Metadata(q::MetadataAtom::Date(range))) => {
+                    return self.native_scalar_page(
+                        query,
+                        request,
+                        NativeDate(chessdb::metadata::CompiledDateRange::new(*range)?),
+                        cancel,
+                    );
+                }
+                q::Expr::Atom(q::RecordAtom::Metadata(q::MetadataAtom::Score(score))) => {
+                    return self.native_scalar_page(query, request, NativeScore(*score), cancel);
+                }
+                _ => (),
+            }
+        }
         let caps = self.capabilities();
         if let Some(header_expr) = NativeHeaderExpr::try_new(self.db, query, &caps, cancel)? {
             return self.native_header_page(query, request, &header_expr, cancel);
@@ -852,6 +898,91 @@ impl<'db> NativeQuerySession<'db> {
             };
         diagnostics.resumed_id_scan = resume.is_some();
         Ok(chessdb_exec::query::MeasuredPage { page: collector.finish()?, diagnostics })
+    }
+    fn native_scalar_page<P: NativeScalarPredicate>(
+        &self,
+        query: &q::Query,
+        request: &q::PageRequest,
+        predicate: P,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<chessdb_exec::query::MeasuredPage> {
+        let prepared = request.prepare(self.snapshot, query, None)?;
+        Self::validate_scope(query)?;
+        q::validate_capabilities(query, &self.capabilities())?;
+        let after = prepared.boundary().map(|k| k.id().0);
+        let resume = if request.wants_total() { None } else { after };
+        let first = resume.map_or(1, |id| id.saturating_add(1));
+        let last = self.db.records();
+        let mut d = new_diagnostics(true);
+        d.resumed_id_scan = resume.is_some();
+        let mut keys = Vec::with_capacity(request.limit());
+        let mut more = false;
+        let mut scratch = Vec::new();
+        // The closure's predicate is monomorphized separately for the two
+        // formats. No enum-wrapped GameHeaderRef or generic replay state.
+        fn one<H: Head, P: NativeScalarPredicate>(
+            h: H,
+            p: &P,
+            after: Option<u64>,
+            request: &q::PageRequest,
+            keys: &mut Vec<q::SortKey>,
+            more: &mut bool,
+            d: &mut chessdb_exec::query::ExecutionDiagnostics,
+        ) -> Result<bool> {
+            if !Eligible(q::Eligibility::Games).accepts(h.id(), &h) {
+                return Ok(true);
+            }
+            d.eligible_headers += 1;
+            if p.evaluate(h)? != q::Truth::Yes {
+                d.header_rejected += 1;
+                return Ok(true);
+            }
+            d.header_accepted += 1;
+            d.matches += 1;
+            let id = GameId(u64::from(h.id()));
+            if !request.is_count_only() && after.is_none_or(|a| id.0 > a) {
+                if keys.len() < request.limit() {
+                    keys.push(q::SortKey::by_id(id));
+                } else {
+                    *more = true;
+                }
+            }
+            Ok(!*more || request.wants_total())
+        }
+        if first <= u64::from(last) {
+            'ranges: for (lo, hi) in ranges_sized(self.db, first as u32, last, 8192) {
+                cancel.check()?;
+                match self.db.header_source() {
+                    crate::bridge::HeaderSource::Classic(_) => {
+                        let window = self.db.classic_header_window(lo, hi, &mut scratch)?;
+                        for id in lo..=hi {
+                            if id.is_multiple_of(256) {
+                                cancel.check()?;
+                            }
+                            let h = window.get_ref(id).ok_or(Error::NoSuchGame { id })?;
+                            if !one(h, &predicate, after, request, &mut keys, &mut more, &mut d)? {
+                                break 'ranges;
+                            }
+                        }
+                    }
+                    crate::bridge::HeaderSource::TwoCbh(_) => {
+                        let window = self.db.v2_header_window(lo, hi, &mut scratch)?;
+                        for id in lo..=hi {
+                            if id.is_multiple_of(256) {
+                                cancel.check()?;
+                            }
+                            let h = window.get_ref(id).ok_or(Error::NoSuchGame { id })?;
+                            if !one(h, &predicate, after, request, &mut keys, &mut more, &mut d)? {
+                                break 'ranges;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        cancel.check()?;
+        let page = prepared.finish_ordered(keys.into_iter(), more, request.wants_total().then_some(d.matches))?;
+        Ok(chessdb_exec::query::MeasuredPage { page, diagnostics: d })
     }
     fn native_header_page(
         &self,

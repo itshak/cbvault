@@ -1191,6 +1191,49 @@ fn native_date_page_matches_generic_membership_and_pagination() {
 }
 
 #[test]
+fn native_score_page_matches_generic_membership_and_pagination() {
+    use q::{Expr, MetadataAtom as M, RecordAtom as R};
+    for fixture in [classic_db("score-page-classic"), twocbh_db("score-page-modern")] {
+        let db = Database::open(fixture.base()).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
+        let cancel = q::Cancellation::default();
+        for (score, expected) in [
+            (q::Score::WhiteWin, vec![1]),
+            (q::Score::BlackWin, vec![2, 5]),
+            (q::Score::Draw, vec![3]),
+            (q::Score::BothLost, vec![4]),
+            (q::Score::Unfinished, vec![]),
+        ] {
+            let expected: Vec<_> = expected.into_iter().map(chessdb::GameId).collect();
+            let atom = Expr::atom(R::Metadata(M::Score(score)));
+            let direct = q::Query::new(atom.clone());
+            let compound = q::Query::new(Expr::All(vec![atom, Expr::True]));
+            for query in [&direct, &compound] {
+                let count = session.page_measured(query, &q::PageRequest::count_only(), cancel).unwrap();
+                assert_eq!(count.page.exact_total, Some(expected.len() as u64));
+                assert!(count.page.ids.is_empty() && count.page.next.is_none());
+                assert_eq!(count.diagnostics.replayed_records, 0);
+                for counted in [false, true] {
+                    let mut request = q::PageRequest::new(1).unwrap();
+                    if counted {
+                        request = request.with_total();
+                    }
+                    let mut ids = Vec::new();
+                    loop {
+                        let page = session.page(query, &request, cancel).unwrap();
+                        assert_eq!(page.exact_total, counted.then_some(expected.len() as u64));
+                        ids.extend(page.ids);
+                        let Some(next) = page.next else { break };
+                        request = request.after(next);
+                    }
+                    assert_eq!(ids, expected);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn native_date_page_preserves_missing_partial_and_corrupt_facts() {
     use q::{Expr, MetadataAtom as M, RecordAtom as R};
     let records = || {
