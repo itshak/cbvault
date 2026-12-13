@@ -548,10 +548,14 @@ fn canonical_nested_sibling_and_terminal_attachments() {
             ));
 
             let count = |scope, criterion| s.count(&q::Query::new(atom(scope, criterion)), c).unwrap();
-            assert_eq!(count(Scope::MainlineMove, text("index 4")), 1);
-            assert_eq!(count(Scope::VariationMove, text("index 4")), 0);
-            assert_eq!(count(Scope::VariationMove, text("index 9")), 1);
-            assert_eq!(count(Scope::MainlineMove, text("index 9")), 0);
+            // The same raw numeric attachment coordinates denote different
+            // moves in the two formats. In modern emission order index 4
+            // is Nf6 (variation), index 9 is the final mainline d3.
+            let (mainline, variation) = if modern_format { ("index 9", "index 4") } else { ("index 4", "index 9") };
+            assert_eq!(count(Scope::MainlineMove, text(mainline)), 1);
+            assert_eq!(count(Scope::VariationMove, text(mainline)), 0);
+            assert_eq!(count(Scope::VariationMove, text(variation)), 1);
+            assert_eq!(count(Scope::MainlineMove, text(variation)), 0);
             // Unknown attachment is not evidence for a negative scoped query.
             let neg = q::Query::new(atom(Scope::VariationMove, text("index 10")).negate());
             assert_eq!(s.count(&neg, c).unwrap(), 0);
