@@ -61,7 +61,7 @@ original output prefix on error; buffer capacity and scratch are not
 transactional. Book::probe and verification distinguish absence, unknown
 and corruption. CTG underpromotion/overflow must not be guessed.
 
-## Compile-tested entry point examples
+## Entry point examples (hosted compilation required)
 
 The independent source consumer in
 [scripts/contributor-contract/consumer.rs](../scripts/contributor-contract/consumer.rs)

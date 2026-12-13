@@ -25,7 +25,7 @@ impl MoveSink for MoveConsumer {
 }
 
 #[allow(dead_code)]
-fn archive(path: &Path) -> cbvault_format::Result<Archive> {
+fn archive(path: &Path) -> cbvault_format::archive::Result<Archive> {
     Archive::open(path)
 }
 
