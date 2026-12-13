@@ -34,3 +34,28 @@ Routine 0.6 contributions must preserve accepted public items, signatures, trait
 ## Release and contribution gate
 
 The final 0.6 baseline requires a public API/CLI inventory, external consumer compatibility tests, feature/MSRV qualification, semantic tests and maintainer-required CI. The checks must work for forks without registry secrets or private datasets. This guide alone is not proof that those gates have been implemented. Publication and protected-branch settings remain maintainer-controlled.
+
+### Required checks proposed for maintainer approval
+
+- Contract policy, public API, external consumer and CLI contract jobs in
+  contributor-contract.yml; normal correctness CI including platform, MSRV and
+  generated fixtures; relevant maintainer-dispatched native performance gates.
+- The contract compares a pinned, immutable baseline using cargo-semver-checks
+  0.52.0 and rustdoc JSON from Rust 1.100.0; consumer/MSRV checks independently
+  use Rust 1.88. The complete machine-readable item inventories are uploaded.
+- Negative controls execute only in disposable worktrees in release CI. They
+  must reject actual incompatible changes for the expected diagnostic, not
+  merely fail to build for an unrelated reason.
+- Ordinary PRs must not change baseline/check definitions. Any policy change
+  requires separate maintainer review. Before enabling required checks, freeze
+  the independently accepted baseline and qualify the workflow from an isolated
+  contributor checkout. No repository rules or permissions are changed here.
+- The provisional baseline is for pre-freeze testing only. A green comparison
+  against it does not constitute final release acceptance.
+
+Run the external consumer locally (requires a public checkout and Rust 1.88):
+
+    python3 scripts/contributor-contract/consumer.py --source . --fixture-source scripts/contributor-contract/consumer.rs
+
+Before publication this is explicitly a source-based check, not proof of a
+registry-only consumer. See [public contract](public-contract-0.6.md).

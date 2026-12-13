@@ -1,0 +1,132 @@
+name: CBVault contributor contract
+on:
+  pull_request:
+  push:
+    branches: [integration/cbvault-060-release-closure]
+    paths:
+      - "crates/**"
+      - "scripts/contributor-contract/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/contributor-contract.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract-policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Protect accepted baseline and check definitions on ordinary PRs
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags --depth=1 https://github.com/itshak/cbvault.git "$BASE"
+          git diff --exit-code "$BASE" -- scripts/contributor-contract .github/workflows/contributor-contract.yml
+          python3 -c 'import tomllib; assert tomllib.load(open("scripts/contributor-contract/baseline.toml","rb"))["status"] == "accepted", "release baseline not frozen"'
+  public-api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify immutable provisional or accepted baseline
+        run: |
+          set -euo pipefail
+          baseline=$(python3 -c 'import tomllib; print(tomllib.load(open("scripts/contributor-contract/baseline.toml","rb"))["revision"])')
+          [[ "$baseline" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags --depth=1 https://github.com/itshak/cbvault.git "$baseline"
+          git worktree add --detach "$RUNNER_TEMP/contract-baseline" "$baseline"
+          test "$(git -C "$RUNNER_TEMP/contract-baseline" rev-parse HEAD)" = "$baseline"
+      - name: Install pinned compatibility tooling
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          cargo +1.100.0 install cargo-semver-checks --version '=0.52.0' --locked
+          cargo +1.100.0 semver-checks --version
+      - name: Generate API inventory and compare against baseline
+        run: bash scripts/contributor-contract/api.sh "$RUNNER_TEMP/contract-baseline" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/api-inventory"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: public-api-inventory
+          path: ${{ runner.temp }}/api-inventory/
+  external-consumer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+      CARGO_TARGET_DIR: ${{ runner.temp }}/consumer-target
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.88.0 --profile minimal
+      - name: Build and run independent external consumer on synthetic fixtures
+        run: python3 scripts/contributor-contract/consumer.py --source . --fixture-source scripts/contributor-contract/consumer.rs
+      - name: Check CLI behavior and native query semantics
+        run: |
+          cargo +1.88.0 test --locked -p cbvault-cli --test cli_search --test cli_verify
+          cargo +1.88.0 test --locked -p cbvault --test query_game_data --test query_material_shared --test query_annotations_shared --test query_position
+      - name: Check format feature modes
+        run: |
+          cargo +1.88.0 check --locked -p cbvault-format --no-default-features
+          cargo +1.88.0 check --locked -p cbvault-format --all-features
+  negative-controls:
+    # Prove the real negative controls during release preparation. Ordinary
+    # pull requests run the positive compatibility and consumer gates.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+      CARGO_TARGET_DIR: ${{ runner.temp }}/negative-target
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.88.0 --profile minimal
+      - run: |
+          set -o pipefail
+          python3 scripts/contributor-contract/negative.py "$GITHUB_WORKSPACE" | tee "$RUNNER_TEMP/negative-controls.log"
+        shell: bash
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: negative-control-evidence
+          path: ${{ runner.temp }}/negative-controls.log
+
+  cli-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.88.0 --profile minimal
+      - name: Compare CLI output against immutable baseline
+        run: |
+          set -euo pipefail
+          baseline=$(python3 -c 'import tomllib; print(tomllib.load(open("scripts/contributor-contract/baseline.toml","rb"))["revision"])')
+          [[ "$baseline" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags --depth=1 https://github.com/itshak/cbvault.git "$baseline"
+          git worktree add --detach "$RUNNER_TEMP/contract-baseline" "$baseline"
+          python3 scripts/contributor-contract/cli.py --baseline "$RUNNER_TEMP/contract-baseline" --current . --report "$RUNNER_TEMP/cli-contract/observations.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: cli-contract-evidence
+          path: ${{ runner.temp }}/cli-contract/observations.json

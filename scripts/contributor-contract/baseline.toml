@@ -1,0 +1,7 @@
+# Provisional pre-freeze comparison. Maintainers must replace this SHA with
+# the independently accepted, immutable 0.6 source before contributor handoff.
+revision = "9dc8ab5308b08977283b24577ac369a02174b78c"
+status = "provisional"
+api_tool = "cargo-semver-checks 0.52.0"
+api_toolchain = "1.100.0"
+msrv = "1.88.0"

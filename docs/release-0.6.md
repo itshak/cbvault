@@ -7,14 +7,14 @@ document.
 ## Package identity
 
 Publish cbvault-format, cbvault-chess, cbvault and cbvault-cli in dependency
-order at 0.6.0, with exact registry ChessDB/chessdb-exec 0.3.0 and
+order at 0.6.0, with exact registry ChessDB/chessdb-exec 0.4.0 and
 GigaChess 0.5.1. cbvault-fixtures is private test tooling, not a package.
 No Git patches, duplicate common package identities or local dependencies
 in consumer graphs. MSRV 1.88 remains mandatory.
 
 ## Migration
 
-Replace old ChessDB imports with the 0.3 shared contracts and use the
+Replace old ChessDB imports with the 0.4 shared contracts and use the
 optional chessdb-exec crate for reusable execution. Keep NativeQuerySession
 as the native entry point; respect session capabilities, canonical metadata,
 occurrence and cancellation semantics. No compatibility aliases for obsolete
@@ -38,10 +38,10 @@ experimental speedups into release claims before final requalification.
 
 ## Downstream adoption checklist
 
-- PlyByte: keep ChessDB 0.3 shared schema and native execution; pin GigaChess
+- PlyByte: keep ChessDB 0.4 shared schema and native execution; pin GigaChess
   0.5.1 and CBVault 0.6.0 together after release. Check exact position and
   logical transfer parity and benchmark both native drivers independently.
-- ScidVault: use common 0.3 contracts; do not copy CBVault-specific native
+- ScidVault: use common 0.4 contracts; do not copy CBVault-specific native
   implementation. Recheck catalogue, typed errors, pagination and cancellation.
 - PlyBridge: use direct native logical records and borrowed variation/annotation
   visitors rather than an intermediate PGN; preserve coverage reporting.
@@ -54,3 +54,17 @@ scratch contents are not transactional. StartCache retains at most 1024
 nonstandard starts per instance; saturation falls back to reconstruction.
 The exact breaking-API inventory and downstream compile receipts are pending
 qualification; these are adoption requirements, not completion claims.
+
+## Known qualification limitations (candidate)
+
+Prepared explorers are useful for repeated mapped and selective queries. Until
+dense positioned 2CBH parity and performance are independently confirmed, prefer
+ordinary opening operations for dense positioned workloads. The historical CLI
+RSS flags are unresolved: a small peak RSS delta is not evidence that the
+difference comes from executable text. No exception is approved here.
+
+The current integration uses an explicit development Git pin for the unpublished
+ChessDB 0.4 foundation. This is not the production package graph. The central
+release must provide the exact staged foundation archives and registry identity,
+and the final CBVault source must have registry-only resolution before release.
+See [public contract](public-contract-0.6.md) for migration entry points.

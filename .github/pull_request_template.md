@@ -17,3 +17,7 @@
 ## Results and remaining limitations
 
 List exact test/benchmark receipts, skipped checks and why. State any API impact explicitly; do not describe a failed or skipped gate as passed.
+
+- Compatibility workflow / external consumer receipt:
+- Any new public items or affected CLI semantics:
+- Explicit maintainer approval for contract policy changes (if applicable):

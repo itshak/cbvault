@@ -14,12 +14,11 @@ jobs:
   rehearsal:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: '1.97.1'
+      - run: rustup toolchain install 1.97.1 --profile minimal
+      - run: rustup override set 1.97.1
       - name: Verify exact source and registry-only dependencies
         env:
           REVISION: ${{ inputs.revision || github.sha }}
@@ -42,7 +41,7 @@ jobs:
           assert tomllib.loads(pathlib.Path("Cargo.toml").read_text())["workspace"]["package"]["version"] == "0.6.0"
           assert tomllib.loads(pathlib.Path("crates/cbvault-fixtures/Cargo.toml").read_text())["package"]["publish"] is False
           assert all(x["version"] != "1.0.229" for x in lock["package"] if x["name"] in {"serde", "serde_core", "serde_derive"})
-          for name, version in [("gigachess", "0.5.1"), ("chessdb", "0.3.0"), ("chessdb-exec", "0.3.0")]:
+          for name, version in [("gigachess", "0.5.1"), ("chessdb", "0.4.0"), ("chessdb-exec", "0.4.0")]:
               entries = [x for x in lock["package"] if x["name"] == name]
               assert len(entries) == 1 and entries[0]["version"] == version
               assert entries[0]["source"].startswith("registry+") and entries[0]["checksum"]
@@ -51,9 +50,9 @@ jobs:
         run: |
           set -euo pipefail
           cargo package --locked --no-verify -p cbvault-format -p cbvault-chess -p cbvault -p cbvault-cli
-          python3 scripts/rehearse-release-packages.py --archives target/package --version 0.6.0 --gigachess 0.5.1 --chessdb 0.3.0 --chessdb-exec 0.3.0 \
+          python3 scripts/rehearse-release-packages.py --archives target/package --version 0.6.0 --gigachess 0.5.1 --chessdb 0.4.0 --chessdb-exec 0.4.0 \
             --revision "$(git rev-parse HEAD)" --report "$RUNNER_TEMP/package-qualification.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: registry-only-rehearsal

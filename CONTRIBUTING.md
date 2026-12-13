@@ -209,3 +209,7 @@ All contributors and participants agree to abide by our
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
 needs a comment justifying why it cannot fail.
+
+For the unified 0.6 release, follow [the contributor contract](docs/contributing-0.6.md)
+and [public surface inventory](docs/public-contract-0.6.md). The baseline
+is provisional until independent qualification and maintainer approval.

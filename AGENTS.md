@@ -87,3 +87,8 @@ conservation rules here. Run cross-platform tests and benchmarks frequently,
 including intermediate optimization experiments when useful; prioritize correctness,
 reproducibility and complete performance evidence. Never upload licensed/private
 ChessBase databases or their private reference exports to public CI.
+
+For 0.6 maintenance, follow docs/contributing-0.6.md and
+docs/public-contract-0.6.md. Do not change the compatibility baseline or
+gate definitions as part of an ordinary contribution. Never bypass failed
+checks, invent a parallel shared contract, or freeze a provisional baseline.
