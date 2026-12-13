@@ -569,7 +569,8 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
     let context = cbvault::bridge::SearchContext::new(threads)?;
     let session = NativeQuerySession::new(&db)?;
     let retain = (pgn.is_none() && limit != 0).then_some(limit);
-    let (ids, diagnostics) = session.search_range(&query, &context, first, last, retain, q::Cancellation::default())?;
+    let (ids, diagnostics) =
+        session.search_range_u32(&query, &context, first, last, retain, q::Cancellation::default())?;
     let count = diagnostics.matches;
     let last = if last == 0 { db.records() } else { last.min(db.records()) };
     let records = if first.max(1) <= last { u64::from(last - first.max(1) + 1) } else { 0 };
@@ -581,8 +582,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
         // Never truncate an existing file, including a database member or symlink.
         let mut out = std::io::BufWriter::new(std::fs::OpenOptions::new().write(true).create_new(true).open(path)?);
         let mut buf = GameBuf::new();
-        for &gid in &ids {
-            let id = u32::try_from(gid)?;
+        for &id in &ids {
             match db.game_pgn_with(id, &mut buf, true) {
                 Ok(text) => {
                     out.write_all(text.as_bytes())?;
@@ -610,12 +610,12 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
                 if i != 0 {
                     write!(out, ",")?;
                 }
-                write!(out, "{}", id.0)?;
+                write!(out, "{id}")?;
             }
             writeln!(out, "]}}")?;
         } else {
             for id in &ids[..shown] {
-                writeln!(out, "{}", id.0)?;
+                writeln!(out, "{id}")?;
             }
             eprintln!("{stats}");
         }
@@ -624,7 +624,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
     }
     let rows: Vec<Row> = ids[..shown]
         .iter()
-        .map(|&gid| -> Result<Row, Box<dyn std::error::Error>> { Ok(row(&db, u32::try_from(gid)?)?) })
+        .map(|&id| -> Result<Row, Box<dyn std::error::Error>> { Ok(row(&db, id)?) })
         .collect::<Result<_, _>>()?;
     if json {
         let items: Vec<String> = rows.iter().map(Row::json).collect();

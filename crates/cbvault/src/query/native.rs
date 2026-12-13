@@ -492,8 +492,67 @@ fn expr_any_atom(e: &q::Expr<q::RecordAtom>, f: &mut impl FnMut(&q::RecordAtom) 
     }
 }
 
-struct NativeHeaderExpr<'db>(q::Expr<NativeMetaOp<'db>>);
+enum NativeHeaderExpr<'db> {
+    BothElo { w_min: u32, w_max: u32, b_min: u32, b_max: u32 },
+    AnyElo { w_min: u32, w_max: u32, b_min: u32, b_max: u32 },
+    General(q::Expr<NativeMetaOp<'db>>),
+}
 impl<'db> NativeHeaderExpr<'db> {
+    fn from_compiled(expr: q::Expr<NativeMetaOp<'db>>) -> Self {
+        match &expr {
+            q::Expr::All(v) if v.len() == 2 => {
+                if let (
+                    q::Expr::Atom(NativeMetaOp::Rating(s1, lo1, hi1)),
+                    q::Expr::Atom(NativeMetaOp::Rating(s2, lo2, hi2)),
+                ) = (&v[0], &v[1])
+                {
+                    if *s1 == q::PlayerSide::White && *s2 == q::PlayerSide::Black {
+                        return Self::BothElo {
+                            w_min: lo1.unwrap_or(0),
+                            w_max: hi1.unwrap_or(u32::MAX),
+                            b_min: lo2.unwrap_or(0),
+                            b_max: hi2.unwrap_or(u32::MAX),
+                        };
+                    }
+                    if *s1 == q::PlayerSide::Black && *s2 == q::PlayerSide::White {
+                        return Self::BothElo {
+                            w_min: lo2.unwrap_or(0),
+                            w_max: hi2.unwrap_or(u32::MAX),
+                            b_min: lo1.unwrap_or(0),
+                            b_max: hi1.unwrap_or(u32::MAX),
+                        };
+                    }
+                }
+            }
+            q::Expr::Any(v) if v.len() == 2 => {
+                if let (
+                    q::Expr::Atom(NativeMetaOp::Rating(s1, lo1, hi1)),
+                    q::Expr::Atom(NativeMetaOp::Rating(s2, lo2, hi2)),
+                ) = (&v[0], &v[1])
+                {
+                    if *s1 == q::PlayerSide::White && *s2 == q::PlayerSide::Black {
+                        return Self::AnyElo {
+                            w_min: lo1.unwrap_or(0),
+                            w_max: hi1.unwrap_or(u32::MAX),
+                            b_min: lo2.unwrap_or(0),
+                            b_max: hi2.unwrap_or(u32::MAX),
+                        };
+                    }
+                    if *s1 == q::PlayerSide::Black && *s2 == q::PlayerSide::White {
+                        return Self::AnyElo {
+                            w_min: lo2.unwrap_or(0),
+                            w_max: hi2.unwrap_or(u32::MAX),
+                            b_min: lo1.unwrap_or(0),
+                            b_max: hi1.unwrap_or(u32::MAX),
+                        };
+                    }
+                }
+            }
+            _ => {}
+        }
+        Self::General(expr)
+    }
+
     fn eligible_expr(e: &q::Expr<q::RecordAtom>) -> bool {
         match e {
             q::Expr::True | q::Expr::False => true,
@@ -549,7 +608,7 @@ impl<'db> NativeHeaderExpr<'db> {
         NativeQuerySession::validate_scope(query)?;
         q::validate_capabilities(query, caps)?;
         let cancelled = || cancel.check().is_err();
-        Ok(Some(Self(Self::compile_expr(db, query.expression(), caps, &cancelled)?)))
+        Ok(Some(Self::from_compiled(Self::compile_expr(db, query.expression(), caps, &cancelled)?)))
     }
 
     /// Compile the pure-metadata prefix of a top-level `Expr::All` when
@@ -581,12 +640,70 @@ impl<'db> NativeHeaderExpr<'db> {
         for child in prefix_exprs {
             compiled.push(Self::compile_expr(db, child, caps, &cancelled)?);
         }
-        Ok(Some(Self(q::Expr::All(compiled))))
+        Ok(Some(Self::from_compiled(q::Expr::All(compiled))))
     }
 
     #[inline]
     fn evaluate<H: Head>(&self, h: H) -> q::Result<q::Truth> {
-        self.0.evaluate(&mut |op| op.evaluate(h))
+        match self {
+            Self::BothElo { w_min, w_max, b_min, b_max } => {
+                if h.kind() != RecordKind::Game {
+                    return Ok(q::Truth::Unknown);
+                }
+                let (w, b) = h.elo();
+                let wt = if w <= 0 {
+                    q::Truth::Unknown
+                } else {
+                    let v = w as u32;
+                    q::Truth::known(v >= *w_min && v <= *w_max)
+                };
+                if wt == q::Truth::No {
+                    return Ok(q::Truth::No);
+                }
+                let bt = if b <= 0 {
+                    q::Truth::Unknown
+                } else {
+                    let v = b as u32;
+                    q::Truth::known(v >= *b_min && v <= *b_max)
+                };
+                Ok(if bt == q::Truth::No {
+                    q::Truth::No
+                } else if wt == q::Truth::Yes && bt == q::Truth::Yes {
+                    q::Truth::Yes
+                } else {
+                    q::Truth::Unknown
+                })
+            }
+            Self::AnyElo { w_min, w_max, b_min, b_max } => {
+                if h.kind() != RecordKind::Game {
+                    return Ok(q::Truth::Unknown);
+                }
+                let (w, b) = h.elo();
+                let wt = if w <= 0 {
+                    q::Truth::Unknown
+                } else {
+                    let v = w as u32;
+                    q::Truth::known(v >= *w_min && v <= *w_max)
+                };
+                if wt == q::Truth::Yes {
+                    return Ok(q::Truth::Yes);
+                }
+                let bt = if b <= 0 {
+                    q::Truth::Unknown
+                } else {
+                    let v = b as u32;
+                    q::Truth::known(v >= *b_min && v <= *b_max)
+                };
+                Ok(if bt == q::Truth::Yes {
+                    q::Truth::Yes
+                } else if wt == q::Truth::No && bt == q::Truth::No {
+                    q::Truth::No
+                } else {
+                    q::Truth::Unknown
+                })
+            }
+            Self::General(expr) => expr.evaluate(&mut |op| op.evaluate(h)),
+        }
     }
 }
 
@@ -828,7 +945,8 @@ impl<'db> NativeQuerySession<'db> {
         }
         let caps = self.capabilities();
         if let Some(plan) = NativeHeaderExpr::try_new(self.db, query, &caps, cancel)? {
-            return self.header_range(&plan, query.eligibility(), 1, self.db.records(), None, cancel);
+            let (ids, d) = self.header_range_u32(&plan, query.eligibility(), 1, self.db.records(), None, cancel)?;
+            return Ok((ids.into_iter().map(|id| GameId(u64::from(id))).collect(), d));
         }
         let mut ids = Vec::new();
         let diagnostics =
@@ -846,7 +964,7 @@ impl<'db> NativeQuerySession<'db> {
         Ok((ids, diagnostics))
     }
 
-    fn header_range(
+    fn header_range_u32(
         &self,
         plan: &NativeHeaderExpr<'_>,
         eligibility: q::Eligibility,
@@ -854,13 +972,13 @@ impl<'db> NativeQuerySession<'db> {
         last: u32,
         retain: Option<usize>,
         cancel: q::Cancellation<'_>,
-    ) -> Result<(Vec<GameId>, chessdb_exec::query::ExecutionDiagnostics)> {
+    ) -> Result<(Vec<u32>, chessdb_exec::query::ExecutionDiagnostics)> {
         struct Scan<'a, 'db, 'c> {
             plan: &'a NativeHeaderExpr<'db>,
             eligible: Eligible,
             retain: Option<usize>,
             cancel: q::Cancellation<'c>,
-            ids: Vec<GameId>,
+            ids: Vec<u32>,
             d: chessdb_exec::query::ExecutionDiagnostics,
         }
         impl Scan<'_, '_, '_> {
@@ -877,7 +995,7 @@ impl<'db> NativeQuerySession<'db> {
                     self.d.header_accepted += 1;
                     self.d.matches += 1;
                     if self.retain.is_none_or(|n| self.ids.len() < n) {
-                        self.ids.push(GameId(u64::from(h.id())));
+                        self.ids.push(h.id());
                     }
                 } else {
                     self.d.header_rejected += 1;
@@ -923,45 +1041,62 @@ impl<'db> NativeQuerySession<'db> {
         retain: Option<usize>,
         cancel: q::Cancellation<'_>,
     ) -> Result<(Vec<GameId>, chessdb_exec::query::ExecutionDiagnostics)> {
+        let (ids, diagnostics) = self.search_range_u32(query, context, first, last, retain, cancel)?;
+        Ok((ids.into_iter().map(|id| GameId(u64::from(id))).collect(), diagnostics))
+    }
+
+    /// Compact `u32` variant of [`Self::search_range`] for CLI and native callers
+    /// that want half the per-ID retained buffer footprint.
+    pub fn search_range_u32(
+        &self,
+        query: &q::Query,
+        context: &crate::bridge::SearchContext,
+        first: u32,
+        last: u32,
+        retain: Option<usize>,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<(Vec<u32>, chessdb_exec::query::ExecutionDiagnostics)> {
         cancel.check()?;
         if query.sort() != q::Sort::Id || query.projection() != q::Projection::Ids {
             return Err(q::QueryError::Unsupported("bulk search requires ID sort and ID projection").into());
         }
         Self::validate_scope(query)?;
         let caps = self.capabilities();
-        let plan = chessdb_exec::query::ReplayPlan::new(query, &caps)?;
-        let mut total = new_diagnostics(!plan.needs_replay() && !query.references_annotations());
+        let header_only_plan = NativeHeaderExpr::try_new(self.db, query, &caps, cancel)?;
+        let plan =
+            if header_only_plan.is_none() { Some(chessdb_exec::query::ReplayPlan::new(query, &caps)?) } else { None };
+        let needs_replay = plan.as_ref().is_some_and(chessdb_exec::query::ReplayPlan::needs_replay);
+        let mut total = new_diagnostics(!needs_replay && !query.references_annotations());
         let first = first.max(1);
         let last = if last == 0 { self.db.records() } else { last.min(self.db.records()) };
         if first > last {
             return Ok((Vec::new(), total));
         }
-        let header_only_plan =
-            if !plan.needs_replay() { NativeHeaderExpr::try_new(self.db, query, &caps, cancel)? } else { None };
         let fast_replay = header_only_plan.is_none()
             && !query.references_annotations()
             && !query.references(q::Field::Text(q::TextField::AnalysisTitle));
-        let prefix = if fast_replay && plan.residual_mainline_kernel().is_some() {
+        let prefix = if fast_replay && plan.as_ref().is_some_and(|p| p.residual_mainline_kernel().is_some()) {
             NativeHeaderExpr::try_prefix(self.db, query, &caps, cancel)?
         } else {
             None
         };
         let run = |lo, hi, retain| {
             if let Some(p) = &header_only_plan {
-                return self.header_range(p, query.eligibility(), lo, hi, retain, cancel);
+                return self.header_range_u32(p, query.eligibility(), lo, hi, retain, cancel);
             }
             let mut ids = Vec::new();
             let d = if fast_replay {
-                self.scan_ids_fast_with_plan(query, &plan, prefix.as_ref(), lo, hi, cancel, |id, _| {
+                let p = plan.as_ref().expect("replay plan");
+                self.scan_ids_fast_with_plan(query, p, prefix.as_ref(), lo, hi, cancel, |id, _| {
                     if retain.is_none_or(|limit| ids.len() < limit) {
-                        ids.push(id);
+                        ids.push(id.0 as u32);
                     }
                     Ok(true)
                 })?
             } else {
                 self.scan_ids(query, lo, hi, cancel, |id, _| {
                     if retain.is_none_or(|limit| ids.len() < limit) {
-                        ids.push(id);
+                        ids.push(id.0 as u32);
                     }
                     Ok(true)
                 })?
@@ -978,7 +1113,7 @@ impl<'db> NativeQuerySession<'db> {
             drop(HeaderValues::new(self.db, query, cancel)?);
         }
         let workers = context.threads().min(u32::MAX as usize) as u32;
-        let partitions = if plan.needs_replay() { workers.saturating_mul(8) } else { workers };
+        let partitions = if needs_replay { workers.saturating_mul(8) } else { workers };
         let span = (last - first + 1).div_ceil(partitions).max(1024);
         let ranges = ranges_sized(self.db, first, last, span);
         let mut ids = Vec::new();
@@ -1309,7 +1444,7 @@ impl<'db> NativeQuerySession<'db> {
         let caps = self.capabilities();
         if let Some(plan) = NativeHeaderExpr::try_new(self.db, &selection, &caps, cancel)? {
             return Ok(self
-                .header_range(&plan, selection.eligibility(), 1, self.db.records(), Some(0), cancel)?
+                .header_range_u32(&plan, selection.eligibility(), 1, self.db.records(), Some(0), cancel)?
                 .1
                 .matches);
         }

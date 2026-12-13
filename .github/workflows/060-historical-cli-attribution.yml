@@ -50,7 +50,7 @@ jobs:
           historical=e98d8c510040808ef33489167b572e164fb43d42
           native=ba00c586a627641fdb56c7df5f02bfb320fb4e6c
           migration=e223e07030e15f094939b0671b8444bb429b0c66
-          consolidated=aefa31fd3c481ab5cd4df2255b78051a578a0a11
+          consolidated=aefa31fd2343219eafd315f73eef0c92af0587a2
           head_sha=$(git rev-parse HEAD)
           case "$PAIR" in
             historical-head) base=$historical; head=$head_sha ;;
