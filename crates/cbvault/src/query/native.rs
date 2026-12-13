@@ -753,6 +753,52 @@ fn native_result_score(result: cbvault_format::game::GameResult) -> q::Fact<q::S
         R::Unknown(_) => return q::Fact::Undecodable,
     })
 }
+// Build a byte classification from the canonical result decoder once per
+// page, not once per game. 0 = nonmatch/missing, 1 = match, 2 = undecodable.
+struct ClassicScore([u8; 256]);
+impl ClassicScore {
+    fn new(score: q::Score) -> Self {
+        Self(std::array::from_fn(|byte| {
+            match native_result_score(cbvault_format::game::GameResult::from_field(byte as u8)) {
+                q::Fact::Value(value) => u8::from(value == score),
+                q::Fact::Missing => 0,
+                q::Fact::Undecodable | q::Fact::Unsupported => 2,
+            }
+        }))
+    }
+
+    #[inline(always)]
+    fn active(record: &[u8; cbvault_format::cbh::RECORD_SIZE]) -> bool {
+        // Identical to cbh::record::count_active_games: active game only.
+        record[0] & 0x83 == 1
+    }
+
+    #[inline(always)]
+    fn class(&self, record: &[u8; cbvault_format::cbh::RECORD_SIZE]) -> u8 {
+        self.0[record[0x1b] as usize]
+    }
+
+    // No pagination work after the page has its lookahead. The caller checks
+    // cancellation before each <=256-record slice, at the original ID boundary.
+    #[inline]
+    fn counts(&self, records: &[[u8; cbvault_format::cbh::RECORD_SIZE]]) -> q::Result<(u64, u64)> {
+        let mut eligible = 0u64;
+        let mut matched = 0u64;
+        let mut invalid = 0u8;
+        for record in records {
+            let active = u8::from(Self::active(record));
+            let class = self.class(record) * active;
+            eligible += u64::from(active);
+            matched += u64::from(class & 1);
+            invalid |= class;
+        }
+        if invalid & 2 != 0 {
+            return Err(q::QueryError::Undecodable("metadata field"));
+        }
+        Ok((eligible, matched))
+    }
+}
+
 struct NativeScore(q::Score);
 impl NativeScalarPredicate for NativeScore {
     #[inline]
@@ -940,6 +986,9 @@ impl<'db> NativeQuerySession<'db> {
                     );
                 }
                 q::Expr::Atom(q::RecordAtom::Metadata(q::MetadataAtom::Score(score))) => {
+                    if self.db.generation() == crate::bridge::Generation::Classic {
+                        return self.classic_score_page(query, request, *score, cancel);
+                    }
                     return self.native_scalar_page(query, request, NativeScore(*score), cancel);
                 }
                 _ => (),
@@ -979,6 +1028,83 @@ impl<'db> NativeQuerySession<'db> {
         diagnostics.resumed_id_scan = resume.is_some();
         Ok(chessdb_exec::query::MeasuredPage { page: collector.finish()?, diagnostics })
     }
+    fn classic_score_page(
+        &self,
+        query: &q::Query,
+        request: &q::PageRequest,
+        score: q::Score,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<chessdb_exec::query::MeasuredPage> {
+        let prepared = request.prepare(self.snapshot, query, None)?;
+        Self::validate_scope(query)?;
+        q::validate_capabilities(query, &self.capabilities())?;
+        let after = prepared.boundary().map(|k| k.id().0);
+        let resume = if request.wants_total() { None } else { after };
+        let first = resume.map_or(1, |id| id.saturating_add(1));
+        let last = self.db.records();
+        let mut d = new_diagnostics(true);
+        d.resumed_id_scan = resume.is_some();
+        let mut keys = Vec::with_capacity(request.limit());
+        let mut more = false;
+        let mut scratch = Vec::new();
+        let score = ClassicScore::new(score);
+        let total = request.wants_total();
+        let count_only = request.is_count_only();
+        if first <= u64::from(last) {
+            'ranges: for (lo, hi) in ranges_sized(self.db, first as u32, last, 8192) {
+                cancel.check()?;
+                let window = self.db.classic_header_window(lo, hi, &mut scratch)?;
+                let mut records = window.records();
+                let mut id = u64::from(lo);
+                while !records.is_empty() {
+                    if id.is_multiple_of(256) {
+                        cancel.check()?;
+                    }
+                    let len = records.len().min(256 - (id % 256) as usize);
+                    let (chunk, rest) = records.split_at(len);
+                    if count_only || more {
+                        let (eligible, matched) = score.counts(chunk)?;
+                        d.eligible_headers += eligible;
+                        d.header_accepted += matched;
+                        d.header_rejected += eligible - matched;
+                        d.matches += matched;
+                    } else {
+                        for (offset, record) in chunk.iter().enumerate() {
+                            if !ClassicScore::active(record) {
+                                continue;
+                            }
+                            d.eligible_headers += 1;
+                            match score.class(record) {
+                                0 => d.header_rejected += 1,
+                                1 => {
+                                    d.header_accepted += 1;
+                                    d.matches += 1;
+                                    let game = GameId(id + offset as u64);
+                                    if after.is_none_or(|a| game.0 > a) {
+                                        if keys.len() < request.limit() {
+                                            keys.push(q::SortKey::by_id(game));
+                                        } else {
+                                            more = true;
+                                            if !total {
+                                                break 'ranges;
+                                            }
+                                        }
+                                    }
+                                }
+                                _ => return Err(q::QueryError::Undecodable("metadata field").into()),
+                            }
+                        }
+                    }
+                    id += len as u64;
+                    records = rest;
+                }
+            }
+        }
+        cancel.check()?;
+        let page = prepared.finish_ordered(keys.into_iter(), more, total.then_some(d.matches))?;
+        Ok(chessdb_exec::query::MeasuredPage { page, diagnostics: d })
+    }
+
     fn native_scalar_page<P: NativeScalarPredicate>(
         &self,
         query: &q::Query,
@@ -3358,5 +3484,40 @@ impl chessdb::BorrowedVariations for NativeQuerySession<'_> {
     ) -> std::result::Result<(), chessdb::read::VisitError<Self::Error, V>> {
         let cancelled = || self.read_cancel().check().is_err();
         self.db.visit_variations_typed(id, scratch, visit, q::Cancellation(Some(&cancelled)))
+    }
+}
+
+#[cfg(test)]
+mod classic_score_tests {
+    use super::*;
+
+    #[test]
+    fn classic_score_byte_classification_matches_canonical_facts_exhaustively() {
+        use cbvault_format::cbh::{GameHeaderRef, RECORD_SIZE};
+        for score in [q::Score::WhiteWin, q::Score::BlackWin, q::Score::Draw, q::Score::BothLost, q::Score::Unfinished]
+        {
+            let native = NativeScore(score);
+            let fast = ClassicScore::new(score);
+            for status in 0..=255u8 {
+                for result in 0..=255u8 {
+                    let mut record = [0; RECORD_SIZE];
+                    record[0] = status;
+                    record[0x1b] = result;
+                    let h = GameHeaderRef::from_bytes(1, &record);
+                    let active = Eligible(q::Eligibility::Games).accepts(1, &h);
+                    assert_eq!(ClassicScore::active(&record), active);
+                    let expected = if !active {
+                        Ok((0, 0))
+                    } else {
+                        native.evaluate(h).map(|truth| (1, u64::from(truth == q::Truth::Yes)))
+                    };
+                    match (fast.counts(&[record]), expected) {
+                        (Ok(a), Ok(b)) => assert_eq!(a, b),
+                        (Err(q::QueryError::Undecodable(_)), Err(q::QueryError::Undecodable(_))) => (),
+                        _ => panic!("score classification differs: status={status} result={result}"),
+                    }
+                }
+            }
+        }
     }
 }

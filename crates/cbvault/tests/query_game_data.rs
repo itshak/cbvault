@@ -1434,3 +1434,80 @@ fn canonical_rating_award_count_projection_and_sink_errors() {
         .unwrap();
     }
 }
+
+#[test]
+fn classic_score_large_window_totals_cursors_and_unvisited_corruption() {
+    use cbvault::bridge::ReadMode;
+    use cbvault_format::cbh::RECORD_SIZE;
+    use q::{Expr, MetadataAtom as M, RecordAtom as R};
+    let mut b = Builder::new();
+    let board = Board::startpos();
+    let moves = classic::move_record(
+        0,
+        None,
+        None,
+        &classic::encode(&board, &[Tok::Mv("e2e4"), Tok::Mv("e7e5"), Tok::End], 0, false),
+    );
+    let mut expected = Vec::new();
+    for id in 1..=9_000u64 {
+        let h = b.game(&moves);
+        h[0x1b] = (id % 8) as u8;
+        if id % 11 == 0 {
+            h[0] |= 0x80;
+            h[0x1b] = 255; // ignored in inactive records
+        } else if id % 8 == 1 || id % 8 == 5 {
+            expected.push(chessdb::GameId(id));
+        }
+    }
+    let f = b.write("score-window-boundaries");
+    let atom = Expr::atom(R::Metadata(M::Score(q::Score::Draw)));
+    let query = q::Query::new(atom.clone());
+    let fallback = q::Query::new(Expr::All(vec![atom, Expr::True]));
+    let cancel = q::Cancellation::default();
+    for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+        let db = Database::open_with_mode(f.base(), mode).unwrap();
+        let s = NativeQuerySession::new(&db).unwrap();
+        assert_eq!(s.search_ids(&fallback, cancel).unwrap().0, expected);
+        let total = s.page_measured(&query, &q::PageRequest::count_only(), cancel).unwrap();
+        assert_eq!(total.page.exact_total, Some(expected.len() as u64));
+        assert_eq!(total.diagnostics.matches, expected.len() as u64);
+        assert_eq!(total.diagnostics.eligible_headers, 9_000 - 9_000 / 11);
+        assert_eq!(total.diagnostics.header_rejected, total.diagnostics.eligible_headers - total.diagnostics.matches);
+        assert_eq!(total.diagnostics.replayed_records, 0);
+        for counted in [false, true] {
+            let mut request = q::PageRequest::new(253).unwrap();
+            if counted {
+                request = request.with_total();
+            }
+            let mut actual = Vec::new();
+            loop {
+                let page = s.page(&query, &request, cancel).unwrap();
+                assert_eq!(page.exact_total, counted.then_some(expected.len() as u64));
+                actual.extend(page.ids);
+                let Some(next) = page.next else { break };
+                request = request.after(next);
+            }
+            assert_eq!(actual, expected);
+        }
+        assert!(matches!(
+            s.page(&query, &q::PageRequest::count_only(), q::Cancellation(Some(&|| true))),
+            Err(NativeQueryError::Contract(q::QueryError::Cancelled))
+        ));
+    }
+    // The old scalar contract does not inspect beyond a no-total page's
+    // lookahead, but an exact count must reject malformed active results.
+    let mut data = std::fs::read(f.path(".cbh")).unwrap();
+    data[8_999 * RECORD_SIZE + 0x1b] = 255;
+    f.write(".cbh", &data);
+    for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+        let db = Database::open_with_mode(f.base(), mode).unwrap();
+        let s = NativeQuerySession::new(&db).unwrap();
+        assert_eq!(s.page(&query, &q::PageRequest::new(1).unwrap(), cancel).unwrap().ids, expected[..1]);
+        for request in [q::PageRequest::count_only(), q::PageRequest::new(1).unwrap().with_total()] {
+            assert!(matches!(
+                s.page(&query, &request, cancel),
+                Err(NativeQueryError::Contract(q::QueryError::Undecodable(_)))
+            ));
+        }
+    }
+}

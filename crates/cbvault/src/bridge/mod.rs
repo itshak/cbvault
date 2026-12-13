@@ -1633,6 +1633,11 @@ pub(crate) struct ClassicHeaderWindow<'a> {
 
 impl ClassicHeaderWindow<'_> {
     #[inline]
+    pub(crate) fn records(&self) -> &[[u8; cbvault_format::cbh::RECORD_SIZE]] {
+        self.bytes
+    }
+
+    #[inline]
     pub(crate) fn get_ref(&self, id: u32) -> Option<cbvault_format::cbh::GameHeaderRef<'_>> {
         let i = id.checked_sub(self.first)? as usize;
         self.bytes.get(i).map(|b| cbvault_format::cbh::GameHeaderRef::from_bytes(id, b))
