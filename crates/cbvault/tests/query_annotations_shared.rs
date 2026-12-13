@@ -489,7 +489,7 @@ fn canonical_nested_sibling_and_terminal_attachments() {
             let owned = db.playable_record(chessdb::GameId(1), &chessdb::record::Cancel::default()).unwrap();
             for (index, &(path, _)) in expected.iter().enumerate() {
                 let mut line = &owned.record.game.line;
-                for pair in path.chunks_exact(2) {
+                for pair in path.as_chunks::<2>().0 {
                     line = &line.moves[pair[0] as usize].alternatives[pair[1] as usize];
                 }
                 let mv = db.resolve_annotation_move(1, index as u32).unwrap().unwrap();
