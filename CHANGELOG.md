@@ -1,4 +1,4 @@
-## [0.6.0] — unified native database contracts
+## [0.6.0] — 2026-12-14 — unified native database contracts
 
 - Adopt the ChessDB 0.4.0 contracts and GigaChess 0.5.1 with native execution.
 - Prepared opening explorer and specialized ordered Date/Score pagination, including classic Score recovery.

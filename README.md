@@ -35,9 +35,9 @@ Unlike a workflow that requires importing an entire collection into a new databa
 ## CBVault 0.6.0 — unified native database contracts
 
 Version 0.6.0 adopts published [ChessDB 0.4.0](https://crates.io/crates/chessdb)
-and [GigaChess 0.5.1](https://crates.io/crates/gigachess). The [v0.6.0 release tag](https://github.com/itshak/cbvault/tree/v0.6.0) identifies the qualified source. The crates.io badge above reports the latest published version; see [crates.io](https://crates.io/crates/cbvault/versions) for registry availability.
+and [GigaChess 0.5.1](https://crates.io/crates/gigachess). All four packages are [published at version 0.6.0](https://github.com/itshak/cbvault/releases/tag/v0.6.0) on crates.io.
 This is a breaking pre-1.0 update; use version-matched documentation, not
-temporary Git dependencies. The release has passed archive and contributor-contract qualification. The owner accepted the documented residual performance limitations; no blanket zero-regression claim is made.
+temporary Git dependencies. Highlights include faster native search and ordered metadata pages, reusable prepared opening exploration, richer shared logical records and a frozen contributor API contract.
 
 See the [migration and release guide](docs/release-0.6.md) and
 [search roadmap](docs/search-roadmap.md).
@@ -63,7 +63,7 @@ cargo add cbvault@0.6.0
 cargo install cbvault-cli --version 0.6.0 --locked
 ```
 
-Use these commands once all four 0.6.0 packages appear on crates.io. For an earlier published version, use its matching documentation.
+For an earlier published version, use its matching documentation.
 
 Open a database with Rust. Pass either a classic `.cbh` file, a modern `.2cbh` file, or an unambiguous database base path:
 
@@ -122,9 +122,31 @@ See [Rust API documentation](https://docs.rs/cbvault), [CLI crate](https://crate
 
 ## Performance and qualification
 
-### CBVault 0.6.0
+### Faster search and opening exploration in 0.6
 
-Focused paired native metadata benchmarks against the original baseline, on generated classic CBH and modern 2CBH corpora:
+The 0.6 development program recovered native query throughput while adopting the shared database contract. In a paired CLI benchmark of the near-final implementation (`d730ef5`) versus the historical 0.5 development revision (`e98d8c5`), median latency across the tested configurations fell by:
+
+| CLI workload | Median latency reduction |
+|---|---:|
+| Metadata | 21.4% |
+| Material | 27.4% |
+| Position | 14.1% |
+| Combined position + material | 22.7% |
+
+[Hosted paired benchmark](https://github.com/itshak/cbvault/actions/runs/49180810882): 25k and 100k records, both native formats, mapped/positioned reads, two seeds, 30 repetitions, four workers, identical ordered IDs. These are development-revision comparisons, not a direct comparison of the two published tags.
+
+**Prepared opening explorer:** repeated opening requests can reuse a snapshot-bound preparation rather than repeat native traversal. On a million-game generated corpus, the 0.6 implementation at `0146b1b` measured:
+
+| Interactive sequence | Ordinary queries | Prepared (including setup and disposal) | Speedup |
+|---|---:|---:|---:|
+| Classic CBH, mapped, dense root | 738 ms | 195 ms | 3.79× |
+| Modern 2CBH, mapped, dense root | 865 ms | 342 ms | 2.53× |
+| Classic CBH, mapped, selective opening | 17.94 s | 2.54 s | 7.06× |
+| Modern 2CBH, mapped, selective opening | 14.96 s | 2.14 s | 6.98× |
+
+[Explorer qualification](https://github.com/itshak/cbvault/actions/runs/49159584490). The dense mapped sequences retained about 16 MiB, and the selective sequences about 512 KiB. Preparation is optional and intended for repeated requests, not a guaranteed speedup for single queries.
+
+**Ordered metadata pages:** focused paired native benchmarks of the final performance implementation (`53db757c`) against the pre-unification 0.6 engineering baseline (`aefa31f`):
 
 | Workload | Measured median latency change |
 |---|---:|
@@ -133,9 +155,9 @@ Focused paired native metadata benchmarks against the original baseline, on gene
 | Modern 2CBH Score | 0.8% lower to 1.7% higher |
 | Modern 2CBH Date | 8.1–13.4% lower |
 
-Source: [focused Score recovery run 49181424905](https://github.com/itshak/cbvault/actions/runs/49181424905), exact candidate [`53db757c`](https://github.com/itshak/cbvault/commit/53db757c37c918bf07bf147ea8cd08dd3519a87b). Eight paired measurements per workload across four corpus tiers and two seeds; ranges are median paired latency ratios, not throughput guarantees. Four modern Score timing cells were adverse under the strict statistical gate; the full historical performance and resource qualification is not uniformly green. No claim of universal acceleration or zero regressions is made.
+Source: [focused Score recovery run 49181424905](https://github.com/itshak/cbvault/actions/runs/49181424905), exact candidate [`53db757c`](https://github.com/itshak/cbvault/commit/53db757c37c918bf07bf147ea8cd08dd3519a87b). Eight paired measurements per workload across four corpus tiers and two seeds; ranges are median paired latency ratios, not throughput guarantees. For complete benchmark boundaries and remaining engineering limitations, see the [0.6 migration and release guide](docs/release-0.6.md#known-qualification-limitations).
 
-The same source passed [six-platform exact archive qualification](https://github.com/itshak/cbvault/actions/runs/49181610656), [contributor API and CLI checks](https://github.com/itshak/cbvault/actions/runs/49181610569) and [live registry rehearsal](https://github.com/itshak/cbvault/actions/runs/49186431878). These measurements apply to the exact qualified 0.6.0 source.
+The same source passed [six-platform exact archive qualification](https://github.com/itshak/cbvault/actions/runs/49181610656), [contributor API and CLI checks](https://github.com/itshak/cbvault/actions/runs/49181610569) and [live registry rehearsal](https://github.com/itshak/cbvault/actions/runs/49186431878). The published source retains the same production code and dependency lockfile; its final documentation-inclusive archives passed the [live registry rehearsal](https://github.com/itshak/cbvault/actions/runs/49187217737).
 
 ### Historical performance
 

@@ -1,6 +1,6 @@
 # CBVault 0.6.0 release and migration guide
 
-The owner-approved 0.6.0 release is tagged at [v0.6.0](https://github.com/itshak/cbvault/tree/v0.6.0). Check [crates.io](https://crates.io/crates/cbvault/versions) for registry availability. The contributor API baseline is frozen against this exact source.
+The owner-approved 0.6.0 release is tagged at [v0.6.0](https://github.com/itshak/cbvault/tree/v0.6.0). All four packages are published on [crates.io](https://crates.io/crates/cbvault/versions). The contributor API baseline is frozen against this exact source.
 
 ## Package identity
 
@@ -58,7 +58,7 @@ Prepared explorers are useful for repeated mapped and selective queries. Until
 dense positioned 2CBH parity and performance are independently confirmed, prefer
 ordinary opening operations for dense positioned workloads. The historical CLI
 RSS flags are unresolved: a small peak RSS delta is not evidence that the
-difference comes from executable text. The owner accepted the documented residual performance limitations for 0.6.0; no zero-regression claim is made.
+difference comes from executable text. The owner accepted the documented residual performance limitations for 0.6.0. The focused final Score run reported four modern Score cells with about 1–1.7% higher median latency. An earlier near-final native comparison against a pre-unification engineering baseline reported classic random PGN retrieval 3.7–6.6% slower, while CLI query timings improved across the tested historical comparison cells. RSS flags were also recorded (up to about 6.7% in a particular earlier comparison); those are not direct 0.5.0-to-0.6.0 release comparisons. See the exact [CLI and native qualification](https://github.com/itshak/cbvault/actions/runs/49180810882) and [final Score run](https://github.com/itshak/cbvault/actions/runs/49181424905).
 
 The qualified release source uses the published registry-only ChessDB 0.4.0 foundation and GigaChess 0.5.1. The actual live registry rehearsal reproduced all four staged archive checksums; no development Git patch is required.
 See [public contract](public-contract-0.6.md) for migration entry points.
