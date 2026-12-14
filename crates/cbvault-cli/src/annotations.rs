@@ -34,12 +34,12 @@ enum PresenceBox {
 }
 
 impl AnnotationArgs {
-    pub(crate) fn add_text(&mut self, text: String) -> Result<(), String> {
+    pub(crate) fn add_text(&mut self, text: String) -> Result<(), q::QueryError> {
         if self.texts.len() == 2 {
-            return Err("--annotation-text takes at most two texts (Text1 and Text2)".into());
+            return Err(q::QueryError::Invalid("--annotation-text takes at most two texts (Text1 and Text2)"));
         }
         if text.trim().is_empty() {
-            return Err("--annotation-text needs a non-blank text".into());
+            return Err(q::QueryError::Invalid("--annotation-text needs a non-blank text"));
         }
         self.texts.push(text);
         Ok(())
@@ -49,21 +49,23 @@ impl AnnotationArgs {
         self.whole_word = true;
     }
 
-    pub(crate) fn symbols(&mut self, text: &str) -> Result<(), String> {
-        let mut items = text.split([',', ' ']).filter(|s| !s.is_empty());
-        let first = items.next().ok_or("--symbols needs a symbol")?;
-        if items.next().is_some() || self.symbol.is_some() {
-            return Err("--symbols takes one symbol: how several combine is not established".into());
+    pub(crate) fn symbols(&mut self, text: &str) -> Result<(), q::QueryError> {
+        let first = text.trim();
+        if first.is_empty() {
+            return Err(q::QueryError::Invalid("--symbols needs a symbol"));
         }
-        self.symbol = Some(nag(first).ok_or_else(|| format!("unknown commentary symbol {first:?}"))?);
+        if first.contains(',') || first.chars().any(char::is_whitespace) || self.symbol.is_some() {
+            return Err(q::QueryError::Invalid("--symbols takes one symbol: how several combine is not established"));
+        }
+        self.symbol = Some(nag(first).ok_or(q::QueryError::Invalid("unknown commentary symbol"))?);
         Ok(())
     }
 
-    pub(crate) fn boxes(&mut self, text: &str) -> Result<(), Box<dyn std::error::Error>> {
+    pub(crate) fn boxes(&mut self, text: &str) -> Result<(), q::QueryError> {
         // Do not turn an empty or malformed restriction into an unrestricted search.
         for item in text.split(',').map(str::trim) {
             if item.is_empty() {
-                return Err(q::QueryError::Invalid("empty --annotations box").into());
+                return Err(q::QueryError::Invalid("empty --annotations box"));
             }
             let presence = match item {
                 "colours" | "colors" => PresenceBox::Colours,
@@ -81,7 +83,7 @@ impl AnnotationArgs {
                 "position" => return Err(unsupported("unsupported --annotations box position")),
                 "960" => return Err(unsupported("unsupported --annotations box 960")),
                 "deleted" => return Err(unsupported("unsupported --annotations box deleted")),
-                other => return Err(format!("unknown --annotations box {other:?}").into()),
+                _ => return Err(q::QueryError::Invalid("unknown --annotations box")),
             };
             self.boxes.push(presence);
         }
@@ -124,8 +126,8 @@ impl AnnotationArgs {
     }
 }
 
-fn unsupported(box_name: &'static str) -> Box<dyn std::error::Error> {
-    q::QueryError::Unsupported(box_name).into()
+fn unsupported(box_name: &'static str) -> q::QueryError {
+    q::QueryError::Unsupported(box_name)
 }
 
 /// A lone term as itself; several joined by `join` (`Expr::Any` or `Expr::All`).
@@ -140,7 +142,10 @@ fn atom(criterion: Criterion) -> Expr<RecordAtom> {
 /// The NAG of a typed commentary symbol, from the PGN standard's NAG table.
 fn nag(symbol: &str) -> Option<u16> {
     if let Some(n) = symbol.strip_prefix('$') {
-        return n.parse().ok().filter(|&n| n != 0);
+        return (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| n.parse::<u16>().ok())
+            .flatten()
+            .filter(|&n| n != 0);
     }
     Some(match symbol {
         "!" => 1,
@@ -196,7 +201,7 @@ mod tests {
         ] {
             assert_eq!(nag(spelling), Some(expected), "{spelling}");
         }
-        for malformed in ["", "$", "$65536", "$-1", "$abc", "!!!"] {
+        for malformed in ["", "$", "$65536", "$-1", "$+1", "$abc", "!!!"] {
             assert_eq!(nag(malformed), None, "{malformed}");
         }
     }
@@ -205,14 +210,11 @@ mod tests {
     fn unsupported_boxes_are_refused() {
         let mut a = AnnotationArgs::default();
         let error = a.boxes("critical-endgame").unwrap_err();
-        assert!(matches!(
-            error.downcast_ref::<q::QueryError>(),
-            Some(q::QueryError::Unsupported("unsupported --annotations box critical-endgame"))
-        ));
+        assert!(matches!(error, q::QueryError::Unsupported("unsupported --annotations box critical-endgame")));
         assert!(a.boxes("nonsense").unwrap_err().to_string().contains("unknown"));
         for malformed in ["", " ", ",", ",training", "training,", "training,,any-text"] {
             let error = AnnotationArgs::default().boxes(malformed).unwrap_err();
-            assert!(matches!(error.downcast_ref::<q::QueryError>(), Some(q::QueryError::Invalid(_))));
+            assert!(matches!(error, q::QueryError::Invalid(_)));
         }
     }
 

@@ -405,3 +405,70 @@ fn annotation_help_is_a_separate_topic() {
     assert_eq!(help(&["search", "annotations", "--help"]), legacy);
     assert_eq!(help(&["search", "--white", "annotations", "--help"]), legacy);
 }
+
+#[test]
+fn annotation_exact_errors_and_exit_codes() {
+    for native in [false, true] {
+        let t = annotated_db(native, &format!("annotation-errors-{native}"));
+        for (args, reason) in [
+            (&["--annotations", "critical-endgame"][..], "Unsupported"),
+            (&["--annotations", ""][..], "Invalid"),
+            (&["--annotations", "unknown"][..], "Invalid"),
+            (&["--annotation-text", " "][..], "Invalid"),
+            (&["--whole-word"][..], "Invalid"),
+            (&["--symbols", "$+1"][..], "Invalid"),
+            (&["--symbols", "!!,"][..], "Invalid"),
+            (&["--symbols", "!! ?"][..], "Invalid"),
+            (&["--symbols", "$65536"][..], "Invalid"),
+            (&["--symbols", "?", "--symbols", "!"][..], "Invalid"),
+        ] {
+            let out = Command::new(env!("CARGO_BIN_EXE_cbvault"))
+                .arg("search")
+                .arg(t.base())
+                .args(args)
+                .arg("--json")
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(1), "{args:?}");
+            assert!(out.stdout.is_empty(), "{args:?}");
+            assert!(String::from_utf8_lossy(&out.stderr).contains(reason), "{args:?}: {:?}", out.stderr);
+        }
+    }
+}
+
+#[test]
+fn annotation_eligibility_excludes_deleted_and_guiding_text() {
+    let record = classic::move_record(
+        0,
+        None,
+        None,
+        &classic::encode(&Board::startpos(), &[Tok::Mv("e2e4"), Tok::End], 0, false),
+    );
+    let mut cb = Builder::new();
+    for id in 1..=2 {
+        let h = cb.game(&record);
+        if id == 2 {
+            h[0] |= 0x80;
+        }
+        cb.annotations(&classic::annotation_items(id, &[classic::text_item(0, false, 42, "eligible target")]));
+    }
+    cb.text(&[(0, b"eligible target")]);
+    let old = cb.write("annotation-eligibility-classic");
+    use cbvault_fixtures::twocbh;
+    let modern = TempDb::create("annotation-eligibility-modern");
+    let mut b = twocbh::Builder::new();
+    let author = b.player("Analyst", "Test");
+    let title = b.tag("Study");
+    let moves = b.moves(1, &twocbh::words(&mut Board::startpos(), "e2e4"));
+    let ann = b.annotations(&twocbh::annotations(&[(0, vec![twocbh::text_annotation(false, 0, "eligible target")])]));
+    b.annotated_game(moves, ann);
+    b.analysis(title, author, moves)[0x10..0x18].copy_from_slice(&ann.to_le_bytes());
+    b.deleted_game(moves)[0x10..0x18].copy_from_slice(&ann.to_le_bytes());
+    b.text(title, author, moves);
+    b.write_to(&modern);
+    for (t, analysis, all) in [(&old, "", "1"), (&modern, "2", "1,2")] {
+        for (scope, expected) in [("games", "1"), ("analysis", analysis), ("all", all)] {
+            assert_eq!(ids(t, &["--records", scope, "--annotation-text", "eligible target"]), expected);
+        }
+    }
+}
