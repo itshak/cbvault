@@ -14,7 +14,7 @@ This document tracks, page by page:
 - For users: [search-guide.md](search-guide.md).
 - Semantics, API and measurements of what is done: [search.md](search.md).
 
-**Status:** Game data and Position are released in v0.4.0. Material was independently accepted on its integration branch; the shared-native consolidation is unreleased and must pass its own gates. All later pages are proposals, not supported public API. See [consolidation](coordinated-native-consolidation.md).
+**Status (0.6):** Game data, Position and Material have qualified native implementations. The shared ChessDB 0.4 typed contract and CBVault native annotation inventory, predicates and borrowed visitors are available in the 0.6 candidate. The complete Annotations CLI/dialog and other pages remain future work. Use the [public contract](public-contract-0.6.md) and [migration guide](release-0.6.md); a roadmap proposal is not a supported API.
 
 ## How we decide what a box means
 
@@ -80,7 +80,7 @@ ChessBase's own window quirks are deliberately not reproduced (ADR-009).
 |---|---|---|
 | Sacrifice | ⛔ | ChessBase's look-ahead is not published. The material swing planned for Manoeuvres might later give it an explicit definition |
 
-### Material: independently accepted (PR #16, unreleased consolidation candidate)
+### Material: implemented (PR #16 and 0.6 consolidation)
 
 **Done:**
 - the count boxes Q, R, B, N, P, Minor and Total;
@@ -97,12 +97,12 @@ ChessBase's own window quirks are deliberately not reproduced (ADR-009).
 | Blocked | ⛔ | No reading matched ChessBase's count |
 | Not blocked | ⛔ | The help's two descriptions disagree |
 
-### Annotations: 🔜 planned
+### Annotations: partial native API; CLI page planned
 
 **What it is:** a search over **stored annotations**. It is deterministic,
 because the boxes only check what the annotation file holds.
 
-**Native decoder foundation exists; search semantics are not yet implemented:**
+**Native decoder and qualified shared annotation search foundation exist.** The individual ChessBase UI boxes below still require explicit mappings and evidence:
 - the readers are `cbh/annotations.rs` and `twocbh/annotations.rs`;
 - the type table is `Kind` in `cbvault-format/src/game/annotations/mod.rs`;
 - the payload decoders are in `game/annotations/details.rs`.
@@ -274,9 +274,8 @@ with N to calibrate ❓.
    - Preserve shared canonical board predicates and specialized replay.
    - Check state is computed only when asked, through `wants_checkers`.
 2. **An annotation stage.**
-   - Today a search has two stages: header, then replay of the survivors.
-     It never opens `.cba` / `.2cba`.
-   - The new third stage reads annotations only for the games that survive.
+   - Header-first evaluation and selective native replay are implemented.
+   - Annotation predicates request native annotation facts only when needed.
    - No pointer is known absence of stored annotation facts, not automatic
      rejection: negation and header/replay-only criteria may still match.
    - Unreadable data and unsupported kinds are distinct from absence.
@@ -286,10 +285,7 @@ with N to calibrate ❓.
    - Each page keeps its own window.
    - It stops at the first failure.
    - It stays statically specialised, so unused pages cost nothing.
-4. **Shared typed contracts.** Extend the canonical shared model with P0;
-   the current pin has no annotation search contract. These page names and
-   illustrated query shapes are proposals only. CBVault supplies native facts,
-   P0 owns common contracts, and the contributor owns the search-box logic.
+4. **Shared typed contracts.** Use the existing published ChessDB 0.4 typed query and annotation contracts. Propose additive shared extensions upstream only when an existing contract cannot express the verified semantics. Do not fork the common query types; CBVault supplies native facts and its own execution.
 
 ## Delivery
 

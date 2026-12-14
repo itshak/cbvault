@@ -2,7 +2,7 @@
 
 The `cbvault` CLI inspects, verifies and exports both **classic `.cbh` and modern `.2cbh`** ChessBase databases, probes/verifies **`.ctg` opening books**, and lists/extracts `.cbv` and password-protected `.cbz` archives.
 
-After the 0.6.0 release is published:
+Install the matching 0.6.0 CLI:
 
 ```bash
 cargo install cbvault-cli --version 0.6.0 --locked
@@ -14,7 +14,7 @@ cbvault archive list "Collection.cbv"
 cbvault archive extract "Collection.cbv" ./out --threads 8
 ```
 
-**CTG book commands (available from v0.2.0):**
+**CTG book commands:**
 
 ```sh
 cbvault book info "MyBook.ctg"

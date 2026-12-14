@@ -1,6 +1,6 @@
 # cbvault-chess
 
-Release family: 0.6.0 (planned; current registry release 0.5.0). All CBVault crates must use the same release family.
+Release family: 0.6.0. All CBVault crates must use the same release family.
 
 The sole chess-rules bridge for **classic `.cbh` and modern `.2cbh`** database move records and **`.ctg` opening-book moves**. This MIT-licensed crate converts their move tokens to 16-bit `moves2`, validates legal replay and variations, and emits SAN/FEN/UCI and incremental Polyglot position keys using [`gigachess`](https://crates.io/crates/gigachess).
 

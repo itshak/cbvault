@@ -4,6 +4,18 @@ Thank you for your interest in contributing to **cbvault**! We welcome
 contributions that make this a more correct, more complete and more trustworthy
 reader of ChessBase databases.
 
+## 0.6 contributor entry point
+
+Use the 0.6 release family, ChessDB 0.4.0 and GigaChess 0.5.1. Read the
+[public contract](docs/public-contract-0.6.md), [migration guide](docs/release-0.6.md)
+and [search roadmap](docs/search-roadmap.md). Start with one scoped OpenSpec
+proposal per search page or extension. Preserve the existing public API,
+CLI output and native execution semantics; use capability discovery and typed
+unsupported outcomes, not invented mappings. Do not duplicate shared query or
+chess-rule primitives. Include generated CBH/2CBH fixtures, exact membership
+and witness tests, CLI tests where relevant, paired benchmarks and provenance.
+The contributor contract CI checks compatibility with the release baseline.
+
 ---
 
 ## Before you write any code
@@ -65,8 +77,7 @@ accident. A `Result<T>` you can populate with a plausible value is not an
 implementation.
 
 - If a format detail is not established, **return a typed error or `None`**, and
-  say so in the docs. The 2CBH move codec and the `.cbz` key derivation are both
-  unimplemented for exactly this reason.
+  say so in the docs. This applies especially to rare annotation codes and unverified proprietary field semantics.
 - A layout that is *plausible* but unverified stays marked unknown. A wrong layout
   produces silent corruption, which is strictly worse than a missing one: cbvault
   can refuse to read a record it does not understand, but it cannot refuse to read

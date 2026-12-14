@@ -9,7 +9,7 @@ page by page. If you know where a box is in ChessBase, you can find its
   measurements are in [search.md](search.md).
 - What is done and what is planned: see [search-roadmap.md](search-roadmap.md).
 
-**Release status:** v0.4.0 includes Game data and Position. Material below is available only in the unreleased consolidation candidate; its independent predecessor was qualified, but the new integration requires its own acceptance. Annotations and later pages are proposals.
+**0.6 documentation:** Game data, Position and Material are available in the 0.6 candidate. The shared native Rust API also supports qualified stored-annotation predicates; the full ChessBase Annotations CLI/dialog page is not implemented. Use the matching release and capability discovery. Other pages remain roadmap items.
 
 ## Contents
 
@@ -145,7 +145,7 @@ plies, which skips short-lived positions in the middle of a tactic.
 
 ## Material page
 
-Unreleased candidate only.
+The Material page uses the shared ChessDB 0.4 contract.
 
 Looks for **how many men each side has**, and the shape of the pawns, at some
 point of the main line. The initial board and every post-move board are eligible
@@ -230,7 +230,7 @@ cbvault search db.2cbh --year 2020- --elo 2700- --elo-mode both \
 
 | ChessBase | Status |
 |---|---|
-| **Annotations** page | Planned |
+| **Annotations** page | Partial native Rust API; complete CLI page planned |
 | **Medals** page | Planned |
 | **Manoeuvres** page | Planned |
 | **Strategy** page | Planned, partly (see the roadmap) |

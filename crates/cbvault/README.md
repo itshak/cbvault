@@ -1,6 +1,6 @@
 # cbvault
 
-Release family: 0.6.0 (planned; current registry release 0.5.0). All CBVault crates must use the same release family.
+Release family: 0.6.0. All CBVault crates must use the same release family.
 
 **Read classic `.cbh`, modern `.2cbh` databases and `.ctg` opening books directly from Rust.** This MIT-licensed, read-only library exposes a generation-aware `Database` façade for game metadata, move trees, annotations, PGN export, search and ordered parallel conversion.
 
@@ -16,7 +16,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-**CTG opening books (available from v0.2.0).** Use `cbvault::book::Book::open("MyBook.ctg")`, then `book.probe(&gigachess::Board::startpos())?` for book moves and position statistics, or `book.verify(true)?` to validate all keys, legal moves and child positions. The reader builds its own index without requiring the `.cto` or `.ctb` companion files. See [the public CTG validation results](https://github.com/itshak/cbvault/blob/main/docs/ctg-validation.md) and [the Rustdoc API](https://docs.rs/cbvault/latest/cbvault/book/index.html). The original CTG feature was contributed by [Tulio Vianna](https://github.com/tuliovianna-lab) in [PR #8](https://github.com/itshak/cbvault/pull/8).
+**CTG opening books.** Use `cbvault::book::Book::open("MyBook.ctg")`, then `book.probe(&gigachess::Board::startpos())?` for book moves and position statistics, or `book.verify(true)?` to validate all keys, legal moves and child positions. The reader uses validated native CTO/CTB routing when available, with scan fallback. See [the public CTG validation results](https://github.com/itshak/cbvault/blob/main/docs/ctg-validation.md) and [the Rustdoc API](https://docs.rs/cbvault/latest/cbvault/book/index.html). The original CTG feature was contributed by [Tulio Vianna](https://github.com/tuliovianna-lab) in [PR #8](https://github.com/itshak/cbvault/pull/8).
+
+Version 0.6 uses published ChessDB 0.4.0, ChessDB Exec 0.4.0 and GigaChess 0.5.1. Use typed native queries and logical records through the shared contracts, with optional snapshot-bound prepared opening exploration. See the [migration guide](https://github.com/itshak/cbvault/blob/main/docs/release-0.6.md).
 
 With `GameSink`, select only the mainline moves, position keys and annotations your consumer needs. `convert_parallel` preserves source-game order while processing on multiple workers. Search by headers or replay chess positions without importing the entire database to another format.
 
