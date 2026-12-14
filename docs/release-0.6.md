@@ -52,6 +52,10 @@ nonstandard starts per instance; saturation falls back to reconstruction.
 The exact breaking-API inventory and downstream compile receipts are pending
 qualification; these are adoption requirements, not completion claims.
 
+## Published-version performance
+
+The [direct paired release comparison](performance-0.6.md) measured lower search latency in all 64 configurations, with identical ordered IDs. Median latency fell 24.3%. The strict RSS gate flagged 47 configurations (median relative increase 1.31%, median absolute increase 185 KiB); no adverse latency flags occurred. The release comparison does not replace the separate native microbenchmarks below.
+
 ## Known qualification limitations
 
 Prepared explorers are useful for repeated mapped and selective queries. Until

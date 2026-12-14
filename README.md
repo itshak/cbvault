@@ -32,27 +32,17 @@
 
 Unlike a workflow that requires importing an entire collection into a new database format, **cbvault can read the original files directly**. It is a library and CLI rather than a full chess GUI. The downstream application chooses how to store, index or display the results.
 
-## CBVault 0.6.0 — unified native database contracts
+## CBVault 0.6.0 — faster search, unified architecture
 
-Version 0.6.0 adopts published [ChessDB 0.4.0](https://crates.io/crates/chessdb)
-and [GigaChess 0.5.1](https://crates.io/crates/gigachess). All four packages are [published at version 0.6.0](https://github.com/itshak/cbvault/releases/tag/v0.6.0) on crates.io.
-This is a breaking pre-1.0 update; use version-matched documentation, not
-temporary Git dependencies. Highlights include faster native search and ordered metadata pages, reusable prepared opening exploration, richer shared logical records and a frozen contributor API contract.
+[Version 0.6.0](https://github.com/itshak/cbvault/releases/tag/v0.6.0) is published on crates.io. It is a major step forward for native ChessBase database access: a faster query engine, reusable opening exploration, and a common database contract designed for interoperable chess applications.
 
-See the [migration and release guide](docs/release-0.6.md) and
-[search roadmap](docs/search-roadmap.md).
+- **Faster searches in every tested configuration:** 64/64 paired CLI configurations improved compared with published 0.5.0, with identical ordered result IDs. Median latency across all configurations fell by **24.3%**; combined position and material searches improved by **36.1%**.
+- **Up to about 7× faster repeated opening exploration:** the new optional prepared explorer reuses work across related requests instead of scanning the same database again. See the measured million-game sequences below.
+- **One shared database API, native execution:** [ChessDB 0.4.0](https://crates.io/crates/chessdb) defines typed queries, logical records, capabilities, ordered pagination and cancellation. CBVault keeps its own optimized ChessBase reader and executor, with no required import or intermediate PGN.
+- **Direct binary interoperability:** [GigaChess 0.5.1](https://crates.io/crates/gigachess) supplies the single chess-rules engine, Board96 positions and compact 16-bit moves2. Borrowed, cancellable move and annotation traversal supports native data pipelines.
+- **Correctness and a stable integration target:** corrected modern 2CBH annotation attachments, six-platform qualification of the production implementation, and a frozen 0.6 public API baseline with automated contributor compatibility checks.
 
-
-### Package family
-
-| Package | Role |
-| --- | --- |
-| [cbvault-format](https://crates.io/crates/cbvault-format) | Native byte formats, archive and book decoding |
-| [cbvault-chess](https://crates.io/crates/cbvault-chess) | Native move decoding and GigaChess integration |
-| [cbvault](https://crates.io/crates/cbvault) | Database, query, opening explorer and logical record API |
-| [cbvault-cli](https://crates.io/crates/cbvault-cli) | Command-line application |
-
-The source database is read-only. Prepared opening exploration is optional and uses the ChessDB snapshot-bound contract. See the [public API contract](docs/public-contract-0.6.md) and [migration guide](docs/release-0.6.md) for native integration and contributor requirements.
+This is a breaking pre-1.0 release. See the [migration guide](docs/release-0.6.md), [public API contract](docs/public-contract-0.6.md), and [search roadmap](docs/search-roadmap.md).
 
 ## Get started
 
@@ -122,20 +112,20 @@ See [Rust API documentation](https://docs.rs/cbvault), [CLI crate](https://crate
 
 ## Performance and qualification
 
-### Faster search and opening exploration in 0.6
+### CBVault 0.6.0 vs. 0.5.0 — published release comparison
 
-The 0.6 development program recovered native query throughput while adopting the shared database contract. In a paired CLI benchmark of the near-final implementation (`d730ef5`) versus the historical 0.5 development revision (`e98d8c5`), median latency across the tested configurations fell by:
+| CLI workload | Median latency reduction | Reduction across tested configurations |
+|---|---:|---:|
+| Combined position + material | **36.1%** | 30.6–38.7% |
+| Position | **24.3%** | 18.4–26.1% |
+| Metadata | **23.7%** | 7.2–46.4% |
+| Material | **6.5%** | 1.9–14.3% |
 
-| CLI workload | Median latency reduction |
-|---|---:|
-| Metadata | 21.4% |
-| Material | 27.4% |
-| Position | 14.1% |
-| Combined position + material | 22.7% |
+All 64 configurations improved, with exact ordered-ID parity and no statistically adverse latency flags. The median reduction across configurations was 24.3%. The paired benchmark used the exact published source tags, generated 25,000- and 100,000-game databases, classic CBH and modern 2CBH, mapped and positioned I/O, four workers, two seeds and 30 repetitions per configuration. Median peak RSS increased by 1.31% (185 KiB median absolute increase). Full methodology, raw evidence links and resource trade-offs are in the [release performance report](docs/performance-0.6.md).
 
-[Hosted paired benchmark](https://github.com/itshak/cbvault/actions/runs/49180810882): 25k and 100k records, both native formats, mapped/positioned reads, two seeds, 30 repetitions, four workers, identical ordered IDs. These are development-revision comparisons, not a direct comparison of the two published tags.
+### Prepared opening exploration
 
-**Prepared opening explorer:** repeated opening requests can reuse a snapshot-bound preparation rather than repeat native traversal. On a million-game generated corpus, the 0.6 implementation at `0146b1b` measured:
+Repeated opening requests can reuse a snapshot-bound preparation rather than repeat native traversal. On a million-game generated corpus, the 0.6 implementation at `0146b1b` measured:
 
 | Interactive sequence | Ordinary queries | Prepared (including setup and disposal) | Speedup |
 |---|---:|---:|---:|
@@ -146,7 +136,9 @@ The 0.6 development program recovered native query throughput while adopting the
 
 [Explorer qualification](https://github.com/itshak/cbvault/actions/runs/49159584490). The dense mapped sequences retained about 16 MiB, and the selective sequences about 512 KiB. Preparation is optional and intended for repeated requests, not a guaranteed speedup for single queries.
 
-**Ordered metadata pages:** focused paired native benchmarks of the final performance implementation (`53db757c`) against the pre-unification 0.6 engineering baseline (`aefa31f`):
+### Ordered metadata pages
+
+Focused paired native benchmarks of the final performance implementation (`53db757c`) against the pre-unification 0.6 engineering baseline (`aefa31f`):
 
 | Workload | Measured median latency change |
 |---|---:|
@@ -157,7 +149,7 @@ The 0.6 development program recovered native query throughput while adopting the
 
 Source: [focused Score recovery run 49181424905](https://github.com/itshak/cbvault/actions/runs/49181424905), exact candidate [`53db757c`](https://github.com/itshak/cbvault/commit/53db757c37c918bf07bf147ea8cd08dd3519a87b). Eight paired measurements per workload across four corpus tiers and two seeds; ranges are median paired latency ratios, not throughput guarantees. For complete benchmark boundaries and remaining engineering limitations, see the [0.6 migration and release guide](docs/release-0.6.md#known-qualification-limitations).
 
-The same source passed [six-platform exact archive qualification](https://github.com/itshak/cbvault/actions/runs/49181610656), [contributor API and CLI checks](https://github.com/itshak/cbvault/actions/runs/49181610569) and [live registry rehearsal](https://github.com/itshak/cbvault/actions/runs/49186431878). The published source retains the same production code and dependency lockfile; its final documentation-inclusive archives passed the [live registry rehearsal](https://github.com/itshak/cbvault/actions/runs/49187217737).
+The final performance implementation passed [six-platform exact archive qualification](https://github.com/itshak/cbvault/actions/runs/49181610656), [contributor API and CLI checks](https://github.com/itshak/cbvault/actions/runs/49181610569) and [live registry rehearsal](https://github.com/itshak/cbvault/actions/runs/49186431878). The published source retains the same production code and dependency lockfile; its final documentation-inclusive archives passed the [live registry rehearsal](https://github.com/itshak/cbvault/actions/runs/49187217737).
 
 ### Historical performance
 
@@ -171,13 +163,20 @@ Game Data search was originally contributed by [Tulio Vianna](https://github.com
 | **Archive extraction** | **3,871 / 3,871** members, **3.61 GB** extracted, byte-identical to reference on the tested archive | Verified on the stated reference corpus, not every possible archive |
 | **Classic `.cbh` throughput** | **1.17–1.20× faster** than the MIT `cbformat` reference during like-for-like *verify* benchmarks on a 10-core Apple Silicon machine | A measured classic-CBH workload, **not** a universal speed comparison or a benchmark for 2CBH |
 | **CTG opening books** | Exhaustive checks across nine commercial, Mega-derived, CC0-scale, and controlled `.ctg`/`.cto`/`.ctb` books: **228,697,037 positions** and **232,736,748 decoded moves** with zero bad keys, key mismatches, duplicate keys, illegal/unknown moves, missing children, or missed `.cto`/`.ctb` routes. Controlled full-tree parity matched **212 / 212 (100%)** normalized nodes on `special-ctg-standard-v3` and `special-ctg-coverage-v3`; **338,673 / 339,155 (99.86%)** sampled Mega positions matched eight statistics after CTG symmetry. | Controlled `special-*-v3.ctg` books truncate at ply 33 and exclude `SetUp` games; fourth-piece (`ordinal >= 3`) codes are unobserved, and underpromotions cannot be encoded in parent CTG move bytes. See [independent CTG validation](docs/ctg-validation.md). |
+| **Modern annotation attachment correction (0.6)** | 25,000 paired native games, zero normalized attachment mismatches after correction (previously 512 affected records) | The independent paired corpus does not establish support for every proprietary annotation type |
 | **Platform and correctness** | GitHub CI on **Windows, macOS and Linux**, generated malformed-input tests, fuzz targets, Clippy and example tests | Real proprietary ChessBase oracle data stays local; CI cannot rerun it |
 
 **Known limits (opening books):** `Book` reads `.cto`/`.ctb` natively with automatic fallback to `ScanBook`. `NativeBook` is the explicit directory-only reader. Move symbols, colours, the "Main move"/"Don't play" marks, and common position evaluations are decoded; unknown annotation bits and `raw_tail[1]`/`raw_score` anomalies are exposed raw. Book move encoding omits underpromotions (`0` decoded, `587` underpromotion-only child omissions), and V4 establishes 228 fixed move codes plus a non-fixed overflow marker (0x1f); overflow children are discoverable but not stored continuations. Complete numerical parity on commercial/Mega exports remains bounded where original ChessBase import settings are unavailable.
 
 **Known limits:** cbvault is read-only and does **not** edit/write ChessBase databases, parse PGN as an input format, or provide a GUI. Other real 2CBH corpora, rare native annotations and multimedia, ChessBase-specific GUI/training metadata and real-world Chess960 need further verification. The project remains pre-1.0. For exact comparisons and exclusions, see the [archived 2CBH acceptance report](https://github.com/itshak/cbvault/blob/main/openspec/changes/archive/2026-11-10-native-2cbh-release-hardening/closeout.md).
 
-## Architecture
+## Architecture and package family
+
+CBVault separates native format decoding, chess replay and application-facing database operations. The [ChessDB](https://github.com/forceply/chessdb) contract lets applications share typed query and logical-record interfaces with other native database drivers while each driver retains its storage-specific execution. [ChessDB Exec](https://crates.io/crates/chessdb-exec) supplies reusable execution primitives; it does not require a common storage engine.
+
+- **Native reads:** metadata-first search, selective replay, ordered results and bounded parallel processing.
+- **Interactive applications:** discover capabilities, request exact results and pagination, cancel work, or prepare a snapshot-bound opening explorer for repeated operations.
+- **Direct exchange:** transfer structured logical records with explicit coverage, move trees and supported annotations without serializing them through PGN. PGN remains available as an export format.
 
 | Crate | Responsibility |
 |---|---|
@@ -217,7 +216,7 @@ The libraries are MIT-licensed and separately distributed. You do not need to ad
 
 ## Contributing
 
-Contributions are welcome, especially reproducible format-compatibility reports, small redistributable test fixtures, correctness tests, performance comparisons and documentation. Start with [CONTRIBUTING.md](CONTRIBUTING.md) or [open an issue](https://github.com/itshak/cbvault/issues). Please avoid sharing copyrighted or private database contents; describe the affected format and version and provide a minimal legal fixture where possible.
+The 0.6 public API is frozen for compatible maintenance. Read the [public contract](docs/public-contract-0.6.md) and [migration guide](docs/release-0.6.md) before extending the shared query surface. Contributions are welcome, especially reproducible format-compatibility reports, small redistributable test fixtures, correctness tests, performance comparisons and documentation. Start with [CONTRIBUTING.md](CONTRIBUTING.md) or [open an issue](https://github.com/itshak/cbvault/issues). Please avoid sharing copyrighted or private database contents; describe the affected format and version and provide a minimal legal fixture where possible.
 
 ## More information
 
