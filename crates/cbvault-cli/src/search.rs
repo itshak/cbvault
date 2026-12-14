@@ -229,6 +229,9 @@ fn numeric(field: Field, range: q::Range) -> Result<Expr<RecordAtom>, q::QueryEr
     }))
 }
 impl Criteria {
+    // Query construction runs once per invocation, never once per record.
+    // Keep this phase separate from the measured native execution under LTO.
+    #[inline(never)]
     fn compile(self, material: Option<MaterialArgs>) -> Result<q::Query, q::QueryError> {
         if self.wins_only && self.white.blank() {
             return Err(q::QueryError::Invalid("wins only needs a White player"));

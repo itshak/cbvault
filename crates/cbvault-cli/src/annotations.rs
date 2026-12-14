@@ -95,6 +95,7 @@ impl AnnotationArgs {
     }
 
     /// The page's expression: every filled box must hold.
+    #[inline(never)]
     pub(crate) fn compile(self) -> Result<Expr<RecordAtom>, q::QueryError> {
         if self.whole_word && self.texts.is_empty() {
             return Err(q::QueryError::Invalid("--whole-word needs --annotation-text"));
