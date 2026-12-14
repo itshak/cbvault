@@ -34,10 +34,10 @@ Unlike a workflow that requires importing an entire collection into a new databa
 
 ## CBVault 0.6 — unified native database contracts
 
-The 0.6.0 candidate adopts published [ChessDB 0.4.0](https://crates.io/crates/chessdb)
+Version 0.6.0 adopts published [ChessDB 0.4.0](https://crates.io/crates/chessdb)
 and [GigaChess 0.5.1](https://crates.io/crates/gigachess). See [releases](https://github.com/itshak/cbvault/releases) for availability.
 This is a breaking pre-1.0 update; use version-matched documentation, not
-temporary Git dependencies. The candidate has passed exact archive and contributor-contract qualification. Native performance exceptions remain separately adjudicated; no blanket zero-regression claim is made.
+temporary Git dependencies. The release has passed archive and contributor-contract qualification. The owner accepted the documented residual performance limitations; no blanket zero-regression claim is made.
 
 See the [migration and release guide](docs/release-0.6.md) and
 [search roadmap](docs/search-roadmap.md).
@@ -120,7 +120,7 @@ See [Rust API documentation](https://docs.rs/cbvault), [CLI crate](https://crate
 
 ## Performance and qualification
 
-### CBVault 0.6.0 candidate
+### CBVault 0.6.0
 
 Focused paired native metadata benchmarks against the original baseline, on generated classic CBH and modern 2CBH corpora:
 

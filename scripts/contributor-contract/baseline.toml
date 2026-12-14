@@ -1,6 +1,6 @@
-# Exact proposed 0.6 freeze baseline. Mark accepted only after release disposition.
-revision = "53db757c37c918bf07bf147ea8cd08dd3519a87b"
-status = "provisional"
+# Frozen 0.6 release API baseline, approved by the owner.
+revision = "1833ee88e2c6ceab53e8ad470e2fe2abadc0e4a9"
+status = "accepted"
 api_tool = "cargo-semver-checks 0.52.0"
 api_toolchain = "1.100.0"
 msrv = "1.88.0"

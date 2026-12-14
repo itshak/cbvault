@@ -1,13 +1,12 @@
-# CBVault 0.6 public contract (provisional)
+# CBVault 0.6 public contract
 
-This is the human-oriented inventory, not an accepted API freeze. The
+This is the human-oriented inventory of the frozen 0.6 API contract. The
 machine-readable inventory is the rustdoc JSON produced from each public
 library, with both format feature modes, by contributor-contract.yml. It
 includes signatures, re-exports, traits, associated items, bounds and
 implementations. Its source identity is the candidate SHA; the baseline
 is recorded in scripts/contributor-contract/baseline.toml. No binary ABI
-stability is promised. After qualification, maintainers freeze the exact
-approved baseline; all routine 0.6 maintenance must preserve that contract.
+stability is promised. The owner-approved baseline is the exact qualified release source; all routine 0.6 maintenance must preserve that contract.
 ADR-008 governs deliberately breaking future minor releases.
 
 ## Library surfaces and ownership
