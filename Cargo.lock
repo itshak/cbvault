@@ -104,8 +104,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 [[package]]
 name = "chessdb"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "414dad2a1bce899dd3c95665aa1a43255601736b22d05b665ea32795d511f119"
+source = "git+https://github.com/forceply/chessdb?rev=0c993c1b63f74113b42f4362b8f23f91163e34bc#0c993c1b63f74113b42f4362b8f23f91163e34bc"
 dependencies = [
  "gigachess",
  "serde",
@@ -115,8 +114,7 @@ dependencies = [
 [[package]]
 name = "chessdb-conformance"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4f18927bac090b9e799236d9689ad2971c7871d55e55cf2ab738d54f5c44d5f0"
+source = "git+https://github.com/forceply/chessdb?rev=0c993c1b63f74113b42f4362b8f23f91163e34bc#0c993c1b63f74113b42f4362b8f23f91163e34bc"
 dependencies = [
  "chessdb",
 ]
@@ -124,8 +122,7 @@ dependencies = [
 [[package]]
 name = "chessdb-exec"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f5621c91bc37b9afe07a6db670b26c59b5fae70af28036591ce9cf7d5c356d3a"
+source = "git+https://github.com/forceply/chessdb?rev=0c993c1b63f74113b42f4362b8f23f91163e34bc#0c993c1b63f74113b42f4362b8f23f91163e34bc"
 dependencies = [
  "chessdb",
  "gigachess",
