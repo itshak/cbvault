@@ -1,0 +1,71 @@
+name: Agent 5 combined material historical CLI qualification
+on:
+  push:
+    branches: [research/agent5-pr22-material-control]
+permissions:
+  contents: read
+jobs:
+  correctness:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 9746d387c0149cd82c2543f42da4f202e6fd5f81
+          persist-credentials: false
+      - run: rustup toolchain install 1.88.0 --profile minimal
+      - run: cargo +1.88.0 test --locked -p cbvault-cli
+      - run: cargo +1.88.0 test --locked -p cbvault --test query_material_shared --test query_annotations_shared --test query_game_data --test query_position
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [smoke, rich]
+    env:
+      CORPUS_TIER: ${{ matrix.tier }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: bf1f852e55857d2356bbeacfb3fdd33ae629f3b4
+          path: base-src
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d5ff8cbac738c5e7fb8ca7b6aa7386cc32713869
+          path: previous-src
+          persist-credentials: false
+      - run: rustup toolchain install 1.88.0 --profile minimal
+      - name: Fetch and verify existing public corpus
+        run: |
+          set -euo pipefail
+          read -r stem sha url < <(python3 -c 'import json; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][__import__("os").environ["CORPUS_TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          mkdir -p "$RUNNER_TEMP/evidence"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > "$RUNNER_TEMP/evidence/member-hashes.json"
+          python3 - <<'PY'
+          import json, os, pathlib
+          m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][__import__("os").environ["CORPUS_TIER"]]
+          assert json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"evidence/member-hashes.json").read_text()) == m["members"]
+          PY
+      - name: Build unchanged main and exact PR-only candidate
+        run: |
+          set -euo pipefail
+          cargo +1.88.0 build --locked --release -p cbvault-cli --manifest-path base-src/Cargo.toml --target-dir "$RUNNER_TEMP/A"
+          cargo +1.88.0 build --locked --release -p cbvault-cli --manifest-path previous-src/Cargo.toml --target-dir "$RUNNER_TEMP/P"
+          cargo +1.88.0 build --locked --release -p cbvault-cli --target-dir "$RUNNER_TEMP/R"
+          cp base-src/Cargo.lock "$RUNNER_TEMP/evidence/A.lock"
+          cp previous-src/Cargo.lock "$RUNNER_TEMP/evidence/P.lock"
+          cp Cargo.lock "$RUNNER_TEMP/evidence/R.lock"
+          { git rev-parse HEAD; git -C base-src rev-parse HEAD; git -C previous-src rev-parse HEAD; rustc +1.88.0 -Vv; lscpu; sha256sum "$RUNNER_TEMP/A/release/cbvault" "$RUNNER_TEMP/P/release/cbvault" "$RUNNER_TEMP/R/release/cbvault"; } > "$RUNNER_TEMP/evidence/environment.txt"
+      - name: Paired exact ordered-ID latency and RSS gate
+        run: |
+          python3 scripts/bench-corpus/review-cli-four-arm.py --base "$RUNNER_TEMP/A/release/cbvault" --previous "$RUNNER_TEMP/P/release/cbvault" --head "$RUNNER_TEMP/R/release/cbvault" --fixtures "$RUNNER_TEMP/native" --tier "$CORPUS_TIER" --seed 20261214 --report "$RUNNER_TEMP/evidence/paired.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: combined-material-${{ matrix.tier }}
+          path: ${{ runner.temp }}/evidence/
