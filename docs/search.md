@@ -4,6 +4,8 @@
 **Position** pages of ChessBase's search dialog, combined, over a raw classic
 (`.cbh`) or 2CBH (`.2cbh`) database. `cbvault search` is the same query from the command line.
 
+A task-oriented guide for command-line users is in [search-guide.md](search-guide.md); what is done and planned for the remaining dialog pages is in [search-roadmap.md](search-roadmap.md).
+
 ```rust,no_run
 use cbvault::bridge::{Database, Range};
 use cbvault::query::{EloMode, EloQuery, GameDataQuery, PlayerName, search};
