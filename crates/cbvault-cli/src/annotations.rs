@@ -147,13 +147,10 @@ fn nag(symbol: &str) -> Option<u16> {
             .flatten()
             .filter(|&n| n != 0);
     }
+    if let Some(n) = q::annotation::move_quality_nag(symbol) {
+        return Some(n);
+    }
     Some(match symbol {
-        "!" => 1,
-        "?" => 2,
-        "!!" => 3,
-        "??" => 4,
-        "!?" => 5,
-        "?!" => 6,
         "=" => 10,
         "∞" => 13,
         "+=" | "⩲" => 14,

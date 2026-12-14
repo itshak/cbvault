@@ -46,3 +46,9 @@ todo = "warn"
 lto = "fat"
 codegen-units = 1
 panic = "abort"
+
+# Research only: isolated exact shared annotation control, never a publication manifest.
+[patch.crates-io]
+chessdb = { git = "https://github.com/forceply/chessdb", rev = "ef232632366015ea5b7051640f2d91eb446d2b6e" }
+chessdb-exec = { git = "https://github.com/forceply/chessdb", rev = "ef232632366015ea5b7051640f2d91eb446d2b6e" }
+chessdb-conformance = { git = "https://github.com/forceply/chessdb", rev = "ef232632366015ea5b7051640f2d91eb446d2b6e" }
