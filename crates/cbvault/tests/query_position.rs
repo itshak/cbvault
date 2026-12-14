@@ -1358,3 +1358,34 @@ fn exact_castling_free_variant_identity_is_native_in_both_generations() {
         }
     }
 }
+
+#[test]
+fn explorer_impossible_target_does_not_hide_reached_corruption() {
+    use cbvault::query::{NativeQuerySession, contracts as q};
+    use cbvault_chess::movetable::{Color as MColor, Piece as MPiece};
+    // The initial position is impossible to revisit after e4, but its
+    // first occurrence still needs a validated continuation. For d4 the
+    // missing white e-pawn on e2 proves impossibility after e4; nevertheless
+    // the later illegal queen move must still be reported by the explorer.
+    let mut board = Board::startpos();
+    let mut words = twocbh::words(&mut board, "e2e4 e7e5 g1f3 b8c6 f1c4");
+    words.push(twocbh::quiet(MColor::Black, MPiece::Queen, "d8", "d1"));
+    words.push(0xffff);
+    let temp = twocbh_words_db("explorer_probe_reached_error", &[words]);
+    for mode in [cbvault::bridge::ReadMode::MappedPreferred, cbvault::bridge::ReadMode::Positioned] {
+        let db = Database::open_with_mode(temp.base(), mode).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
+        let selection = q::Query::new(q::Expr::True);
+        let target = q::ExactPosition::from_board(
+            &gigachess::fen::parse_fen("rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1").unwrap(),
+        );
+        let cancel = q::Cancellation::default();
+        assert!(matches!(session.opening_count(&selection, &target, cancel), Err(NativeQueryError::Database(_))));
+        assert!(matches!(
+            session.prepare_opening(&selection, &target, chessdb::read::OpeningPreparationLimits::default(), cancel),
+            Err(NativeQueryError::Database(_))
+        ));
+        let root = q::ExactPosition::from_board(&Board::startpos());
+        assert_eq!(session.opening_count(&selection, &root, cancel).unwrap(), 1);
+    }
+}

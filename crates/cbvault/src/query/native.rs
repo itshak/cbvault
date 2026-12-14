@@ -1814,6 +1814,7 @@ impl<'db> NativeQuerySession<'db> {
         let header_expr = NativeHeaderExpr::try_new(self.db, &selection, &caps, cancel)?;
         let mut values =
             if header_expr.is_none() { Some(HeaderValues::new(self.db, &selection, cancel)?) } else { None };
+        let probe = chessdb_exec::query::ExactPositionProbe::new(target);
         let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
         let mut header_bytes = Vec::new();
         let cancelled = || cancel.check().is_err();
@@ -1834,7 +1835,15 @@ impl<'db> NativeQuerySession<'db> {
                             false
                         };
                         if header_matches {
-                            let mut sink = OpeningSink { target, cancel, last: None, found: None, done: false, ply: 0 };
+                            let mut sink = OpeningSink {
+                                probe: probe.state(),
+                                cancel,
+                                pending: false,
+                                impossible: false,
+                                found: None,
+                                done: false,
+                                ply: 0,
+                            };
                             replay.walk_with_start(h, &mut sink, OpeningSink::start)?;
                             cancel.check()?;
                             sink.terminal();
@@ -1948,6 +1957,7 @@ impl<'db> NativeQuerySession<'db> {
         let header_expr =
             NativeHeaderExpr::try_new(self.db, &query.clone().with_sort(q::Sort::Id), &self.capabilities(), cancel)?;
         let mut values = if header_expr.is_none() { Some(HeaderValues::new(self.db, query, cancel)?) } else { None };
+        let probe = chessdb_exec::query::ExactPositionProbe::new(target);
         let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
         let mut header_bytes = Vec::new();
         let cancelled = || cancel.check().is_err();
@@ -1971,7 +1981,15 @@ impl<'db> NativeQuerySession<'db> {
                             false
                         };
                         if matches_header {
-                            let mut sink = OpeningSink { target, cancel, last: None, found: None, done: false, ply: 0 };
+                            let mut sink = OpeningSink {
+                                probe: probe.state(),
+                                cancel,
+                                pending: false,
+                                impossible: false,
+                                found: None,
+                                done: false,
+                                ply: 0,
+                            };
                             replay.walk_with_start(h, &mut sink, OpeningSink::start)?;
                             cancel.check()?;
                             sink.terminal();
@@ -2227,34 +2245,54 @@ use gigachess::Board;
 /// Native decoder feeds the shared evaluator at each pre-move endpoint.
 /// The terminal endpoint is emitted on resume/end, including empty lines.
 // The outer Option distinguishes no occurrence from a terminal occurrence.
+// Reachability suppresses comparisons, never native validation. An impossible
+// target must not hide a corrupt move which the old explorer would reach.
 struct OpeningSink<'a, 'c> {
-    target: &'a q::ExactPosition,
+    probe: chessdb_exec::query::ExactPositionProbeState<'a>,
     cancel: q::Cancellation<'c>,
-    last: Option<Board>,
+    pending: bool,
+    impossible: bool,
     found: Option<(u32, Option<u16>)>,
     ply: u32,
     done: bool,
 }
 impl OpeningSink<'_, '_> {
+    #[inline]
+    fn observe(&mut self, b: &Board) {
+        use chessdb_exec::query::ExactProbeResult::*;
+        if !self.impossible {
+            match self.probe.observe_board(b) {
+                Match => self.pending = true,
+                Impossible => self.impossible = true,
+                Continue => {}
+            }
+        }
+    }
     fn start(&mut self, b: &Board) -> bool {
-        self.last = Some(*b);
+        self.observe(b);
         self.stopped()
     }
     fn terminal(&mut self) {
-        if !self.done && self.found.is_none() && self.last.as_ref().is_some_and(|b| self.target.holds(b)) {
+        if !self.done && self.found.is_none() && self.pending {
             self.found = Some((self.ply, None));
         }
     }
 }
 impl MoveSink for OpeningSink<'_, '_> {
+    #[inline]
     fn play(&mut self, b: &Board, mv: u16, _: bool) {
-        if self.target.holds(b) {
+        if self.pending {
             self.found = Some((self.ply, Some(mv)));
+        } else if !self.impossible {
+            self.probe.advance_move(b, mv);
         }
     }
+    #[inline]
     fn played(&mut self, b: &Board) {
         self.ply += 1;
-        self.last = Some(*b);
+        if self.found.is_none() {
+            self.observe(b);
+        }
     }
     fn branch(&mut self) {}
     fn resume(&mut self) {
