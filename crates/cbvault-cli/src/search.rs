@@ -62,11 +62,6 @@ The count and timings go to stderr; the matches (or --json) to stdout. --limit
 caps the listed matches (default 50, 0 = all); --pgn writes every match as PGN.
 --ids-only omits metadata; text output is one ID per line with JSON statistics on stderr.";
 
-/// The help printed with errors: the main pages, then the "Annotations" page.
-fn usage() -> String {
-    format!("{USAGE}\n\n{}", crate::annotations::USAGE)
-}
-
 // Parser-local state only. No second database query API or evaluator.
 #[derive(Default)]
 struct PlayerPattern {
@@ -553,9 +548,9 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             "--json" => json = true,
             "--ids-only" => ids_only = true,
             "--no-mmap" => read_mode = ReadMode::Positioned,
-            other if other.starts_with('-') => return Err(format!("unknown option {other:?}\n\n{}", usage()).into()),
+            other if other.starts_with('-') => return Err(format!("unknown option {other:?}\n\n{USAGE}").into()),
             other if db_path.is_none() => db_path = Some(other.to_owned()),
-            _ => return Err(usage().into()),
+            _ => return Err(USAGE.into()),
         }
     }
     if let Some(numbering) = numbering {
@@ -579,7 +574,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
     if ids_only && pgn.is_some() {
         return Err("--ids-only cannot be combined with --pgn".into());
     }
-    let db = Database::open_with_mode(db_path.ok_or_else(usage)?, read_mode)?;
+    let db = Database::open_with_mode(db_path.ok_or(USAGE)?, read_mode)?;
     let t0 = Instant::now();
     let query = query.compile(material_page)?;
     let context = cbvault::bridge::SearchContext::new(threads)?;

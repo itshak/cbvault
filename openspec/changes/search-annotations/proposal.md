@@ -29,8 +29,8 @@ shared API.
 
 ## Boxes that this change does not map
 
-They need facts the published contract cannot express. Each is refused with a
-typed unsupported error, and is proposed to `forceply/chessdb` first if wanted:
+They need facts the published contract cannot express. Unsupported boxes are refused with typed unsupported errors; malformed symbol
+and text arguments are invalid. Missing shared semantics are proposed to `forceply/chessdb` first if wanted:
 
 - **Critical position by phase** (opening / middlegame / endgame): the shared
   `Kind::CriticalPosition` has no phase value. `--annotations critical` maps
@@ -53,10 +53,11 @@ typed unsupported error, and is proposed to `forceply/chessdb` first if wanted:
 - The few points the help leaves open are checked against ChessBase on a
   licensed local Mega Database 2026: the contributor ran five searches in the
   ChessBase GUI and recorded the totals. CBVault runs the same queries on the
-  same snapshot; every difference is then classified record by record from
-  the CBVault ID list, rather than accepted as a matching total. The resolved
-  cases are rebuilt as synthetic CBH/2CBH fixtures for the tests; no database
-  content is committed.
+  same snapshot; the contributor inspected selected discrepancies. An independent
+  local audit reproduced the CBVault aggregate totals and scope/colour set
+  relationships, but did not independently reproduce ChessBase GUI membership
+  or classify every discrepancy. Synthetic CBH/2CBH fixtures exercise the
+  documented semantics; no licensed database content is committed.
 - Checked this way: the whole-word boundary, whether "Include lines in
   search" changes the annotation search, whether "Colours" means squares,
   arrows or either, and whether ticked boxes combine with AND.

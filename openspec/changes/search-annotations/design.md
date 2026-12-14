@@ -35,7 +35,7 @@ Refused with `unsupported --annotations box`: `critical-opening`,
 `search --help` is part of the 0.6 CLI contract
 (`scripts/contributor-contract/cli.py` compares it byte for byte), so it is
 unchanged. `search --help annotations` prints the new options, and the
-usage shown after an argument error lists both.
+legacy usage shown after an argument error remains unchanged.
 
 ## Symbol parsing
 

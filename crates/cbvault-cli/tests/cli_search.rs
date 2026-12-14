@@ -472,3 +472,22 @@ fn annotation_eligibility_excludes_deleted_and_guiding_text() {
         }
     }
 }
+
+#[test]
+fn legacy_error_usage_remains_byte_identical_to_help() {
+    let run = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_cbvault")).args(args).output().unwrap();
+    let help = run(&["search", "--help"]);
+    assert!(help.status.success());
+    let usage = String::from_utf8(help.stdout).unwrap();
+    for (args, prefix) in [
+        (&["search"][..], ""),
+        (&["search", "--unknown-legacy-flag"][..], "unknown option \"--unknown-legacy-flag\"\n\n"),
+        (&["search", "first", "second"][..], ""),
+    ] {
+        let out = run(args);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        let error = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(error, format!("error: {prefix}{usage}"));
+    }
+}
