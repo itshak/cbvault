@@ -34,17 +34,17 @@ Unlike a workflow that requires importing an entire collection into a new databa
 
 ## Release status and integration
 
-The current published release is [0.5.0](https://github.com/itshak/cbvault/releases/tag/v0.5.0),
-using the ChessDB 0.2 contract. The next breaking minor release (proposed 0.6.0)
-will adopt the ChessDB 0.3 contract after exact correctness, performance,
-resource and package qualification. It is not yet published.
-Use version-matched documentation and do not depend on temporary experiment branches
-for stable application or contributor integration. See the [search roadmap](docs/search-roadmap.md)
-for planned extensions; not all ChessBase search pages are implemented.
+**Current crates.io release:** [CBVault 0.5.0](https://github.com/itshak/cbvault/releases/tag/v0.5.0), using ChessDB 0.2 and GigaChess 0.4.1.
+
+**Next release: CBVault 0.6.0.** The qualified native candidate adopts the published [ChessDB 0.4.0](https://crates.io/crates/chessdb) contract, optional [ChessDB Exec](https://crates.io/crates/chessdb-exec) algorithms and [GigaChess 0.5.1](https://crates.io/crates/gigachess). All four candidate package archives passed the [live registry rehearsal](https://github.com/itshak/cbvault/actions/runs/49186431878). CBVault 0.6.0 is not yet published.
+
+The migration standardizes typed queries, logical records, capability discovery, pagination, cancellation and owned prepared opening exploration across native database backends. CBVault retains direct native ChessBase access, its own optimized execution and the canonical Board96/moves2 representation. No intermediate PGN or imported database is required.
+
+See the [0.6 migration guide](https://github.com/itshak/cbvault/blob/53db757c37c918bf07bf147ea8cd08dd3519a87b/docs/release-0.6.md), [public contract](https://github.com/itshak/cbvault/blob/53db757c37c918bf07bf147ea8cd08dd3519a87b/docs/public-contract-0.6.md) and [search roadmap](docs/search-roadmap.md). The 0.6 contract is a breaking pre-1.0 update. Use version-matched releases for applications and contributors.
 
 ## Get started
 
-Requires **Rust 1.88+**.
+Requires **Rust 1.88+**. These commands install the current published release.
 
 ```bash
 cargo add cbvault@0.5.0
@@ -82,7 +82,7 @@ cbvault search "MyDatabase.2cbh" --look-for "Bh7 kg8" --mirror h --result 1-0
 
 The same database commands also work with classic `.cbh` files; archive commands accept `.cbz` with `--password`. The CLI can emit machine-readable JSON and redirect PGN to stdout.
 
-**CTG opening books are supported from v0.2.0.** Probe a position, inspect its moves and result/rating statistics, or verify the book's keys, move decoding and child positions:
+**CTG opening books are supported.** Probe a position, inspect its moves and result/rating statistics, or verify the book's keys, move decoding and child positions:
 
 ```bash
 cbvault book info "MyBook.ctg"
@@ -106,22 +106,26 @@ cbvault book verify "MyBook.ctg" --children --json
 
 See [Rust API documentation](https://docs.rs/cbvault), [CLI crate](https://crates.io/crates/cbvault-cli), and the [consumer API guide](https://github.com/itshak/cbvault/blob/main/docs/bridge.md).
 
-## v0.3 search performance
+## Performance and qualification
 
-Game Data search was originally contributed by [Tulio Vianna](https://github.com/tuliovianna-lab) in [PR #9](https://github.com/itshak/cbvault/pull/9). The integrated version adds reusable query/page plans, Unicode normalization, positioned I/O support, specialized header predicates and faster ending replay.
+### CBVault 0.6.0 candidate
 
-Median speedups from [cross-platform CI run 46332645439](https://github.com/itshak/cbvault/actions/runs/46332645439) on generated databases (candidate `f7822cd`):
+Focused paired native metadata benchmarks against the original baseline, on generated classic CBH and modern 2CBH corpora:
 
-| Workload | Linux | macOS | Windows |
-|---|---:|---:|---:|
-| No-match search | 13.68× | 12.62× | 12.26× |
-| Name search | 3.15× | 2.74× | 2.55× |
-| Combined search | 5.91× | 3.51× | 8.09× |
-| Checkmate search | 5.10× | 6.80× | 5.88× |
-| Bridge IDs | 2.17× | 2.23× | 2.13× |
-| Bridge pagination | 2.20× | 2.01× | 1.95× |
+| Workload | Measured median latency change |
+|---|---:|
+| Classic CBH Score | 48.9–68.3% lower |
+| Classic CBH Date | 39.1% lower to 0.3% higher |
+| Modern 2CBH Score | 0.8% lower to 1.7% higher |
+| Modern 2CBH Date | 8.1–13.4% lower |
 
-Ratios are medians of per-configuration speedups (reciprocal median latency ratio across equivalent configurations); new queries compare with original PR #9, existing bridge operations with pre-integration v0.3. Linux uses 20k/100k/1M records and seven samples, macOS/Windows use 20k and 41 samples; both I/O modes and 1/4 workers. These are not general speed guarantees or claims of superiority to ChessBase itself. See [v0.3 release validation](docs/v03-release-validation.md) for private results, remaining timing variability and unverified ChessBase semantics.
+Source: [focused Score recovery run 49181424905](https://github.com/itshak/cbvault/actions/runs/49181424905), exact candidate [`53db757c`](https://github.com/itshak/cbvault/commit/53db757c37c918bf07bf147ea8cd08dd3519a87b). Eight paired measurements per workload across four corpus tiers and two seeds; ranges are median paired latency ratios, not throughput guarantees. Four modern Score timing cells were adverse under the strict statistical gate; the full historical performance and resource qualification is not uniformly green. No claim of universal acceleration or zero regressions is made.
+
+The same source passed [six-platform exact archive qualification](https://github.com/itshak/cbvault/actions/runs/49181610656), [contributor API and CLI checks](https://github.com/itshak/cbvault/actions/runs/49181610569) and [live registry rehearsal](https://github.com/itshak/cbvault/actions/runs/49186431878). These results apply to the candidate, not the published 0.5.0 release.
+
+### Historical performance
+
+Game Data search was originally contributed by [Tulio Vianna](https://github.com/tuliovianna-lab) in [PR #9](https://github.com/itshak/cbvault/pull/9). Earlier v0.3 search acceleration and cross-platform results remain documented in [v0.3 release validation](docs/v03-release-validation.md) and [run 46332645439](https://github.com/itshak/cbvault/actions/runs/46332645439). Those measurements are historical, not current release benchmarks.
 
 ## Verification: measured, not assumed
 
@@ -157,11 +161,12 @@ CBVault uses GigaChess Rust for legal move replay and moves2 conversion rather t
 | [GigaChess JS/TS](https://github.com/itshak/gigachess) | Pure JavaScript/TypeScript chess rules, move generation and game replay in browsers or Node.js |
 | [GigaChess Rust](https://github.com/itshak/gigachess-rs) | Native chess rules, legal move generation and high-throughput game replay |
 | [GigaBoard](https://github.com/itshak/gigaboard) | Accessible, high-performance React chessboard UI |
+| [ChessDB](https://github.com/forceply/chessdb) | Shared typed search and logical database contracts, with optional execution and conformance crates |
 | **CBVault (this library)** | Read ChessBase databases and opening books, search games and export PGN |
 
 Board96 v1 is a canonical 96-byte little-endian position format shared by GigaChess JS/TS and Rust, alongside the 16-bit `moves2` encoding. A web or desktop frontend and a Rust backend can exchange compatible positions using the checked binary codecs instead of repeatedly formatting and parsing FEN. This is a wire-format contract, not a guarantee about JavaScript object size, native memory layout, network latency or compatibility with older releases.
 
-All four projects are MIT-licensed and separately distributed. You do not need to adopt the entire stack; each package brings only its own dependencies.
+The libraries are MIT-licensed and separately distributed. You do not need to adopt the entire stack; each package brings only its own dependencies.
 
 ## Provenance and license — important
 
@@ -183,13 +188,6 @@ Contributions are welcome, especially reproducible format-compatibility reports,
 [API guide](https://github.com/itshak/cbvault/blob/main/docs/bridge.md) · [CTG validation](docs/ctg-validation.md) · [Format specifications](https://github.com/itshak/cbvault/blob/main/SPEC.md) · [2CBH research and limitations](https://github.com/itshak/cbvault/blob/main/docs/format-spec-2cbh.md) · [Performance/codec reference](https://github.com/itshak/cbvault/blob/main/docs/cbv-reference.md) · [Changelog](https://github.com/itshak/cbvault/blob/main/CHANGELOG.md) · [Contributing](https://github.com/itshak/cbvault/blob/main/CONTRIBUTING.md)
 
 Development plans: [roadmap](docs/roadmap.md), [public benchmark corpus](docs/benchmark-corpus.md), and [deferred write support](docs/future-write-support.md).
-
-### Unreleased development candidate
-
-The released v0.4.0 supports Game data and Position. The coordinated native
-branch adds independently accepted Material semantics and experimental shared
-query operations, subject to consolidation qualification. See the [user guide](docs/search-guide.md),
-[roadmap](docs/search-roadmap.md) and [developer migration notes](docs/coordinated-native-consolidation.md).
 
 ## ForcePly ecosystem
 
