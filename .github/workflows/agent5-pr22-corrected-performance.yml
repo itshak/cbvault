@@ -1,0 +1,55 @@
+name: Agent 5 corrected PR-only historical performance
+on:
+  push:
+    branches: [research/agent5-pr22-corrected-performance]
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [smoke, rich]
+    env:
+      CORPUS_TIER: ${{ matrix.tier }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: b2e31a793ad95d6a2f7e187235298887840e35ac
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: bf1f852e55857d2356bbeacfb3fdd33ae629f3b4
+          path: base-src
+          persist-credentials: false
+      - run: rustup toolchain install 1.88.0 --profile minimal
+      - name: Fetch and verify existing public corpus
+        run: |
+          set -euo pipefail
+          read -r stem sha url < <(python3 -c 'import json; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][__import__("os").environ["CORPUS_TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          mkdir -p "$RUNNER_TEMP/evidence"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > "$RUNNER_TEMP/evidence/member-hashes.json"
+          python3 - <<'PY'
+          import json, os, pathlib
+          m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][__import__("os").environ["CORPUS_TIER"]]
+          assert json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"evidence/member-hashes.json").read_text()) == m["members"]
+          PY
+      - name: Build unchanged main and exact PR-only candidate
+        run: |
+          set -euo pipefail
+          cargo +1.88.0 build --locked --release -p cbvault-cli --manifest-path base-src/Cargo.toml --target-dir "$RUNNER_TEMP/A"
+          cargo +1.88.0 build --locked --release -p cbvault-cli --target-dir "$RUNNER_TEMP/B"
+          cp base-src/Cargo.lock "$RUNNER_TEMP/evidence/A.lock"
+          cp Cargo.lock "$RUNNER_TEMP/evidence/B.lock"
+          { git rev-parse HEAD; git -C base-src rev-parse HEAD; rustc +1.88.0 -Vv; lscpu; sha256sum "$RUNNER_TEMP/A/release/cbvault" "$RUNNER_TEMP/B/release/cbvault"; } > "$RUNNER_TEMP/evidence/environment.txt"
+      - name: Paired exact ordered-ID latency and RSS gate
+        run: |
+          python3 scripts/bench-corpus/review-cli-paired.py --base "$RUNNER_TEMP/A/release/cbvault" --head "$RUNNER_TEMP/B/release/cbvault" --fixtures "$RUNNER_TEMP/native" --tier "$CORPUS_TIER" --seed 20261214 --report "$RUNNER_TEMP/evidence/paired.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: corrected-pr22-performance-${{ matrix.tier }}
+          path: ${{ runner.temp }}/evidence/
