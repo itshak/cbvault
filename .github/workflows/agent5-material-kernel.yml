@@ -1,0 +1,84 @@
+name: Agent 5 material-only kernel four-arm screen
+on:
+  push:
+    branches: [research/agent5-material-kernel]
+permissions:
+  contents: read
+jobs:
+  native-correctness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 151c7921b1f43081a1efdf7d395901cbfe52a814
+          persist-credentials: false
+      - run: rustup toolchain install 1.88.0 --profile minimal
+      - run: cargo +1.88.0 test --locked -p cbvault --test query_position --test query_game_data --test query_annotations_shared --test query_material_shared
+  rich:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: bf1f852e55857d2356bbeacfb3fdd33ae629f3b4
+          path: base-src
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d64e450ae9c25bccf80a100911675dec74285207
+          path: dep-src
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: forceply/chessdb
+          ref: 0c993c1b63f74113b42f4362b8f23f91163e34bc
+          path: shared-harness
+          persist-credentials: false
+      - run: rustup toolchain install 1.88.0 --profile minimal
+      - name: Recover exact shared harness and verified rich corpus
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/evidence"
+          read -r stem sha url < <(python3 -c 'import json; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"]["rich"]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > "$RUNNER_TEMP/evidence/member-hashes.json"
+          python3 - <<'PY'
+          import json, os, pathlib
+          m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"]["rich"]
+          assert json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"evidence/member-hashes.json").read_text()) == m["members"]
+          PY
+          for tree in . base-src dep-src; do
+            cp shared-harness/ci/cbvault-execution-worker.rs "$tree/crates/cbvault/examples/agent5_shared_execution.rs"
+            cp shared-harness/ci/cbvault-first-hit-worker.rs "$tree/crates/cbvault/examples/agent5_shared_explorer.rs"
+          done
+          { git rev-parse HEAD; git -C base-src rev-parse HEAD; git -C dep-src rev-parse HEAD; git -C shared-harness rev-parse HEAD; rustc +1.88.0 -Vv; lscpu; sha256sum shared-harness/ci/cbvault-{execution,first-hit}-{worker.rs,screen.py}; } > "$RUNNER_TEMP/evidence/environment.txt"
+          cp base-src/Cargo.lock "$RUNNER_TEMP/evidence/A.lock"
+          cp dep-src/Cargo.lock "$RUNNER_TEMP/evidence/B.lock"
+          cp Cargo.lock "$RUNNER_TEMP/evidence/R.lock"
+      - name: Build identical workloads for each immutable dependency arm
+        run: |
+          set -euo pipefail
+          cargo +1.88.0 build --locked --release -p cbvault --example agent5_shared_execution --example agent5_shared_explorer --manifest-path base-src/Cargo.toml --target-dir "$RUNNER_TEMP/A"
+          cargo +1.88.0 build --locked --release -p cbvault --example agent5_shared_execution --manifest-path dep-src/Cargo.toml --target-dir "$RUNNER_TEMP/B"
+          cargo +1.88.0 build --locked --release -p cbvault --example agent5_shared_execution --target-dir "$RUNNER_TEMP/R"
+          sha256sum "$RUNNER_TEMP/"{A,B,R}/release/examples/agent5_shared_execution >> "$RUNNER_TEMP/evidence/environment.txt"
+      - name: Four-arm native execution diagnostic
+        run: |
+          python3 - <<'PY2'
+          from pathlib import Path
+          p=Path("shared-harness/ci/cbvault-execution-screen.py")
+          s=p.read_text().replace("'a','a2','b','fixtures'", "'a','a2','b','r','fixtures'").replace("('A','A2','B')", "('A','A2','B','R')").replace("paired_B_over_A_ci=ci(times['A'],times['B']),", "paired_B_over_A_ci=ci(times['A'],times['B']),paired_R_over_B_ci=ci(times['B'],times['R']),paired_R_over_A_ci=ci(times['A'],times['R']),")
+          assert "'R'" in s and "paired_R_over_B_ci" in s
+          p.write_text(s)
+          PY2
+          sha256sum shared-harness/ci/cbvault-execution-screen.py >> "$RUNNER_TEMP/evidence/environment.txt"
+          python3 shared-harness/ci/cbvault-execution-screen.py --a "$RUNNER_TEMP/A/release/examples/agent5_shared_execution" --a2 "$RUNNER_TEMP/A/release/examples/agent5_shared_execution" --b "$RUNNER_TEMP/B/release/examples/agent5_shared_execution" --r "$RUNNER_TEMP/R/release/examples/agent5_shared_execution" --fixtures "$RUNNER_TEMP/native" --manifest scripts/bench-corpus/native-manifest.json --tier rich --samples 30 --out "$RUNNER_TEMP/evidence/execution"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: material-kernel-evidence
+          path: ${{ runner.temp }}/evidence/
