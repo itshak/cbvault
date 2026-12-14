@@ -79,7 +79,8 @@ fn main() -> ExitCode {
             if args.iter().any(|a| a == "--help" || a == "-h") {
                 // `search --help` stays byte-identical to the 0.6 contract; the
                 // "Annotations" page has its own topic: `search --help annotations`.
-                if args.iter().any(|a| a == "annotations") {
+                if matches!(args.as_slice(), [flag, topic] if (flag == "--help" || flag == "-h") && topic == "annotations")
+                {
                     println!("{}", annotations::USAGE);
                 } else {
                     println!("{}", search::USAGE);

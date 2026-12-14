@@ -59,8 +59,12 @@ impl AnnotationArgs {
         Ok(())
     }
 
-    pub(crate) fn boxes(&mut self, text: &str) -> Result<(), String> {
-        for item in text.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+    pub(crate) fn boxes(&mut self, text: &str) -> Result<(), Box<dyn std::error::Error>> {
+        // Do not turn an empty or malformed restriction into an unrestricted search.
+        for item in text.split(',').map(str::trim) {
+            if item.is_empty() {
+                return Err(q::QueryError::Invalid("empty --annotations box").into());
+            }
             let presence = match item {
                 "colours" | "colors" => PresenceBox::Colours,
                 "training" => PresenceBox::Kind(Kind::Training),
@@ -70,18 +74,14 @@ impl AnnotationArgs {
                 "critical" => PresenceBox::Kind(Kind::CriticalPosition),
                 "any-text" => PresenceBox::Kind(Kind::Text),
                 "any-symbols" => PresenceBox::Kind(Kind::Symbol),
-                "critical-opening"
-                | "critical-middlegame"
-                | "critical-endgame"
-                | "variations"
-                | "position"
-                | "960"
-                | "deleted" => {
-                    return Err(format!(
-                        "unsupported --annotations box {item:?}: the shared annotation contract cannot express it"
-                    ));
-                }
-                other => return Err(format!("unknown --annotations box {other:?}")),
+                "critical-opening" => return Err(unsupported("unsupported --annotations box critical-opening")),
+                "critical-middlegame" => return Err(unsupported("unsupported --annotations box critical-middlegame")),
+                "critical-endgame" => return Err(unsupported("unsupported --annotations box critical-endgame")),
+                "variations" => return Err(unsupported("unsupported --annotations box variations")),
+                "position" => return Err(unsupported("unsupported --annotations box position")),
+                "960" => return Err(unsupported("unsupported --annotations box 960")),
+                "deleted" => return Err(unsupported("unsupported --annotations box deleted")),
+                other => return Err(format!("unknown --annotations box {other:?}").into()),
             };
             self.boxes.push(presence);
         }
@@ -122,6 +122,10 @@ impl AnnotationArgs {
         }
         Ok(one_or(terms, Expr::All))
     }
+}
+
+fn unsupported(box_name: &'static str) -> Box<dyn std::error::Error> {
+    q::QueryError::Unsupported(box_name).into()
 }
 
 /// A lone term as itself; several joined by `join` (`Expr::Any` or `Expr::All`).
@@ -173,8 +177,16 @@ mod tests {
     #[test]
     fn unsupported_boxes_are_refused() {
         let mut a = AnnotationArgs::default();
-        assert!(a.boxes("critical-endgame").unwrap_err().contains("unsupported"));
-        assert!(a.boxes("nonsense").unwrap_err().contains("unknown"));
+        let error = a.boxes("critical-endgame").unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<q::QueryError>(),
+            Some(q::QueryError::Unsupported("unsupported --annotations box critical-endgame"))
+        ));
+        assert!(a.boxes("nonsense").unwrap_err().to_string().contains("unknown"));
+        for malformed in ["", " ", ",", ",training", "training,", "training,,any-text"] {
+            let error = AnnotationArgs::default().boxes(malformed).unwrap_err();
+            assert!(matches!(error.downcast_ref::<q::QueryError>(), Some(q::QueryError::Invalid(_))));
+        }
     }
 
     #[test]

@@ -304,6 +304,12 @@ fn annotation_options_reach_the_query() {
             &["--annotations", "960"],
             &["--annotations", "deleted"],
             &["--annotations", "sideways"],
+            &["--annotations", ""],
+            &["--annotations", " "],
+            &["--annotations", ","],
+            &["--annotations", "training,"],
+            &["--annotations", ",training"],
+            &["--annotations", "training,,any-text"],
         ] {
             assert!(!search(t, bad).0, "native={native} {bad:?}");
         }
@@ -336,5 +342,8 @@ fn annotation_help_is_a_separate_topic() {
     };
     let topic = help(&["search", "--help", "annotations"]);
     assert!(topic.contains("--annotation-text") && topic.contains("--whole-word"), "{topic}");
-    assert!(!help(&["search", "--help"]).contains("--annotation-text"));
+    let legacy = help(&["search", "--help"]);
+    assert!(!legacy.contains("--annotation-text"));
+    assert_eq!(help(&["search", "annotations", "--help"]), legacy);
+    assert_eq!(help(&["search", "--white", "annotations", "--help"]), legacy);
 }

@@ -23,4 +23,4 @@
 ## 5. Docs and provenance
 - [x] 5.1 `docs/search.md`, `docs/search-guide.md`, `docs/search-roadmap.md`
 - [x] 5.2 `docs/provenance.md`, CHANGELOG
-- [ ] 5.3 `openspec validate search-annotations --strict`
+- [x] 5.3 `openspec validate search-annotations --strict`
