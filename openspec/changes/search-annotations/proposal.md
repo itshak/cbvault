@@ -47,15 +47,18 @@ typed unsupported error, and is proposed to `forceply/chessdb` first if wanted:
 
 - Box meanings come from ChessBase's public help ("Search mask –
   Annotations", ChessBase 18) and the shared contract's definitions.
-- The few points the help leaves open are settled by exact membership, not
-  totals: the contributor built a nine-game database in ChessBase, each game
-  carrying one controlled annotation, and recorded which games five searches
-  match. That database stays local; the same cases are rebuilt as synthetic
-  CBH/2CBH fixtures for the tests.
-- Settled this way: case and substring matching, whether annotations inside
-  variations count, the whole-word boundary, whether "Colours" means squares,
-  arrows or either, whether ticked boxes combine with AND, and the deleted
-  flag.
+- The few points the help leaves open are checked against ChessBase on a
+  licensed local Mega Database 2026: the contributor ran five searches in the
+  ChessBase GUI and recorded the totals. CBVault runs the same queries on the
+  same snapshot; every difference is then classified record by record from
+  the CBVault ID list, rather than accepted as a matching total. The resolved
+  cases are rebuilt as synthetic CBH/2CBH fixtures for the tests; no database
+  content is committed.
+- Checked this way: the whole-word boundary, whether "Include lines in
+  search" changes the annotation search, whether "Colours" means squares,
+  arrows or either, and whether ticked boxes combine with AND.
+- The deleted flag is confirmed on synthetic fixtures for both formats, or
+  `--deleted` stays unsupported.
 - Defined from the help and the shared contract, and documented as such:
   Text1/Text2 as OR (the help says "either"), accent folding as in the
   existing text search, and the symbol-to-NAG table from the PGN standard.
