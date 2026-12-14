@@ -1,0 +1,42 @@
+[
+  {
+    "name": "cbvault",
+    "archive_sha256": "3ca7c234efa9720d7088f5295aa239cbc86461fd687bcc676d326f83ce033fab",
+    "vcs": {
+      "git": {
+        "sha1": "1833ee88e2c6ceab53e8ad470e2fe2abadc0e4a9"
+      },
+      "path_in_vcs": "crates/cbvault"
+    }
+  },
+  {
+    "name": "cbvault-chess",
+    "archive_sha256": "712e6a9dd0a3d481ee091214a467694c2fd8f6d516030613210c9ec098905417",
+    "vcs": {
+      "git": {
+        "sha1": "1833ee88e2c6ceab53e8ad470e2fe2abadc0e4a9"
+      },
+      "path_in_vcs": "crates/cbvault-chess"
+    }
+  },
+  {
+    "name": "cbvault-format",
+    "archive_sha256": "159e176ba900d85ea123c099542e3c5df123b88b0f4d47cec5fef837874b0d75",
+    "vcs": {
+      "git": {
+        "sha1": "1833ee88e2c6ceab53e8ad470e2fe2abadc0e4a9"
+      },
+      "path_in_vcs": "crates/cbvault-format"
+    }
+  },
+  {
+    "name": "cbvault-cli",
+    "archive_sha256": "46b8ee1612612edebc3adbc9c73bc768d2047957f8957301e16041ee30db18b8",
+    "vcs": {
+      "git": {
+        "sha1": "1833ee88e2c6ceab53e8ad470e2fe2abadc0e4a9"
+      },
+      "path_in_vcs": "crates/cbvault-cli"
+    }
+  }
+]
