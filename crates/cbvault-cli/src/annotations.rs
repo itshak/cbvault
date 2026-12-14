@@ -172,6 +172,33 @@ mod tests {
         assert_eq!(nag("$146"), Some(146));
         assert_eq!(nag("$0"), None);
         assert_eq!(nag("!!!"), None);
+        for (spelling, expected) in [
+            ("!", 1),
+            ("?", 2),
+            ("!!", 3),
+            ("??", 4),
+            ("!?", 5),
+            ("?!", 6),
+            ("=", 10),
+            ("∞", 13),
+            ("+=", 14),
+            ("⩲", 14),
+            ("=+", 15),
+            ("⩱", 15),
+            ("+/-", 16),
+            ("±", 16),
+            ("-/+", 17),
+            ("∓", 17),
+            ("+-", 18),
+            ("-+", 19),
+            ("$1", 1),
+            ("$65535", 65535),
+        ] {
+            assert_eq!(nag(spelling), Some(expected), "{spelling}");
+        }
+        for malformed in ["", "$", "$65536", "$-1", "$abc", "!!!"] {
+            assert_eq!(nag(malformed), None, "{malformed}");
+        }
     }
 
     #[test]

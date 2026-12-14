@@ -203,7 +203,7 @@ fn material_options_reach_the_query() {
     }
 }
 
-/// The same four games in either format: (1) "A dramatic finish" after the
+/// The same four games in either format: (1) "A dramatic finish; café" after the
 /// first move, `!!` and a coloured square; (2) "dramatically" on the record
 /// and an arrow; (3) only a `?`; (4) no annotations.
 fn annotated_db(native: bool, name: &str) -> TempDb {
@@ -223,7 +223,7 @@ fn annotated_db(native: bool, name: &str) -> TempDb {
             vec![(
                 0,
                 vec![
-                    twocbh::text_annotation(false, 1, "A dramatic finish"),
+                    twocbh::text_annotation(false, 1, "A dramatic finish; café"),
                     twocbh::symbols_annotation(3, 0, 0),
                     twocbh::squares_annotation(&[(2, "e4")]),
                 ],
@@ -235,7 +235,9 @@ fn annotated_db(native: bool, name: &str) -> TempDb {
             vec![(0, vec![twocbh::symbols_annotation(2, 0, 0)])],
         ] {
             let ann = b.annotations(&twocbh::annotations(&blocks));
-            absent_entities(b.annotated_game(moves, ann));
+            let header = b.annotated_game(moves, ann);
+            absent_entities(header);
+            twocbh::set_elos(header, 2500, 2400);
         }
         absent_entities(b.game(moves));
         b.write_to(&temp);
@@ -248,21 +250,27 @@ fn annotated_db(native: bool, name: &str) -> TempDb {
             &classic::encode(&Board::startpos(), &[Tok::Mv("e2e4"), Tok::End], 0, false),
         );
         let mut b = Builder::new();
-        b.game(&record);
+        let h = b.game(&record);
+        h[0x1f..0x21].copy_from_slice(&2500u16.to_be_bytes());
+        h[0x21..0x23].copy_from_slice(&2400u16.to_be_bytes());
         b.annotations(&classic::annotation_items(
             1,
             &[
-                classic::text_item(0, false, 42, "A dramatic finish"),
+                classic::text_item(0, false, 42, "A dramatic finish; café"),
                 classic::symbols_item(0, 3, 0, 0),
                 classic::squares_item(0, &[(2, 29)]),
             ],
         ));
-        b.game(&record);
+        let h = b.game(&record);
+        h[0x1f..0x21].copy_from_slice(&2500u16.to_be_bytes());
+        h[0x21..0x23].copy_from_slice(&2400u16.to_be_bytes());
         b.annotations(&classic::annotation_items(
             2,
             &[classic::text_item(-1, false, 42, "Played dramatically"), classic::arrows_item(0, &[(4, 26, 28)])],
         ));
-        b.game(&record);
+        let h = b.game(&record);
+        h[0x1f..0x21].copy_from_slice(&2500u16.to_be_bytes());
+        h[0x21..0x23].copy_from_slice(&2400u16.to_be_bytes());
         b.annotations(&classic::annotation_items(3, &[classic::symbols_item(0, 2, 0, 0)]));
         b.game(&record);
         b.write(name)
@@ -293,12 +301,62 @@ fn annotation_options_reach_the_query() {
         assert_eq!(ids(t, &["--annotations", "any-text,any-symbols"]), "1");
         assert_eq!(ids(t, &["--annotations", "colours", "--symbols", "!!"]), "1");
         assert_eq!(ids(t, &["--annotations", "training"]), "");
+        assert_eq!(ids(t, &["--annotation-text", "CAFE", "--whole-word"]), "1");
+        assert_eq!(ids(t, &["--symbols", "$65535"]), "");
+        for scope in ["games", "all"] {
+            assert_eq!(ids(t, &["--records", scope, "--annotations", "colors"]), "1,2");
+        }
+        assert_eq!(ids(t, &["--records", "analysis", "--annotations", "colors"]), "");
+        assert_eq!(
+            ids(
+                t,
+                &[
+                    "--annotation-text",
+                    "dramatic",
+                    "--elo",
+                    "2300-",
+                    "--elo-mode",
+                    "both",
+                    "--look-for",
+                    "Pe4",
+                    "--white-material",
+                    "P8"
+                ]
+            ),
+            "1,2"
+        );
+        assert_eq!(
+            ids(
+                t,
+                &[
+                    "--annotation-text",
+                    "dramatic",
+                    "--elo",
+                    "2600-",
+                    "--elo-mode",
+                    "both",
+                    "--look-for",
+                    "Pe4",
+                    "--white-material",
+                    "P8"
+                ]
+            ),
+            ""
+        );
+        assert_eq!(ids(t, &["--annotation-text", "dramatic", "--look-for", "Pe4", "--white-material", "P7"]), "");
+        assert_eq!(ids(t, &["--annotation-text", "dramatic", "--look-for", "Pd4"]), "");
+        assert_eq!(ids(t, &["--annotation-text", "dramatic", "--no-mmap", "--threads", "1"]), "1,2");
+        let (ok, json) = search(t, &["--annotation-text", "dramatic", "--ids-only", "--limit", "1", "--json"]);
+        assert!(ok && json.starts_with("{\"matches\":2,") && json.contains("\"ids\":[1]"), "{json}");
+
         for bad in [
             &["--whole-word"][..],
             &["--annotation-text", " "],
             &["--annotation-text", "a", "--annotation-text", "b", "--annotation-text", "c"],
             &["--symbols", "!!,?"],
             &["--symbols", "$0"],
+            &["--symbols", "$65536"],
+            &["--text", "--annotation-text", "dramatic"],
             &["--annotations", "variations"],
             &["--annotations", "critical-endgame"],
             &["--annotations", "960"],
