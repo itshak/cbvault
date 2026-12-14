@@ -46,3 +46,9 @@ todo = "warn"
 lto = "fat"
 codegen-units = 1
 panic = "abort"
+
+# Research only: isolated exact ChessDB control, never a publication manifest.
+[patch.crates-io]
+chessdb = { git = "https://github.com/forceply/chessdb", rev = "0c993c1b63f74113b42f4362b8f23f91163e34bc" }
+chessdb-exec = { git = "https://github.com/forceply/chessdb", rev = "0c993c1b63f74113b42f4362b8f23f91163e34bc" }
+chessdb-conformance = { git = "https://github.com/forceply/chessdb", rev = "0c993c1b63f74113b42f4362b8f23f91163e34bc" }
