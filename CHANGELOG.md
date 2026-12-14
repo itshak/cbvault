@@ -1,9 +1,9 @@
-## [0.6.0] — candidate, not published
+## [0.6.0] — unified native database contracts
 
 - Adopt the ChessDB 0.4.0 contracts and GigaChess 0.5.1 with native execution.
-- Prepared opening explorer and specialized ordered Date/Score pagination.
-- Provisional contributor compatibility workflow and public-contract inventory.
-- Cancellable borrowed variation traversal.
+- Prepared opening explorer and specialized ordered Date/Score pagination, including classic Score recovery.
+- Frozen contributor public API baseline and compatibility checks.
+- Cancellable borrowed variation traversal and corrected modern annotation attachment coordinates.
 - Resolved native annotation payload visitation retains language, symbol slots, provenance and unresolved attachment identity.
 
 # Changelog

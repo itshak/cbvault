@@ -32,10 +32,10 @@
 
 Unlike a workflow that requires importing an entire collection into a new database format, **cbvault can read the original files directly**. It is a library and CLI rather than a full chess GUI. The downstream application chooses how to store, index or display the results.
 
-## CBVault 0.6 — unified native database contracts
+## CBVault 0.6.0 — unified native database contracts
 
 Version 0.6.0 adopts published [ChessDB 0.4.0](https://crates.io/crates/chessdb)
-and [GigaChess 0.5.1](https://crates.io/crates/gigachess). See [releases](https://github.com/itshak/cbvault/releases) for availability.
+and [GigaChess 0.5.1](https://crates.io/crates/gigachess). The [v0.6.0 release tag](https://github.com/itshak/cbvault/tree/v0.6.0) identifies the qualified source. The crates.io badge above reports the latest published version; see [crates.io](https://crates.io/crates/cbvault/versions) for registry availability.
 This is a breaking pre-1.0 update; use version-matched documentation, not
 temporary Git dependencies. The release has passed archive and contributor-contract qualification. The owner accepted the documented residual performance limitations; no blanket zero-regression claim is made.
 
@@ -56,12 +56,14 @@ The source database is read-only. Prepared opening exploration is optional and u
 
 ## Get started
 
-Requires **Rust 1.88+**. Install the 0.6.0 family when available:
+Requires **Rust 1.88+**. Installation commands for the 0.6.0 release family:
 
 ```bash
 cargo add cbvault@0.6.0
 cargo install cbvault-cli --version 0.6.0 --locked
 ```
+
+Use these commands once all four 0.6.0 packages appear on crates.io. For an earlier published version, use its matching documentation.
 
 Open a database with Rust. Pass either a classic `.cbh` file, a modern `.2cbh` file, or an unambiguous database base path:
 

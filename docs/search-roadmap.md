@@ -14,7 +14,7 @@ This document tracks, page by page:
 - For users: [search-guide.md](search-guide.md).
 - Semantics, API and measurements of what is done: [search.md](search.md).
 
-**Status (0.6):** Game data, Position and Material have qualified native implementations. The shared ChessDB 0.4 typed contract and CBVault native annotation inventory, predicates and borrowed visitors are available in the 0.6 candidate. The complete Annotations CLI/dialog and other pages remain future work. Use the [public contract](public-contract-0.6.md) and [migration guide](release-0.6.md); a roadmap proposal is not a supported API.
+**Status (0.6):** Game data, Position and Material have qualified native implementations. The shared ChessDB 0.4 typed contract and CBVault native annotation inventory, predicates and borrowed visitors are available in the 0.6 release source. The complete Annotations CLI/dialog and other pages remain future work. Use the [public contract](public-contract-0.6.md) and [migration guide](release-0.6.md); a roadmap proposal is not a supported API.
 
 ## How we decide what a box means
 

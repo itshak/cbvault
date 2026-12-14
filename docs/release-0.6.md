@@ -1,13 +1,10 @@
-# CBVault 0.6.0 release and migration guide (candidate)
+# CBVault 0.6.0 release and migration guide
 
-Current published family: 0.5.0. Planned family: 0.6.0, conditional on
-acceptance. No tag, upload or contributor handoff is authorized by this
-document.
+The owner-approved 0.6.0 release is tagged at [v0.6.0](https://github.com/itshak/cbvault/tree/v0.6.0). Check [crates.io](https://crates.io/crates/cbvault/versions) for registry availability. The contributor API baseline is frozen against this exact source.
 
 ## Package identity
 
-Publish cbvault-format, cbvault-chess, cbvault and cbvault-cli in dependency
-order at 0.6.0, with exact registry ChessDB/chessdb-exec 0.4.0 and
+The release family consists of cbvault-format, cbvault-chess, cbvault and cbvault-cli at 0.6.0, in dependency order, with exact registry ChessDB/chessdb-exec 0.4.0 and
 GigaChess 0.5.1. cbvault-fixtures is private test tooling, not a package.
 No Git patches, duplicate common package identities or local dependencies
 in consumer graphs. MSRV 1.88 remains mandatory.
@@ -25,13 +22,13 @@ supported. The final migration examples must compile against actual archives.
 ## Acceptance
 
 - Final selected source and identical native output across both generations.
-- All original and consolidated latency/resource gates; no compensating gains.
-- Final contributor event and extension profile, independent review.
+- Exact paired latency/resource findings retained; documented residual limitations accepted by the owner.
+- Contributor API and CLI contract checks passed; exact API baseline frozen.
 - Correct package versions/README/CHANGELOG/manifest metadata, registry-only
   rehearsal and actual archive consumers on supported platforms.
 - Record exact source, archives, checksums, benchmark receipts and limitations.
-- Publish only after foundation packages are verified and owner gates pass.
-- Send the contributor the final tag, migration and search roadmap only then.
+- Published foundation verified; CBVault publication authorized by the owner.
+- Use the final tag, migration guide and search roadmap for contributor handoff.
 
 Current qualified performance receipts are source-specific; do not copy
 experimental speedups into release claims before final requalification.
@@ -55,13 +52,13 @@ nonstandard starts per instance; saturation falls back to reconstruction.
 The exact breaking-API inventory and downstream compile receipts are pending
 qualification; these are adoption requirements, not completion claims.
 
-## Known qualification limitations (candidate)
+## Known qualification limitations
 
 Prepared explorers are useful for repeated mapped and selective queries. Until
 dense positioned 2CBH parity and performance are independently confirmed, prefer
 ordinary opening operations for dense positioned workloads. The historical CLI
 RSS flags are unresolved: a small peak RSS delta is not evidence that the
-difference comes from executable text. No exception is approved here.
+difference comes from executable text. The owner accepted the documented residual performance limitations for 0.6.0; no zero-regression claim is made.
 
-The final candidate uses the published registry-only ChessDB 0.4.0 foundation and GigaChess 0.5.1. The actual live registry rehearsal reproduced all four staged archive checksums; no development Git patch is required.
+The qualified release source uses the published registry-only ChessDB 0.4.0 foundation and GigaChess 0.5.1. The actual live registry rehearsal reproduced all four staged archive checksums; no development Git patch is required.
 See [public contract](public-contract-0.6.md) for migration entry points.

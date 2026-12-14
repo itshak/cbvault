@@ -9,7 +9,7 @@ page by page. If you know where a box is in ChessBase, you can find its
   measurements are in [search.md](search.md).
 - What is done and what is planned: see [search-roadmap.md](search-roadmap.md).
 
-**0.6 documentation:** Game data, Position and Material are available in the 0.6 candidate. The shared native Rust API also supports qualified stored-annotation predicates; the full ChessBase Annotations CLI/dialog page is not implemented. Use the matching release and capability discovery. Other pages remain roadmap items.
+**0.6 documentation:** Game data, Position and Material are available in the 0.6 release source. The shared native Rust API also supports qualified stored-annotation predicates; the full ChessBase Annotations CLI/dialog page is not implemented. Use the matching release and capability discovery. Other pages remain roadmap items.
 
 ## Contents
 
