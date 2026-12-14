@@ -328,9 +328,24 @@ fn reusable_segment_record_matches_owned_record_after_invalid_offset() {
             let ptr = scratch.as_ptr();
             for id in [1, 3, 2, 1] {
                 assert!(seg.record_into(u64::MAX, &mut scratch).is_err());
+                for invalid in [0, seg.len(), u64::MAX - 15] {
+                    assert!(seg.record_view_into(invalid, &mut scratch).is_err());
+                    if seg.db_file().as_slice().is_some() {
+                        assert!(seg.mapped_record_view(invalid).is_err());
+                    }
+                }
                 let offset = headers.record(id).unwrap().moves_offset();
                 let owned = seg.record_at(offset).unwrap();
                 let borrowed = seg.record_into(offset, &mut scratch).unwrap();
+                if seg.db_file().as_slice().is_some() {
+                    let mapped = seg.mapped_record_view(offset).unwrap().unwrap();
+                    assert_eq!(mapped.content(), owned.record().content());
+                    assert_eq!(mapped.checksum(), owned.record().checksum());
+                    assert_eq!(mapped.total(), owned.record().total());
+                    assert!(seg.mapped_record_view(u64::MAX).is_err());
+                } else {
+                    assert!(seg.mapped_record_view(offset).unwrap().is_none());
+                }
                 assert_eq!(owned.bytes(), borrowed.bytes());
                 assert_eq!(owned.record().total(), borrowed.record().total());
                 assert_eq!(scratch.as_ptr(), ptr);
@@ -354,6 +369,9 @@ fn readahead_preserves_record_validation_across_windows_and_bad_offsets() {
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
             let seg = Segment::open_with_mode(path.clone(), mode).unwrap();
             assert!(seg.record_at(offsets[1]).is_err());
+            if seg.db_file().as_slice().is_some() {
+                assert!(seg.mapped_record_view(offsets[1]).is_err());
+            }
             for budget in [0, 15, 16, 64, 170, 256, 65536, 4 * 1024 * 1024, usize::MAX] {
                 let mut reader = SegmentReader::new(&seg, budget);
                 for at in

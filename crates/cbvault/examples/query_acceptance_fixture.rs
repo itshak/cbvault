@@ -69,8 +69,8 @@ fn main() {
             let h = if i % 103 == 0 { b.deleted_game(offset) } else { b.game(offset) };
             twocbh::set_entities(h, i64::from(w), i64::from(bl), i64::from(t));
             twocbh::set_elos(h, we as i16, be as i16);
-            h[0x30..0x38].copy_from_slice(&(-1i64).to_le_bytes());
-            h[0x38..0x40].copy_from_slice(&(-1i64).to_le_bytes());
+            // All five optional entity references are absent.
+            h[0x30..0x58].fill(0xff);
             h[0x80..0x82].copy_from_slice(&(((i % 500 + 1) * 128) as u16).to_le_bytes());
             h[0x8a..0x8c].copy_from_slice(&2i16.to_le_bytes());
             h[0xbc..0xc0].copy_from_slice(&((2025u32 << 9) | (1 << 5) | 1).to_le_bytes());

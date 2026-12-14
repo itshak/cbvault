@@ -1,0 +1,41 @@
+{
+  "flags": [],
+  "inconclusive": [
+    [
+      [
+        "cbh",
+        "headers",
+        1
+      ],
+      [
+        0.9887230113083851,
+        1.044063788755117
+      ]
+    ],
+    [
+      [
+        "cbh",
+        "broad",
+        4
+      ],
+      [
+        0.9841774555795582,
+        1.0035653429877482
+      ]
+    ],
+    [
+      [
+        "cbh",
+        "random-pgn",
+        1
+      ],
+      [
+        0.9892077191424183,
+        1.0013475359734207
+      ]
+    ]
+  ],
+  "aa_drift": [],
+  "accepted": false,
+  "note": "Full release gate also requires tail, resource and remaining workload qualification."
+}

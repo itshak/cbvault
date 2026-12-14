@@ -1,5 +1,7 @@
 # cbvault-chess
 
+Release family: 0.6.0 (planned; current registry release 0.5.0). All CBVault crates must use the same release family.
+
 The sole chess-rules bridge for **classic `.cbh` and modern `.2cbh`** database move records and **`.ctg` opening-book moves**. This MIT-licensed crate converts their move tokens to 16-bit `moves2`, validates legal replay and variations, and emits SAN/FEN/UCI and incremental Polyglot position keys using [`gigachess`](https://crates.io/crates/gigachess).
 
 For CTG books, `cbvault_chess::ctg` normalizes side-to-move and board orientation, maps raw book move codes into legal `gigachess::Move`s, and preserves typed errors for unsupported bytes. Its companion `cbvault::book` API provides the higher-level indexed queries. [CTG validation](https://github.com/itshak/cbvault/blob/main/docs/ctg-validation.md) was performed using a separate full-PGN replay and three real books.

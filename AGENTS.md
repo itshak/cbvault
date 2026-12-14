@@ -21,6 +21,8 @@
 
 ## Pre-1.0 API evolution and versioning
 
+The proposed 0.6 maintenance contract is in [docs/contributing-0.6.md](docs/contributing-0.6.md). Once the maintainer freezes the accepted release baseline, ordinary contributions must preserve it; ADR-008 permits deliberate breaking evolution only through a separately approved future minor release. The proposal does not yet freeze the candidate.
+
 - Follow [ADR-008](openspec/adr/008-pre-1-0-breaking-changes.md): breaking
   changes are allowed before 1.0; compatibility with obsolete cbvault APIs
   is not an acceptance criterion.
@@ -85,3 +87,8 @@ conservation rules here. Run cross-platform tests and benchmarks frequently,
 including intermediate optimization experiments when useful; prioritize correctness,
 reproducibility and complete performance evidence. Never upload licensed/private
 ChessBase databases or their private reference exports to public CI.
+
+For 0.6 maintenance, follow docs/contributing-0.6.md and
+docs/public-contract-0.6.md. Do not change the compatibility baseline or
+gate definitions as part of an ordinary contribution. Never bypass failed
+checks, invent a parallel shared contract, or freeze a provisional baseline.

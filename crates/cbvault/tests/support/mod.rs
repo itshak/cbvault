@@ -3,7 +3,7 @@
 use cbvault::bridge::{Database, SearchContext};
 use cbvault::query::Ending;
 use cbvault::query::{MoveNumbering, NativeQueryError, NativeQuerySession, TextMatch, TimeControl, contracts as q};
-use q::{Eligibility, Expr, Field, MetadataAtom, NumberField, RatingRelation, RecordAtom, Score, TextField};
+use q::{Eligibility, Expr, Field, MetadataAtom, RatingRelation, RecordAtom, Score, TextField};
 #[derive(Clone, Debug, Default)]
 pub struct FixtureResults {
     pub white_wins: bool,
@@ -214,10 +214,15 @@ fn known_text(field: TextField, mode: TextMatch, value: &str) -> Expr<RecordAtom
     // CLI "not any text" explicitly includes missing fields as nonmatches.
     meta(MetadataAtom::Present(Field::Text(field))).and(text_atom(field, mode, value))
 }
-fn number(field: NumberField, range: q::Range) -> Result<Expr<RecordAtom>, q::QueryError> {
+fn numeric(field: Field, range: q::Range) -> Result<Expr<RecordAtom>, q::QueryError> {
     let bound =
         |x: Option<i32>| x.map(u32::try_from).transpose().map_err(|_| q::QueryError::Invalid("negative numeric bound"));
-    Ok(meta(MetadataAtom::Number { field, min: bound(range.from)?, max: bound(range.to)? }))
+    let (min, max) = (bound(range.from)?, bound(range.to)?);
+    Ok(meta(match field {
+        Field::Rating(side, kind) => MetadataAtom::Rating { side, kind, min, max },
+        Field::ReportedCount(unit) => MetadataAtom::ReportedCount { unit, min, max },
+        _ => return Err(q::QueryError::Invalid("numeric field")),
+    }))
 }
 impl FixtureCriteria {
     pub fn compile(self) -> Result<q::Query, q::QueryError> {
@@ -278,11 +283,11 @@ impl FixtureCriteria {
             terms.push(meta(MetadataAtom::EcoRange(r)));
         }
         if let Some(r) = self.moves {
-            terms.push(number(NumberField::ReportedMainlineMoves, r)?);
+            terms.push(numeric(Field::ReportedCount(q::CountUnit::FullMoves), r)?);
         }
         if let Some(elo) = self.elo {
-            let w = number(NumberField::WhiteElo, elo.range)?;
-            let b = number(NumberField::BlackElo, elo.range)?;
+            let w = numeric(Field::Rating(q::PlayerSide::White, q::RatingKind::ELO), elo.range)?;
+            let b = numeric(Field::Rating(q::PlayerSide::Black, q::RatingKind::ELO), elo.range)?;
             terms.push(match elo.mode {
                 FixtureEloMode::One => w.or(b),
                 FixtureEloMode::Both => w.and(b),

@@ -1,0 +1,59 @@
+name: CBVault Prepared Opening Explorer Qualification
+on:
+  push:
+    branches: [integration/cbvault-060-chessdb-040]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/prepared-explorer-qualification.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  explorer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [smoke, rich, standard]
+    env:
+      TIER: ${{ matrix.tier }}
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.97.1 --profile minimal
+      - name: Fetch verified corpus
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          { rustc +1.97.1 -vV; uname -a; lscpu; git rev-parse HEAD; } > evidence/environment.txt
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > evidence/member-hashes.json
+          python3 - <<'VERIFY'
+          import json,os
+          expected=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]["members"]
+          assert json.load(open("evidence/member-hashes.json"))==expected
+          VERIFY
+          rm "$RUNNER_TEMP/fixture.tar.zst"
+          echo "$stem" > evidence/stem.txt
+      - name: Build and qualify interactive explorer workloads
+        run: |
+          set -euo pipefail
+          cargo +1.97.1 build --locked --release -p cbvault --example prepared_explorer_bench
+          stem=$(cat evidence/stem.txt)
+          for fmt in cbh 2cbh; do
+            for mode in mapped positioned; do
+              /usr/bin/time -f "%M" -o "evidence/${fmt}-${mode}.rss" \
+                target/release/examples/prepared_explorer_bench "$RUNNER_TEMP/native/${stem}.${fmt}" "$mode" \
+                > "evidence/${fmt}-${mode}.json"
+              cat "evidence/${fmt}-${mode}.json"
+            done
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: cbvault-prepared-explorer-${{ matrix.tier }}
+          path: evidence/
+          retention-days: 30

@@ -170,7 +170,8 @@ impl<'db> Walker<'db> {
             return self.failed(id, e, sink);
         }
         if let Some(entities_v2) = self.db.entity_source().as_twocbh()
-            && let Err(e) = walk::resolve_names_v2(&header, entities_v2, &mut self.buf)
+            && let Err(e) =
+                walk::resolve_names_v2(header.as_twocbh().expect("native header"), entities_v2, &mut self.buf)
         {
             return self.failed(id, e, sink);
         }
@@ -475,8 +476,8 @@ fn v2_deliver(
     chunk: &V2Chunk,
     want_annotations: bool,
     stats: &mut ConvertStats,
+    annotation_scratch: &mut Vec<u8>,
 ) {
-    let mut annotation_scratch = Vec::new();
     for (index, entry) in chunk.entries.iter().enumerate() {
         if sink.cancelled() {
             stats.complete = false;
@@ -494,7 +495,7 @@ fn v2_deliver(
             }
             V2Entry::Game(row) => {
                 let frame = if row.annotated && want_annotations {
-                    let result = v2_read_annotations(db, row.header.annotations_offset(), &mut annotation_scratch);
+                    let result = v2_read_annotations(db, row.header.annotations_offset(), annotation_scratch);
                     match result {
                         Ok(anns) => Some(anns),
                         Err(e) => {
@@ -546,10 +547,10 @@ fn convert_parallel_v2(db: &Database, sink: &mut impl GameSink, threads: usize, 
         return for_each_game(db, sink);
     }
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Mutex, mpsc::sync_channel};
+    use std::sync::{Condvar, Mutex};
 
     let batch = if batch == 0 { DEFAULT_BATCH } else { batch };
-    let ranges = chunks(db.records(), batch);
+    let ranges = ChunkRanges::new(db.records(), batch);
     let mut stats = ConvertStats { complete: true, ..ConvertStats::default() };
     if ranges.is_empty() {
         return Ok(stats);
@@ -559,90 +560,109 @@ fn convert_parallel_v2(db: &Database, sink: &mut impl GameSink, threads: usize, 
     let want_keys = sink.wants_keys();
     let want_annotations = sink.wants_annotations();
     let cancelled = AtomicBool::new(false);
-    // Exactly capacity arenas can be queued, decoding, awaiting order, or
-    // being delivered. Reissue one only after ordered synchronous delivery.
-    // Dropping both channel endpoints wakes workers on cancellation/panic.
-    let (jobs, pending) = sync_channel::<(usize, V2Chunk)>(capacity);
-    let pending = Mutex::new(pending);
-    let (done, results) = sync_channel::<std::thread::Result<(usize, V2Chunk)>>(capacity);
-    let pending = &pending;
-    let cancelled = &cancelled;
-    let ranges = &ranges;
-    let stats_ref = &mut stats;
-    std::thread::scope(move |scope| -> Result<()> {
-        let stats = stats_ref;
+
+    // A bounded admission pool and ring, with no channel waiter nodes.
+    // Return each arena only after its synchronous ordered delivery.
+    struct State {
+        next: usize,
+        free: Vec<V2Chunk>,
+        ready: Vec<Option<V2Chunk>>,
+    }
+    let state = Mutex::new(State {
+        next: 0,
+        free: (0..capacity).map(|_| V2Chunk::default()).collect(),
+        ready: std::iter::repeat_with(|| None).take(capacity).collect(),
+    });
+    let available = Condvar::new();
+    let completed = Condvar::new();
+    let stop = || {
+        let _state = state.lock().unwrap();
+        cancelled.store(true, Ordering::Relaxed);
+        available.notify_all();
+        completed.notify_all();
+    };
+
+    std::thread::scope(|scope| {
         for _ in 0..workers {
-            let done = done.clone();
-            // The worker panic is forwarded to the caller rather than
-            // leaving a missing ordered slot and a blocked receiver.
+            let state = &state;
+            let available = &available;
+            let completed = &completed;
+            let cancelled = &cancelled;
+            let stop = &stop;
             scope.spawn(move || {
-                loop {
-                    if cancelled.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    let Ok((idx, mut chunk)) = pending.lock().unwrap().recv() else {
-                        break;
-                    };
-                    if cancelled.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        let (first, last) = ranges[idx];
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    loop {
+                        let mut guard = state.lock().unwrap();
+                        while guard.free.is_empty() && guard.next < ranges.len() && !cancelled.load(Ordering::Relaxed) {
+                            guard = available.wait(guard).unwrap();
+                        }
+                        if cancelled.load(Ordering::Relaxed) || guard.next >= ranges.len() {
+                            break;
+                        }
+                        let idx = guard.next;
+                        guard.next += 1;
+                        let mut chunk = guard.free.pop().expect("available modern arena");
+                        drop(guard);
+                        let (first, last) = ranges.at(idx);
                         chunk.decode(db, first, last, want_keys, cancelled);
-                        (idx, chunk)
-                    }));
-                    let failed = result.is_err();
-                    if done.send(result).is_err() || failed {
-                        break;
+                        let mut guard = state.lock().unwrap();
+                        if cancelled.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let slot = &mut guard.ready[idx % capacity];
+                        assert!(slot.is_none(), "live modern chunk ring collision");
+                        *slot = Some(chunk);
+                        completed.notify_one();
                     }
+                }));
+                if let Err(panic) = result {
+                    stop();
+                    std::panic::resume_unwind(panic);
                 }
             });
         }
-        drop(done);
-        let mut next = 0;
-        let mut expected = 0;
-        let mut ready = std::collections::BTreeMap::new();
-        let disconnected = || Error::corrupt(db.base(), 0, "v2 conversion worker disconnected");
-        for _ in 0..capacity {
-            if sink.cancelled() {
-                stats.complete = false;
-                break;
-            }
-            jobs.send((next, V2Chunk::default())).map_err(|_| disconnected())?;
-            next += 1;
-        }
-        while expected < ranges.len() && stats.complete {
-            if sink.cancelled() {
-                stats.complete = false;
-                break;
-            }
-            if !ready.contains_key(&expected) {
-                match results.recv_timeout(std::time::Duration::from_millis(5)) {
-                    Ok(Ok((idx, chunk))) => {
-                        ready.insert(idx, chunk);
-                    }
-                    Ok(Err(panic)) => std::panic::resume_unwind(panic),
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(disconnected()),
+
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut annotation_scratch = Vec::new();
+            for idx in 0..ranges.len() {
+                if sink.cancelled() {
+                    stats.complete = false;
+                    break;
                 }
-            }
-            while let Some(chunk) = ready.remove(&expected) {
-                v2_deliver(db, sink, &chunk, want_annotations, stats);
+                let slot = idx % capacity;
+                let mut guard = state.lock().unwrap();
+                while guard.ready[slot].is_none() && !cancelled.load(Ordering::Relaxed) {
+                    // Preserve external cancellation responsiveness while
+                    // waiting for an unusually expensive earlier chunk.
+                    let (next, _) = completed.wait_timeout(guard, std::time::Duration::from_millis(5)).unwrap();
+                    guard = next;
+                    drop(guard);
+                    if sink.cancelled() {
+                        stats.complete = false;
+                        return;
+                    }
+                    guard = state.lock().unwrap();
+                }
+                if cancelled.load(Ordering::Relaxed) {
+                    stats.complete = false;
+                    break;
+                }
+                let chunk = guard.ready[slot].take().expect("ready modern chunk");
+                drop(guard);
+                v2_deliver(db, sink, &chunk, want_annotations, &mut stats, &mut annotation_scratch);
                 if !stats.complete {
                     break;
                 }
-                expected += 1;
-                if next < ranges.len() {
-                    jobs.send((next, chunk)).map_err(|_| disconnected())?;
-                    next += 1;
-                }
+                let mut guard = state.lock().unwrap();
+                guard.free.push(chunk);
+                available.notify_one();
             }
+        }));
+        stop();
+        if let Err(panic) = result {
+            std::panic::resume_unwind(panic);
         }
-        cancelled.store(true, Ordering::Relaxed);
-        drop(jobs);
-        drop(results);
-        Ok(())
-    })?;
+    });
 
     Ok(stats)
 }
@@ -896,7 +916,7 @@ pub fn convert_parallel(db: &Database, sink: &mut impl GameSink, threads: usize,
     }
     let batch = if batch == 0 { DEFAULT_BATCH } else { batch };
     let total = db.records();
-    let ranges = chunks(total, batch);
+    let ranges = ChunkRanges::new(total, batch);
     if ranges.is_empty() {
         return Ok(ConvertStats { complete: true, ..ConvertStats::default() });
     }
@@ -906,13 +926,19 @@ pub fn convert_parallel(db: &Database, sink: &mut impl GameSink, threads: usize,
 
     let keys = sink.wants_keys();
     let want_annotations = sink.wants_annotations();
-    let capacity = (threads.saturating_mul(2)).max(4);
+    let workers = threads.min(ranges.len());
+    let capacity = workers.saturating_mul(2).min(ranges.len()).max(1);
 
-    let free_chunks = std::sync::Mutex::new((0..capacity).map(|_| Chunk::new(batch, keys)).collect::<Vec<_>>());
-
+    // A claimed chunk remains in flight through synchronous delivery. The
+    // free-list is the admission bound: never allocate a replacement arena
+    // because a writer has removed (but not yet returned) a completed chunk.
+    // Claimed indices are consecutive, and delivered strictly in order,
+    // so at most capacity live indices occupy a collision-free ring.
     struct ReorderState {
-        ready: std::collections::BTreeMap<usize, Chunk>,
-        in_flight: usize,
+        ready: Vec<Option<Chunk>>,
+        free: Vec<Chunk>,
+        next: usize,
+        cancelled: bool,
     }
 
     struct ReorderBuffer {
@@ -922,13 +948,15 @@ pub fn convert_parallel(db: &Database, sink: &mut impl GameSink, threads: usize,
     }
 
     let reorder = ReorderBuffer {
-        state: std::sync::Mutex::new(ReorderState { ready: std::collections::BTreeMap::new(), in_flight: 0 }),
+        state: std::sync::Mutex::new(ReorderState {
+            ready: std::iter::repeat_with(|| None).take(capacity).collect(),
+            free: (0..capacity).map(|_| Chunk::new(batch, keys)).collect(),
+            next: 0,
+            cancelled: false,
+        }),
         chunk_ready: std::sync::Condvar::new(),
         slot_available: std::sync::Condvar::new(),
     };
-
-    let cancelled = std::sync::atomic::AtomicBool::new(false);
-    let next_chunk_idx = std::sync::atomic::AtomicUsize::new(0);
 
     let mut writer = Writer {
         db,
@@ -938,81 +966,90 @@ pub fn convert_parallel(db: &Database, sink: &mut impl GameSink, threads: usize,
     };
 
     let pool_threads = rayon::ThreadPoolBuilder::new()
-        .num_threads(threads)
+        .num_threads(workers)
         .build()
         .map_err(|e| Error::corrupt(db.base(), 0, format!("thread pool creation failed: {e}")))?;
 
     let mut deliver_err: Option<Error> = None;
 
     pool_threads.in_place_scope(|s| {
-        for _ in 0..threads {
+        for _ in 0..workers {
             s.spawn(|_| {
                 loop {
-                    if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
-                        break;
-                    }
                     let mut state = reorder.state.lock().unwrap();
-                    while state.in_flight >= capacity && !cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+                    while state.free.is_empty() && state.next < ranges.len() && !state.cancelled {
                         state = reorder.slot_available.wait(state).unwrap();
                     }
-                    if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+                    if state.cancelled || state.next >= ranges.len() {
                         break;
                     }
-                    let chunk_idx = next_chunk_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    if chunk_idx >= ranges.len() {
-                        break;
-                    }
-                    state.in_flight += 1;
+                    let chunk_idx = state.next;
+                    state.next += 1;
+                    let mut chunk = state.free.pop().expect("available chunk");
                     drop(state);
 
-                    let (first, last) = ranges[chunk_idx];
-                    let mut chunk = free_chunks.lock().unwrap().pop().unwrap_or_else(|| Chunk::new(batch, keys));
-                    chunk.decode(db, first, last, want_annotations);
-
+                    let (first, last) = ranges.at(chunk_idx);
+                    let decoded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        chunk.decode(db, first, last, want_annotations);
+                    }));
                     let mut state = reorder.state.lock().unwrap();
-                    state.ready.insert(chunk_idx, chunk);
-                    reorder.chunk_ready.notify_all();
+                    if let Err(panic) = decoded {
+                        state.cancelled = true;
+                        reorder.chunk_ready.notify_all();
+                        reorder.slot_available.notify_all();
+                        drop(state);
+                        std::panic::resume_unwind(panic);
+                    }
+                    if state.cancelled {
+                        break;
+                    }
+                    let slot = &mut state.ready[chunk_idx % capacity];
+                    assert!(slot.is_none(), "live chunk ring collision");
+                    *slot = Some(chunk);
+                    reorder.chunk_ready.notify_one();
                 }
             });
         }
 
-        for chunk_idx in 0..ranges.len() {
-            if sink.cancelled() {
-                cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
-                reorder.slot_available.notify_all();
-                reorder.chunk_ready.notify_all();
-                writer.stats.complete = false;
-                break;
-            }
+        // A sink panic must wake every worker waiting for a returned arena
+        // before the scope joins its children. Cancellation is changed under
+        // the same mutex used for the condition waits (no lost wake).
+        let delivered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            for chunk_idx in 0..ranges.len() {
+                if sink.cancelled() {
+                    writer.stats.complete = false;
+                    break;
+                }
 
-            let mut state = reorder.state.lock().unwrap();
-            while !state.ready.contains_key(&chunk_idx) && !cancelled.load(std::sync::atomic::Ordering::Relaxed) {
-                state = reorder.chunk_ready.wait(state).unwrap();
-            }
-            let chunk = state.ready.remove(&chunk_idx);
-            if let Some(chunk) = chunk {
-                state.in_flight -= 1;
-                reorder.slot_available.notify_all();
+                let mut state = reorder.state.lock().unwrap();
+                let slot = chunk_idx % capacity;
+                while state.ready[slot].is_none() && !state.cancelled {
+                    state = reorder.chunk_ready.wait(state).unwrap();
+                }
+                if state.cancelled {
+                    writer.stats.complete = false;
+                    break;
+                }
+                let chunk = state.ready[slot].take().expect("ready chunk");
                 drop(state);
 
                 if let Err(e) = writer.deliver(sink, &chunk, want_annotations) {
                     deliver_err = Some(e);
-                    cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
-                    reorder.slot_available.notify_all();
-                    reorder.chunk_ready.notify_all();
                     break;
                 }
-                free_chunks.lock().unwrap().push(chunk);
-            } else {
-                drop(state);
-                break;
+                let mut state = reorder.state.lock().unwrap();
+                state.free.push(chunk);
+                reorder.slot_available.notify_one();
             }
-        }
-
-        // Signal workers to terminate in case writer stopped early
-        cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+        }));
+        let mut state = reorder.state.lock().unwrap();
+        state.cancelled = true;
         reorder.slot_available.notify_all();
         reorder.chunk_ready.notify_all();
+        drop(state);
+        if let Err(panic) = delivered {
+            std::panic::resume_unwind(panic);
+        }
     });
 
     if let Some(e) = deliver_err {
@@ -1022,16 +1059,33 @@ pub fn convert_parallel(db: &Database, sink: &mut impl GameSink, threads: usize,
     Ok(writer.stats)
 }
 
-/// The chunks of the id space: `batch` records each, the last one short.
-fn chunks(total: u32, batch: u32) -> Vec<(u32, u32)> {
-    let mut out = Vec::new();
-    let mut first = 1u32;
-    while first <= total {
-        let last = first.saturating_add(batch - 1).min(total);
-        out.push((first, last));
-        first = last + 1;
+/// A compact schedule: derive bounds only for admitted ordinals. No
+/// allocation proportional to record count, even for batch=1 or early stop.
+#[derive(Clone, Copy)]
+struct ChunkRanges {
+    total: u32,
+    batch: u32,
+    len: usize,
+}
+impl ChunkRanges {
+    fn new(total: u32, batch: u32) -> Self {
+        assert!(batch != 0);
+        Self { total, batch, len: total.div_ceil(batch) as usize }
     }
-    out
+    fn len(self) -> usize {
+        self.len
+    }
+    fn is_empty(self) -> bool {
+        self.len == 0
+    }
+    fn at(self, ordinal: usize) -> (u32, u32) {
+        assert!(ordinal < self.len);
+        // The ordinal is bounded by ceil(total/batch), so the widened
+        // product and inclusive end cannot overflow even at u32::MAX.
+        let first = ordinal as u64 * u64::from(self.batch) + 1;
+        let last = (first + u64::from(self.batch) - 1).min(u64::from(self.total));
+        (u32::try_from(first).expect("validated chunk start"), u32::try_from(last).expect("bounded chunk end"))
+    }
 }
 
 /// The writer stage: one thread, in id order, resolving names as it goes.
@@ -1116,4 +1170,29 @@ fn span_str(text: &str, span: (u32, u32)) -> Option<&str> {
     let at = span.0 as usize;
     let end = at.saturating_add(span.1 as usize);
     (span.1 != 0).then(|| &text[at..end])
+}
+
+#[cfg(test)]
+mod schedule_tests {
+    use super::*;
+    #[test]
+    fn ordinal_schedule_matches_eager_ranges_and_handles_maximum_id() {
+        for total in 0..=257 {
+            for batch in 1..=32 {
+                let schedule = ChunkRanges::new(total, batch);
+                let expected: Vec<_> =
+                    (1..=total).step_by(batch as usize).map(|first| (first, total.min(first + batch - 1))).collect();
+                assert_eq!((0..schedule.len()).map(|i| schedule.at(i)).collect::<Vec<_>>(), expected);
+            }
+        }
+        for batch in [1, 2, 8192, u32::MAX] {
+            let schedule = ChunkRanges::new(u32::MAX, batch);
+            assert_eq!(schedule.at(0), (1, batch));
+            assert_eq!(schedule.at(schedule.len() - 1).1, u32::MAX);
+            if schedule.len() > 1 {
+                assert_eq!(schedule.at(schedule.len() - 2).1 + 1, schedule.at(schedule.len() - 1).0);
+            }
+        }
+        assert!(std::mem::size_of::<ChunkRanges>() <= 2 * std::mem::size_of::<usize>() + 8);
+    }
 }

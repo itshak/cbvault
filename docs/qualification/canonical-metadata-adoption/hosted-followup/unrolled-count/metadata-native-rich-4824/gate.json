@@ -1,0 +1,63 @@
+{
+  "flags": [],
+  "inconclusive": [
+    [
+      [
+        "cbh",
+        "broad",
+        4
+      ],
+      [
+        0.992427246909098,
+        1.025394012664743
+      ]
+    ],
+    [
+      [
+        "cbh",
+        "random-moves",
+        1
+      ],
+      [
+        0.9891548183042917,
+        1.00819964511022
+      ]
+    ],
+    [
+      [
+        "cbh",
+        "random-pgn",
+        1
+      ],
+      [
+        0.9955204623387552,
+        1.002176689678506
+      ]
+    ],
+    [
+      [
+        "2cbh",
+        "random-moves",
+        1
+      ],
+      [
+        0.9879286981667089,
+        1.0163157723695144
+      ]
+    ],
+    [
+      [
+        "2cbh",
+        "random-pgn",
+        1
+      ],
+      [
+        0.9975410172365402,
+        1.003471865789633
+      ]
+    ]
+  ],
+  "aa_drift": [],
+  "accepted": false,
+  "note": "Full release gate also requires tail, resource and remaining workload qualification."
+}

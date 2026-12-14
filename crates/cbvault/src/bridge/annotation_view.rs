@@ -13,7 +13,9 @@ use gigachess::Board;
 pub enum AnnotationAttachment {
     /// Annotation on the entire record.
     Record,
-    /// Zero-based move index in native stored order, not a mainline ply.
+    /// Raw zero-based attachment coordinate, not a mainline ply.
+    /// Classic uses stored replay order; 2CBH uses PGN emission order.
+    /// The variant name is retained for source compatibility.
     StoredMove(u32),
 }
 
@@ -84,6 +86,71 @@ impl Database {
     ) -> Result<AnnotationRead> {
         let h = self.header_ref(id)?;
         self.visit_annotation_facts_for_header(&h, scratch, visit, || Ok(()))
+    }
+
+    /// Visit native annotation payloads together with resolved move identity.
+    ///
+    /// Unlike the logical query visitor this retains language, all three
+    /// symbol slots and raw unsupported payloads. Record-level facts have
+    /// no move; an unresolved stored-move attachment is explicitly None.
+    /// A successful return means the complete referenced frame was read.
+    /// Cancellation is checked during frame processing and selective replay.
+    pub fn visit_resolved_annotation_facts(
+        &self,
+        id: u32,
+        scratch: &mut Vec<u8>,
+        visit: impl FnMut(
+            AnnotationFact<'_>,
+            Option<&ResolvedAnnotationMove>,
+        ) -> std::result::Result<(), crate::query::NativeQueryError>,
+        cancel: q::Cancellation<'_>,
+    ) -> std::result::Result<AnnotationRead, crate::query::NativeQueryError> {
+        cancel.check()?;
+        let h = self.header_ref(id)?;
+        self.visit_resolved_annotation_facts_for_header(&h, scratch, visit, cancel)
+    }
+
+    pub(crate) fn visit_resolved_annotation_facts_for_header(
+        &self,
+        h: &GameHeaderRef<'_>,
+        scratch: &mut Vec<u8>,
+        mut visit: impl FnMut(
+            AnnotationFact<'_>,
+            Option<&ResolvedAnnotationMove>,
+        ) -> std::result::Result<(), crate::query::NativeQueryError>,
+        cancel: q::Cancellation<'_>,
+    ) -> std::result::Result<AnnotationRead, crate::query::NativeQueryError> {
+        use crate::query::NativeQueryError as E;
+        cancel.check()?;
+        if h.is_deleted() {
+            return Err(q::QueryError::Invalid("inactive record").into());
+        }
+        let read = self.visit_prepared_annotation_facts(
+            h,
+            scratch,
+            true,
+            |indices| {
+                let resolved = self
+                    .resolve_annotation_indices(&mut SelectedReplay::new(self), h, indices, cancel)
+                    .map_err(|e| match e {
+                        ResolveError::Native(e) => E::Database(e),
+                        ResolveError::Contract(e) => E::Contract(e),
+                    })?;
+                Ok::<_, E>((indices.to_vec(), resolved))
+            },
+            |fact, (indices, resolved)| {
+                let target = match fact.attachment {
+                    AnnotationAttachment::Record => None,
+                    AnnotationAttachment::StoredMove(index) => {
+                        indices.binary_search(&index).ok().and_then(|i| resolved[i].as_ref())
+                    }
+                };
+                visit(fact, target)
+            },
+            || Ok::<_, E>(cancel.check()?),
+        )?;
+        cancel.check()?;
+        Ok(read)
     }
 
     // One validated reader for raw facts and shared logical predicates. The
@@ -191,9 +258,11 @@ impl Database {
         }
     }
 
-    /// Resolve one stored move index without constructing a move tree.
+    /// Resolve one raw native attachment coordinate. Classic uses stored replay
+    /// order and verifies only the traversed prefix; 2CBH uses PGN emission
+    /// order and verifies the bounded complete topology.
     /// None means no such move (including trailing classic attachments).
-    /// Errors are not converted to absence. Only the traversed prefix is verified.
+    /// Errors are not converted to absence.
     pub fn resolve_annotation_move(&self, id: u32, stored_index: u32) -> Result<Option<ResolvedAnnotationMove>> {
         let h = self.header_ref(id)?;
         if !matches!(h.kind(), RecordKind::Game | RecordKind::Analysis) {
@@ -208,8 +277,9 @@ impl Database {
         Ok(found.pop().flatten())
     }
 
-    // Resolve only requested stored indices, in one selected replay. Unsorted
-    // and duplicate input is handled by the caller; no move tree is allocated.
+    // Resolve requested raw attachment indices. Classic retains the sparse
+    // prefix replay. Modern requires emission-order topology (not SAN or PGN).
+    // Unsorted and duplicate input is handled by the caller.
     pub(crate) fn resolve_annotation_indices(
         &self,
         replay: &mut SelectedReplay<'_>,
@@ -223,6 +293,12 @@ impl Database {
         }
         if indices.len() > 65_536 || indices.windows(2).any(|w| w[0] >= w[1]) {
             return Err(q::QueryError::ResourceLimit.into());
+        }
+        if self.generation() == Generation::TwoCbh {
+            let mut sink = ModernResolve::new(cancel);
+            replay.walk(*h, &mut sink)?;
+            cancel.check()?;
+            return sink.resolve(indices).map_err(Into::into);
         }
         let mut sink = Resolve {
             targets: indices,
@@ -341,6 +417,168 @@ impl MoveSink for Resolve<'_> {
     }
     fn stopped(&self) -> bool {
         self.invalid || self.next == self.targets.len() || self.cancel.check().is_err()
+    }
+    fn wants_variation_caches(&self) -> bool {
+        false
+    }
+}
+
+// Modern native replay visits the complete main continuation before its
+// deferred alternatives. 2CBA positions instead count the moves as PGN
+// emission would: main move, its alternatives, then its continuation.
+// Keep only topology and moves2 words; never render SAN or serialize PGN.
+const MAX_MODERN_NODES: usize = 262_144;
+const NONE: u32 = 0; // root is 0, real nodes are one-based
+
+#[derive(Default)]
+struct ModernNode {
+    parent: u32,
+    first: u32,
+    last: u32,
+    next: u32,
+    line: u32, // first move of this alternative, or root for mainline
+    local: u32,
+    ply: u32,
+    ordinal: u32, // zero for first child, one-based for alternatives
+    word: u16,
+}
+struct ModernResolve<'a> {
+    nodes: Vec<ModernNode>,
+    current: u32,
+    parent_of_last: u32,
+    pending: Vec<u32>,
+    limited: bool,
+    cancel: q::Cancellation<'a>,
+}
+impl<'a> ModernResolve<'a> {
+    fn new(cancel: q::Cancellation<'a>) -> Self {
+        Self {
+            nodes: vec![ModernNode::default()],
+            current: 0,
+            parent_of_last: 0,
+            pending: Vec::new(),
+            limited: false,
+            cancel,
+        }
+    }
+
+    fn resolve(self, targets: &[u32]) -> q::Result<Vec<Option<ResolvedAnnotationMove>>> {
+        if self.limited {
+            return Err(q::QueryError::ResourceLimit);
+        }
+        let mut found = Vec::with_capacity(targets.len());
+        // A main step visits one main child and all its siblings before the
+        // continuation. An alternative step visits its own line before the
+        // next sibling. This matches pgn::emit, with no output or board work.
+        let mut steps = vec![(self.nodes[0].first, false)];
+        let mut emission = 0u32;
+        let mut path_bytes = 0usize;
+        while let Some((id, alternative)) = steps.pop() {
+            self.cancel.check()?;
+            if id == NONE {
+                continue;
+            }
+            let n = &self.nodes[id as usize];
+            if targets.get(found.len()) == Some(&emission) {
+                let mut line = n.line;
+                let mut path = Vec::new();
+                while line != NONE {
+                    if path.len() >= 256 {
+                        return Err(q::QueryError::ResourceLimit);
+                    }
+                    let branch = &self.nodes[line as usize];
+                    let parent = &self.nodes[branch.parent as usize];
+                    let anchor = if branch.parent == NONE { 0 } else { parent.local + 1 };
+                    path.extend([branch.ordinal - 1, anchor]);
+                    line = parent.line;
+                }
+                path.reverse();
+                path_bytes = path_bytes.saturating_add(path.len() * 4 + 64);
+                if path_bytes > 16 * 1024 * 1024 {
+                    return Err(q::QueryError::ResourceLimit);
+                }
+                found.push(Some(ResolvedAnnotationMove {
+                    variation: path,
+                    local_index: n.local,
+                    ply: n.ply,
+                    stored_index: id - 1,
+                    word: n.word,
+                }));
+                if found.len() == targets.len() {
+                    break;
+                }
+            }
+            emission += 1;
+            if alternative {
+                // Sibling follows the complete alternative subtree.
+                if n.next != NONE {
+                    steps.push((n.next, true));
+                }
+                if n.first != NONE {
+                    steps.push((n.first, false));
+                }
+            } else {
+                // Siblings precede the main continuation.
+                if n.first != NONE {
+                    steps.push((n.first, false));
+                }
+                if n.next != NONE {
+                    steps.push((n.next, true));
+                }
+            }
+        }
+        found.resize(targets.len(), None);
+        Ok(found)
+    }
+}
+impl MoveSink for ModernResolve<'_> {
+    fn play(&mut self, _: &Board, word: u16, _: bool) {
+        if self.nodes.len() >= MAX_MODERN_NODES {
+            self.limited = true;
+            return;
+        }
+        let id = self.nodes.len() as u32;
+        let parent = &self.nodes[self.current as usize];
+        let last = parent.last;
+        let (line, local, ordinal) = if last == NONE {
+            (parent.line, if self.current == NONE { 0 } else { parent.local + 1 }, 0)
+        } else {
+            (id, 0, self.nodes[last as usize].ordinal + 1)
+        };
+        self.nodes.push(ModernNode {
+            parent: self.current,
+            line,
+            local,
+            ordinal,
+            ply: parent.ply + 1,
+            word,
+            ..Default::default()
+        });
+        if last == NONE {
+            self.nodes[self.current as usize].first = id;
+        } else {
+            self.nodes[last as usize].next = id;
+        }
+        self.nodes[self.current as usize].last = id;
+        self.parent_of_last = self.current;
+        self.current = id;
+    }
+    fn played(&mut self, _: &Board) {}
+    fn branch(&mut self) {
+        if self.pending.len() >= 256 {
+            self.limited = true;
+            return;
+        }
+        self.pending.push(self.parent_of_last);
+    }
+    fn resume(&mut self) {
+        match self.pending.pop() {
+            Some(parent) => self.current = parent,
+            None => self.limited = true,
+        }
+    }
+    fn stopped(&self) -> bool {
+        self.limited || self.cancel.check().is_err()
     }
     fn wants_variation_caches(&self) -> bool {
         false

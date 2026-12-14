@@ -49,7 +49,7 @@ use cbvault_format::cbh::cbj::CbjEntry;
 use cbvault_format::cbh::{Entities, GameAnnotations, GameMoves};
 use cbvault_format::error::{Error, Result};
 use cbvault_format::game::annotations::{Annotation, GAME_POSITION, timing};
-use cbvault_format::game::{GameResult, Head, ROUND_TEXT_BYTES, RecordKind, Source, Team, Tournament, round_text};
+use cbvault_format::game::{GameResult, Head, RecordKind, Source, Team, Tournament};
 use comments::{At, Bare, Commentary, Notes};
 use gigachess::san::{San, check_mate_suffix, move_to_san_body};
 use gigachess::{Board, Color, Move};
@@ -251,49 +251,45 @@ impl MoveSink for Tree {
 #[inline]
 fn write_move(out: &mut String, tree: &Tree, n: u32, force_number: bool) {
     let node = &tree.nodes[n as usize];
-    // The number, the SAN and the space after it, in one reservation: this
-    // runs 869,502,065 times over the reference database.
-    out.reserve(node.san.len() + 8);
-    if node.white {
-        push_move_number(out, node.fullmove, false);
-    } else if force_number {
-        push_move_number(out, node.fullmove, true);
+    // Assemble `[number][. | ... ]` + `[SAN]` on the stack and copy in one push_str:
+    // max 5 digits + 4 punctuation/space bytes + 10 SAN bytes <= 19 bytes.
+    if !node.white && !force_number {
+        out.push_str(node.san.as_str());
+        return;
     }
-    out.push_str(node.san.as_str());
+    let mut buf = [0u8; 32];
+    out.push_str(format_move_token(&mut buf, node.fullmove, node.white, node.san.as_str()));
 }
 
-/// A move's number: `12. ` for White, `12... ` where a number is forced (the
-/// alternatives of a variation). Written without `core::fmt`: this runs once
-/// per move, 869,502,065 times over the reference database.
 #[inline]
-fn push_move_number(out: &mut String, n: u16, black: bool) {
-    push_u16(out, n);
-    // Byte pushes, not a `push_str`: a three-byte copy is a `memcpy` call, and
-    // this runs once per move — 869,502,065 times over the reference database.
-    if black {
-        out.push('.');
-        out.push('.');
-    }
-    out.push('.');
-    out.push(' ');
-}
-
-/// An unsigned number in decimal, without the formatting machinery: the
-/// per-move and per-tag numbers, the medal, the evaluation, the time.
-#[inline]
-fn push_u16(out: &mut String, n: u16) {
+fn format_move_token<'a>(buf: &'a mut [u8; 32], fullmove: u16, white: bool, san_str: &str) -> &'a str {
+    let san = san_str.as_bytes();
     let mut digits = [0u8; 5];
-    let mut i = digits.len();
-    let mut n = u32::from(n);
+    let mut di = 5usize;
+    let mut num = u32::from(fullmove);
     loop {
-        i -= 1;
-        digits[i] = b'0' + (n % 10) as u8;
-        n /= 10;
-        if n == 0 {
+        di -= 1;
+        digits[di] = b'0' + (num % 10) as u8;
+        num /= 10;
+        if num == 0 {
             break;
         }
     }
-    push_ascii(out, &digits[i..]);
+    let dlen = 5 - di;
+    buf[..dlen].copy_from_slice(&digits[di..]);
+    let mut len = dlen;
+    if !white {
+        buf[len] = b'.';
+        buf[len + 1] = b'.';
+        len += 2;
+    }
+    buf[len] = b'.';
+    buf[len + 1] = b' ';
+    len += 2;
+    buf[len..len + san.len()].copy_from_slice(san);
+    len += san.len();
+    // Both the ASCII move-number prefix and `san_str` are valid UTF-8.
+    std::str::from_utf8(&buf[..len]).expect("ASCII prefix and valid UTF-8 SAN")
 }
 
 /// A `u32` in decimal, without the formatting machinery.
@@ -353,15 +349,22 @@ fn emit(tree: &Tree, notes: &mut impl Notes, out: &mut String, steps: &mut Vec<E
     steps.push(EmitStep::Line { node: 0, force_number: true });
     while let Some(step) = steps.pop() {
         match step {
-            Line { node, force_number } => {
-                let main = nodes[node as usize].first_child;
-                if main == NONE {
-                    continue;
-                }
-                write(out, main, force_number)?;
-                match nodes[main as usize].next_sibling {
-                    NONE => steps.push(Line { node: main, force_number: false }),
-                    alt => steps.push(Alternatives { main, alt }),
+            Line { mut node, mut force_number } => {
+                // Continue through an uninterrupted line without a stack
+                // roundtrip per ply. Only alternatives need pending steps.
+                loop {
+                    let main = nodes[node as usize].first_child;
+                    if main == NONE {
+                        break;
+                    }
+                    write(out, main, force_number)?;
+                    let alt = nodes[main as usize].next_sibling;
+                    if alt != NONE {
+                        steps.push(Alternatives { main, alt });
+                        break;
+                    }
+                    node = main;
+                    force_number = false;
                 }
             }
             Alternatives { main, alt } => {
@@ -411,7 +414,7 @@ fn write_tags<H: Head>(
     header: &H,
     entities: &Entities,
     start: &Start,
-    board: &Board,
+    board: Option<&Board>,
     total_plies: u32,
     names: &mut Names,
     anns: Option<&GameAnnotations<'_>>,
@@ -432,7 +435,7 @@ fn write_tags<H: Head>(
     push_escaped_tag(out, "[Event \"", event);
     push_escaped_tag(out, "[Site \"", place);
     push_tag(out, "[Date \"", str_from_bytes(&header.played_date().text()));
-    push_round(out, header.round(), names);
+    push_round(out, header.round());
     let white = id(header.white())
         .map(|id| entities.player_into(id, &mut names.white_last, &mut names.white_first))
         .transpose()?
@@ -510,7 +513,7 @@ fn write_tags<H: Head>(
             push_tag(out, "[Variant \"", "Chess960");
         }
         push_tag(out, "[SetUp \"", "1");
-        let fen = fen_tag(board, start);
+        let fen = fen_tag(board.expect("validated custom start"), start);
         push_tag(out, "[FEN \"", &fen);
     }
     out.push('\n');
@@ -524,7 +527,7 @@ fn write_tags_v2(
     header: &cbvault_format::twocbh::GameHeader,
     entities: &cbvault_format::twocbh::Entities,
     start: &Start,
-    board: &Board,
+    board: Option<&Board>,
     total_plies: u32,
     names: &mut Names,
     anns: Option<&cbvault_format::twocbh::Annotations<'_>>,
@@ -532,7 +535,8 @@ fn write_tags_v2(
 ) -> Result<()> {
     // Native names are variable-length Unicode. Write borrowed/owned
     // entity text directly, never through the classic fixed-width NameBuf.
-    let tournament = if header.kind() != RecordKind::Analysis && header.tournament() >= 0 {
+    let analysis = header.kind() == RecordKind::Analysis;
+    let tournament = if !analysis && header.tournament() >= 0 {
         entities.tournament_name_into(header.tournament(), &mut names.native_entity_scratch)?
     } else {
         None
@@ -543,13 +547,10 @@ fn write_tags_v2(
     push_escaped_tag(out, "[Event \"", event);
     push_escaped_tag(out, "[Site \"", place);
     push_tag(out, "[Date \"", str_from_bytes(&header.played_date().text()));
-    push_round(out, (i32::from(header.round()), i32::from(header.subround())), names);
+    push_round(out, (i32::from(header.round()), i32::from(header.subround())));
     for (head, id) in [("[White \"", header.white()), ("[Black \"", header.black())] {
-        let player = if header.kind() != RecordKind::Analysis && id >= 0 {
-            entities.player_name_into(id, &mut names.native_entity_scratch)?
-        } else {
-            None
-        };
+        let player =
+            if !analysis && id >= 0 { entities.player_name_into(id, &mut names.native_entity_scratch)? } else { None };
         push_escaped_player(out, head, player.as_ref().map(|(last, first)| (last.as_ref(), first.as_ref())));
     }
 
@@ -571,7 +572,7 @@ fn write_tags_v2(
         {
             push_escaped_player(out, "[Annotator \"", Some((&last, &first)));
         }
-        if header.kind() != RecordKind::Analysis {
+        if !analysis {
             if header.white_team() >= 0
                 && let Some(team) = entities.team_info(header.white_team())?
             {
@@ -621,7 +622,7 @@ fn write_tags_v2(
             push_tag(out, "[Variant \"", "Chess960");
         }
         push_tag(out, "[SetUp \"", "1");
-        let fen = fen_tag(board, start);
+        let fen = fen_tag(board.expect("validated custom start"), start);
         push_tag(out, "[FEN \"", &fen);
     }
     out.push('\n');
@@ -751,7 +752,6 @@ struct Names {
     black_first: NameBuf,
     title: NameBuf,
     place: NameBuf,
-    round: [u8; ROUND_TEXT_BYTES],
 }
 
 /// `[<name> "<value>"]` and its newline, the value as it stands.
@@ -838,25 +838,16 @@ fn str_from_bytes(bytes: &[u8; 10]) -> &str {
 /// `[Round "..."]` and its newline: the round and sub-round as ChessBase's
 /// export writes them, `5`, `5.2` for the second game of round 5, or `?.4`
 /// when only the sub-round is known.
-fn push_round(out: &mut String, (round, sub): (i32, i32), names: &mut Names) {
+fn push_round(out: &mut String, (round, sub): (i32, i32)) {
     out.push_str("[Round \"");
-    if round <= 0 && sub > 0 {
-        out.push_str("?.");
-        push_u32(out, sub as u32);
+    if round > 0 {
+        push_u32(out, round as u32);
     } else {
-        let text = round_text(round, sub, &mut names.round);
-        if text.is_empty() {
-            out.push('?');
-        } else {
-            match (text.find('('), text.find(')')) {
-                (Some(open), Some(close)) => {
-                    out.push_str(&text[..open]);
-                    out.push('.');
-                    out.push_str(&text[open + 1..close]);
-                }
-                _ => out.push_str(text),
-            }
-        }
+        out.push('?');
+    }
+    if sub > 0 {
+        out.push('.');
+        push_u32(out, sub as u32);
     }
     out.push('"');
     out.push(']');
@@ -999,6 +990,18 @@ impl PgnWriter {
         cbj: Option<&CbjEntry>,
         options: PgnOptions,
     ) -> io::Result<()> {
+        out.write_all(self.render_game_with_options(header, entities, game, anns, cbj, options)?.as_bytes())
+    }
+
+    pub(crate) fn render_game_with_options<H: Head>(
+        &mut self,
+        header: &H,
+        entities: &Entities,
+        game: &GameMoves<'_>,
+        anns: Option<&GameAnnotations<'_>>,
+        cbj: Option<&CbjEntry>,
+        options: PgnOptions,
+    ) -> io::Result<&str> {
         if header.kind() != RecordKind::Game && header.kind() != RecordKind::Analysis {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -1007,7 +1010,11 @@ impl PgnWriter {
         }
         let what = GameRef::new(header.id());
         let start = start_as_played(what, game).map_err(as_io)?;
-        let board = start_board_cached(&start, &mut self.starts).map_err(as_io)?;
+        let board = if start == Start::Standard {
+            None
+        } else {
+            Some(start_board_cached(&start, &mut self.starts).map_err(as_io)?)
+        };
         self.tree.clear();
         // The whole game — tags, movetext, result token, blank line — in one
         // buffer, written with one `write_all`: two buffers meant two calls
@@ -1019,7 +1026,7 @@ impl PgnWriter {
             header,
             entities,
             &start,
-            &board,
+            board.as_ref(),
             stats.total_plies,
             &mut self.names,
             anns,
@@ -1060,7 +1067,7 @@ impl PgnWriter {
         }
         self.game.push('\n');
         self.game.push('\n');
-        out.write_all(self.game.as_bytes())
+        Ok(&self.game)
     }
 
     /// Writes a 2CBH game as PGN: tags, movetext with variations, and result.
@@ -1085,6 +1092,17 @@ impl PgnWriter {
         anns: Option<&cbvault_format::twocbh::Annotations<'_>>,
         options: PgnOptions,
     ) -> io::Result<()> {
+        out.write_all(self.render_game_v2_with_options(header, entities, game, anns, options)?.as_bytes())
+    }
+
+    pub(crate) fn render_game_v2_with_options(
+        &mut self,
+        header: &cbvault_format::twocbh::GameHeader,
+        entities: &cbvault_format::twocbh::Entities,
+        game: &cbvault_format::twocbh::moves::GameMoves<'_>,
+        anns: Option<&cbvault_format::twocbh::Annotations<'_>>,
+        options: PgnOptions,
+    ) -> io::Result<&str> {
         if header.kind() != RecordKind::Game && header.kind() != RecordKind::Analysis {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -1093,7 +1111,11 @@ impl PgnWriter {
         }
         let what = GameRef::new(header.id());
         let start = cbvault_chess::v2::decode_v2_start(game).map_err(as_io)?;
-        let board = start_board_cached(&start, &mut self.starts).map_err(as_io)?;
+        let board = if start == Start::Standard {
+            None
+        } else {
+            Some(start_board_cached(&start, &mut self.starts).map_err(as_io)?)
+        };
         self.tree.clear();
         self.game.clear();
         let stats = cbvault_chess::v2::walk_v2_from(what, game, &start, &mut self.tree).map_err(as_io)?;
@@ -1102,7 +1124,7 @@ impl PgnWriter {
             header,
             entities,
             &start,
-            &board,
+            board.as_ref(),
             stats.total_plies,
             &mut self.names,
             anns,
@@ -1134,7 +1156,7 @@ impl PgnWriter {
         }
         self.game.push('\n');
         self.game.push('\n');
-        out.write_all(self.game.as_bytes())
+        Ok(&self.game)
     }
 
     /// Fills the writer's index and `[%evp …]` from a 2CBH game's annotations.
@@ -1222,21 +1244,13 @@ mod tests {
     #[test]
     fn number_writers_match_the_formatting_machinery() {
         for n in [0u16, 1, 9, 10, 99, 100, 999, 9999, u16::MAX] {
+            let mut buf = [0u8; 32];
             let mut want = String::new();
-            let _ = write!(want, "{n}");
-            let mut got = String::new();
-            push_u16(&mut got, n);
-            assert_eq!(got, want, "u16 {n}");
+            let _ = write!(want, "{n}... Nf6");
+            assert_eq!(format_move_token(&mut buf, n, false, "Nf6"), want, "black {n}");
             let mut want = String::new();
-            let _ = write!(want, "{n}... ");
-            let mut got = String::new();
-            push_move_number(&mut got, n, true);
-            assert_eq!(got, want, "black {n}");
-            let mut want = String::new();
-            let _ = write!(want, "{n}. ");
-            let mut got = String::new();
-            push_move_number(&mut got, n, false);
-            assert_eq!(got, want, "white {n}");
+            let _ = write!(want, "{n}. e4");
+            assert_eq!(format_move_token(&mut buf, n, true, "e4"), want, "white {n}");
         }
         for n in [0u32, 7, 10, 4096, 32768, u32::from(u16::MAX), u32::MAX] {
             let mut want = String::new();
@@ -1290,14 +1304,15 @@ mod tests {
     /// The round tag writes what the old `round_tag` wrote.
     #[test]
     fn round_tag_matches_the_old_writer() {
-        for (round, sub) in [(0, 0), (0, 4), (5, 0), (5, 2), (-1, 0), (1, 1), (0, 12)] {
-            let mut want = String::new();
-            let text = round_tag_old(round, sub);
-            let _ = writeln!(want, r#"[Round "{}"]"#, if text.is_empty() { "?" } else { &text });
-            let mut names = Names::default();
-            let mut got = String::new();
-            push_round(&mut got, (round, sub), &mut names);
-            assert_eq!(got, want, "round {round}.{sub}");
+        for round in [i32::MIN, -1, 0, 1, 5, 10, 99, 100, i32::MAX] {
+            for sub in [i32::MIN, -1, 0, 1, 2, 12, 100, i32::MAX] {
+                let mut want = String::new();
+                let text = round_tag_old(round, sub);
+                let _ = writeln!(want, r#"[Round "{}"]"#, if text.is_empty() { "?" } else { &text });
+                let mut got = String::new();
+                push_round(&mut got, (round, sub));
+                assert_eq!(got, want, "round {round}.{sub}");
+            }
         }
     }
 
@@ -1333,6 +1348,7 @@ mod tests {
 
     /// The round text, as the old `round_tag` built it.
     fn round_tag_old(round: i32, sub: i32) -> String {
+        use cbvault_format::game::{ROUND_TEXT_BYTES, round_text};
         if round <= 0 && sub > 0 {
             return format!("?.{sub}");
         }

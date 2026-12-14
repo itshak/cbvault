@@ -34,6 +34,15 @@ fn classic_fixture(corrupt: bool, label: &str) -> TempDb {
 fn native_fixture(corrupt: bool, label: &str) -> TempDb {
     let temp = TempDb::create(&format!("shared-annotation-2cbh-{label}"));
     let mut b = twocbh::Builder::new();
+    // This fixture contains no entity records. In 2CBH, zero is a real
+    // entity index; absent references must be negative, including game tags.
+    fn absent_entities(h: &mut [u8; 192]) {
+        twocbh::set_entities(h, -1, -1, -1);
+        twocbh::set_annotator(h, -1);
+        twocbh::set_source(h, -1);
+        twocbh::set_teams(h, -1, -1);
+        h[0x50..0x58].copy_from_slice(&(-1i64).to_le_bytes());
+    }
     let moves = b.moves(1, &twocbh::words(&mut Board::startpos(), "e2e4"));
     let ann = b.annotations(&twocbh::annotations(&[
         (-1, vec![twocbh::text_annotation(false, 0, "Café strategy")]),
@@ -47,16 +56,16 @@ fn native_fixture(corrupt: bool, label: &str) -> TempDb {
             ],
         ),
     ]));
-    b.annotated_game(moves, ann);
+    absent_entities(b.annotated_game(moves, ann));
     let ann = b.annotations(&twocbh::annotations(&[(
         0,
         vec![twocbh::text_annotation(false, 0, "cafeteria"), twocbh::symbols_annotation(5, 0, 0)],
     )]));
-    b.annotated_game(moves, ann);
+    absent_entities(b.annotated_game(moves, ann));
     if corrupt {
-        b.annotated_game(moves, 100_000_000);
+        absent_entities(b.annotated_game(moves, 100_000_000));
     } else {
-        b.game(moves);
+        absent_entities(b.game(moves));
     }
     b.write_to(&temp);
     temp
@@ -402,7 +411,12 @@ fn canonical_nested_sibling_and_terminal_attachments() {
         (&[2, 0, 1, 0], 5),
         (&[2, 1], 3),
     ];
-    for fixture in [&classic, &modern] {
+    // Independent PGN emission sequence: e4 e5 Nf3 (Bc4 Nf6
+    // (Bc5 d3)) (d4) Nc6 d3. The native replay emits Nc6/d3 first.
+    let modern_order = [0usize, 1, 2, 5, 6, 7, 8, 9, 3, 4];
+    let modern_expected = modern_order.map(|i| expected[i]);
+    for (fixture, modern_format) in [(&classic, false), (&modern, true)] {
+        let expected = if modern_format { &modern_expected[..] } else { expected };
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
             let db = Database::open_with_mode(fixture.base(), mode).unwrap();
             let s = NativeQuerySession::new(&db).unwrap();
@@ -432,11 +446,116 @@ fn canonical_nested_sibling_and_terminal_attachments() {
                 assert_eq!((&m.variation[..], m.ply), (path, ply));
             }
             assert!(db.resolve_annotation_move(1, 10).unwrap().is_none());
+            use cbvault::bridge::AnnotationAttachment;
+            use cbvault_format::game::annotations::Annotation;
+            let mut seen = 0usize;
+            let read = db
+                .visit_resolved_annotation_facts(
+                    1,
+                    &mut Vec::new(),
+                    |fact, target| {
+                        let Annotation::Text { before, language, text } = fact.annotation else {
+                            panic!("text expected")
+                        };
+                        assert_eq!(language, 0);
+                        match fact.attachment {
+                            AnnotationAttachment::Record => {
+                                assert!(target.is_none());
+                                assert_eq!(text, b"index -1");
+                            }
+                            AnnotationAttachment::StoredMove(i) => {
+                                assert_eq!(before, i % 2 == 0);
+                                assert_eq!(text, format!("index {i}").as_bytes());
+                                if i == 10 {
+                                    assert!(target.is_none());
+                                } else {
+                                    let target = target.unwrap();
+                                    assert_eq!((target.variation.as_slice(), target.ply), expected[i as usize]);
+                                    assert_eq!(
+                                        target.stored_index,
+                                        if modern_format { modern_order[i as usize] as u32 } else { i }
+                                    );
+                                }
+                            }
+                        }
+                        seen += 1;
+                        Ok(())
+                    },
+                    c,
+                )
+                .unwrap();
+            assert_eq!(seen, 12);
+            assert_eq!(read, cbvault::bridge::AnnotationRead::Present(12));
+            let owned = db.playable_record(chessdb::GameId(1), &chessdb::record::Cancel::default()).unwrap();
+            for (index, &(path, _)) in expected.iter().enumerate() {
+                let mut line = &owned.record.game.line;
+                for pair in path.as_chunks::<2>().0 {
+                    line = &line.moves[pair[0] as usize].alternatives[pair[1] as usize];
+                }
+                let mv = db.resolve_annotation_move(1, index as u32).unwrap().unwrap();
+                let node = &line.moves[mv.local_index as usize];
+                assert_eq!(node.word, mv.word);
+                let text = format!("index {index}");
+                let comments = if index % 2 == 0 { &node.annotation.before } else { &node.annotation.after };
+                assert!(comments.contains(&text), "missing comment at raw index {index}");
+            }
+
+            let mut tree = Vec::new();
+            let start = db
+                .visit_record_lines(
+                    chessdb::GameId(1),
+                    &mut cbvault::bridge::GameBuf::new(),
+                    |path, line| {
+                        tree.push((
+                            path.to_vec(),
+                            line.moves().map(|w| gigachess::Move::from_word(w).to_uci_string()).collect::<Vec<_>>(),
+                        ));
+                        Ok(())
+                    },
+                    c,
+                )
+                .unwrap();
+            assert_eq!(start.to_board96().unwrap(), Board::startpos().to_board96().unwrap());
+            tree.sort_by(|a, b| a.0.cmp(&b.0));
+            assert_eq!(
+                tree.iter()
+                    .map(|(p, m)| (p.as_slice(), m.iter().map(String::as_str).collect::<Vec<_>>()))
+                    .collect::<Vec<_>>(),
+                vec![
+                    (&[][..], vec!["e2e4", "e7e5", "g1f3", "b8c6", "d2d3"]),
+                    (&[2, 0][..], vec!["f1c4", "g8f6"]),
+                    (&[2, 0, 1, 0][..], vec!["f8c5", "d2d3"]),
+                    (&[2, 1][..], vec!["d2d4"])
+                ]
+            );
+
+            let calls = std::sync::atomic::AtomicUsize::new(0);
+            let stop = || calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 2;
+            assert!(matches!(
+                db.visit_resolved_annotation_facts(1, &mut Vec::new(), |_, _| Ok(()), q::Cancellation(Some(&stop))),
+                Err(NativeQueryError::Contract(q::QueryError::Cancelled))
+            ));
+            let calls = std::sync::atomic::AtomicUsize::new(0);
+            let stop = || calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 2;
+            assert!(matches!(
+                db.visit_record_lines(
+                    chessdb::GameId(1),
+                    &mut cbvault::bridge::GameBuf::new(),
+                    |_, _| Ok(()),
+                    q::Cancellation(Some(&stop))
+                ),
+                Err(NativeQueryError::Contract(q::QueryError::Cancelled))
+            ));
+
             let count = |scope, criterion| s.count(&q::Query::new(atom(scope, criterion)), c).unwrap();
-            assert_eq!(count(Scope::MainlineMove, text("index 4")), 1);
-            assert_eq!(count(Scope::VariationMove, text("index 4")), 0);
-            assert_eq!(count(Scope::VariationMove, text("index 9")), 1);
-            assert_eq!(count(Scope::MainlineMove, text("index 9")), 0);
+            // The same raw numeric attachment coordinates denote different
+            // moves in the two formats. In modern emission order index 4
+            // is Nf6 (variation), index 9 is the final mainline d3.
+            let (mainline, variation) = if modern_format { ("index 9", "index 4") } else { ("index 4", "index 9") };
+            assert_eq!(count(Scope::MainlineMove, text(mainline)), 1);
+            assert_eq!(count(Scope::VariationMove, text(mainline)), 0);
+            assert_eq!(count(Scope::VariationMove, text(variation)), 1);
+            assert_eq!(count(Scope::MainlineMove, text(variation)), 0);
             // Unknown attachment is not evidence for a negative scoped query.
             let neg = q::Query::new(atom(Scope::VariationMove, text("index 10")).negate());
             assert_eq!(s.count(&neg, c).unwrap(), 0);
@@ -753,5 +872,94 @@ fn grouped_annotation_predicates_preserve_truth_and_required_errors() {
             Err(NativeQueryError::Database(_))
         ));
         assert!(s.search_ids(&q::Query::new(q::Expr::True.or(a)), q::Cancellation::default()).is_ok());
+    }
+}
+
+#[test]
+fn owned_logical_records_are_available_without_a_destination_engine() {
+    use chessdb::{
+        GameId,
+        record::{Cancel, Error, records::PlayableRecord},
+    };
+    let classic = classic_fixture(false, "owned-record");
+    let native = native_fixture(false, "owned-record");
+    for path in [classic.base(), native.base()] {
+        let db = Database::open(path).unwrap();
+        let c = Cancel::default();
+        let result = db.playable_record(GameId(1), &c).unwrap();
+        let record: PlayableRecord = result.record;
+        assert_eq!(record.game.header.id, GameId(1));
+        assert_eq!(record.attributes.provenance.as_ref().and_then(|p| p.source_record()), Some(GameId(1)));
+        assert_eq!(record.game.line.moves.len(), 1);
+        assert_eq!(record.game.line.initial_comments, ["Café strategy"]);
+        let node = &record.game.line.moves[0];
+        assert_eq!(node.annotation.before, ["ab"]);
+        assert_eq!(node.annotation.after, ["cd"]);
+        assert_eq!(node.annotation.nags, [3]);
+        assert_eq!(result.coverage.source_items, 5);
+        assert_eq!(result.coverage.text_items, 3);
+        assert_eq!(result.coverage.symbol_items, 1);
+        assert_eq!(result.coverage.unrepresented_items, 1);
+        assert!(result.coverage.metadata_coverage_incomplete);
+        for id in [GameId(0), GameId(u64::MAX)] {
+            assert!(matches!(db.playable_record(id, &c), Err(Error::NotFound)));
+        }
+        c.cancel();
+        assert!(matches!(db.playable_record(GameId(1), &c), Err(Error::Cancelled)));
+    }
+}
+
+#[test]
+fn scoped_application_read_profile_preserves_native_coverage_and_snapshot() {
+    use chessdb::{
+        GameId,
+        read::{
+            ClassifiedError, Consistency, Database as ReadDatabase, ErrorKind, OpeningCount, OpeningRows,
+            OpeningStatistics, ProjectionCoverage, RecordBrowse, RecordRead, SearchCount, Session,
+        },
+        record::Cancel,
+    };
+    for f in [classic_fixture(false, "scoped-read"), native_fixture(false, "scoped-read")] {
+        let db = Database::open(f.base()).unwrap();
+        let cancel = Cancel::default();
+        let cursor = ReadDatabase::read(&db, &cancel, |s| {
+            assert_eq!(s.consistency(), Consistency::ImmutableByContract);
+            let query = q::Query::new(q::Expr::True);
+            assert_eq!(s.query_count(&query)?, 3);
+            let p = s.browse(q::Eligibility::Games, &q::PageRequest::new(1)?)?;
+            assert_eq!(p.ids, [GameId(1)]);
+            assert_eq!(p.exact_total, None);
+            let mut scratch = Default::default();
+            let r = s.read_record(GameId(1), &mut scratch)?;
+            assert_eq!(r, db.playable_record(GameId(1), &cancel)?);
+            assert_eq!(r.coverage.summary().inventory(), q::annotation::Inventory::NativeSource);
+            assert_eq!(s.read_record(GameId(0), &mut scratch).unwrap_err().kind(), ErrorKind::Missing);
+            let target = q::ExactPosition::from_board(&Board::startpos());
+            assert_eq!(OpeningCount::opening_count(s, &query, &target)?, 3);
+            assert_eq!(OpeningStatistics::opening_statistics(s, &query, &target)?.total, 3);
+            assert_eq!(OpeningRows::opening_rows(s, &query, &target, &q::PageRequest::new(1)?)?.page.ids, [GameId(1)]);
+            Ok(p.next.unwrap())
+        })
+        .unwrap();
+        let db2 = Database::open(f.base()).unwrap();
+        ReadDatabase::read(&db2, &cancel, |s| {
+            assert_eq!(
+                s.browse(q::Eligibility::Games, &q::PageRequest::new(1)?.after(cursor.clone())).unwrap_err().kind(),
+                ErrorKind::StaleCursor
+            );
+            Ok(())
+        })
+        .unwrap();
+        ReadDatabase::read(&db, &cancel, |s| {
+            assert_eq!(s.browse(q::Eligibility::Games, &q::PageRequest::new(1)?.after(cursor))?.ids, [GameId(2)]);
+            cancel.cancel();
+            assert_eq!(
+                s.browse(q::Eligibility::Games, &q::PageRequest::count_only()).unwrap_err().kind(),
+                ErrorKind::Cancelled
+            );
+            assert_eq!(s.read_record(GameId(1), &mut Default::default()).unwrap_err().kind(), ErrorKind::Cancelled);
+            Ok(())
+        })
+        .unwrap();
     }
 }

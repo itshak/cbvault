@@ -762,6 +762,8 @@ pub struct GameMetadata {
     pub annotator: Option<String>,
     /// Author of a native analysis or guiding text record.
     pub author: Option<cbvault_format::game::Player>,
+    /// Resolved native analysis title, separate from localized game tags.
+    pub analysis_title: Option<String>,
     /// Resolved white team record.
     pub white_team: Option<cbvault_format::game::Team>,
     /// Resolved black team record.
@@ -806,6 +808,7 @@ impl Default for GameMetadata {
             source: None,
             annotator: None,
             author: None,
+            analysis_title: None,
             white_team: None,
             black_team: None,
             game_tags: Vec::new(),
@@ -1251,26 +1254,38 @@ impl Database {
     ) -> Result<GameRef<'a>> {
         let id = header.id();
         let at = self.move_offset(&header)?;
-        // The move frame is needed only while decoding. Temporarily move
-        // scratch out so the decoder may mutate the rest of GameBuf, then
-        // restore it before propagating any ordinary error.
-        let mut record = std::mem::take(&mut buf.move_scratch);
-        let decoded = (|| -> Result<()> {
-            match &self.backend {
-                Backend::Classic(_) => {
+        // The positioned source may borrow reusable scratch during decoding;
+        // restore it on both success and ordinary error. Mapped frames need
+        // neither that scratch nor a second segment lookup.
+        let decoded = match &self.backend {
+            Backend::Classic(_) => {
+                // Matched classic attribution favored the unified frame
+                // reader and scratch restoration over duplicating the hot
+                // path for mapped versus positioned access.
+                let mut record = std::mem::take(&mut buf.move_scratch);
+                let decoded = (|| -> Result<()> {
                     let bytes = convert::move_record(self.moves()?, at, &mut record)?;
                     let game = GameMoves::parse(&self.members.moves, bytes)?;
                     buf.walk(id, at, &game)?;
                     walk::resolve_names(&header, self.require_classic_entities()?, buf)
+                })();
+                buf.move_scratch = record;
+                decoded
+            }
+            Backend::TwoCbh(_) => {
+                let seg = self.moves_segment()?;
+                if let Some(frame) = seg.mapped_record_view(at)? {
+                    return self.game_from_native_frame(header, buf, want_annotations, frame);
                 }
-                Backend::TwoCbh(_) => {
-                    let seg = self.moves_segment()?;
+                let mut record = std::mem::take(&mut buf.move_scratch);
+                let decoded = (|| -> Result<()> {
                     let frame = seg.record_view_into(at, &mut record)?;
                     self.decode_native_frame(&header, buf, frame)
-                }
+                })();
+                buf.move_scratch = record;
+                decoded
             }
-        })();
-        buf.move_scratch = record;
+        };
         decoded?;
         buf.view(id, header, self, want_annotations)
     }
@@ -1298,6 +1313,9 @@ impl Database {
         let Backend::TwoCbh(t) = &self.backend else {
             return Err(Error::corrupt(self.base(), u64::from(header.id()), "native frame for classic database"));
         };
+        let header = header
+            .as_twocbh()
+            .ok_or_else(|| Error::corrupt(self.base(), u64::from(header.id()), "classic header for native frame"))?;
         let game = cbvault_format::twocbh::moves::GameMoves::from_record(&self.members.moves, frame)?;
         buf.walk_v2(header.id(), header.moves_offset(), &game)?;
         walk::resolve_names_v2(header, &t.entities, buf)
@@ -1352,26 +1370,17 @@ impl Database {
                 };
                 let entities = self.require_classic_entities()?.wire();
                 let writer = buf.pgn_writer.get_or_insert_with(|| Box::new(crate::pgn::PgnWriter::new()));
-                let mut out = Vec::new();
                 let h_ref = header.as_classic().expect("classic header");
-                writer
-                    .write_game_with_options(
-                        &mut out,
-                        &h_ref,
-                        entities,
-                        &game,
-                        anns.as_ref(),
-                        cbj_entry.as_ref(),
-                        options,
-                    )
+                let rendered = writer
+                    .render_game_with_options(&h_ref, entities, &game, anns.as_ref(), cbj_entry.as_ref(), options)
                     .map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))?;
-                String::from_utf8(out).map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))
+                Ok(rendered.to_owned())
             }
             Backend::TwoCbh(t) => {
                 let seg = self.moves_segment()?;
                 let seg_rec = seg.record_view_into(at, &mut buf.move_scratch)?;
                 let game = cbvault_format::twocbh::moves::GameMoves::from_record(&self.members.moves, seg_rec)?;
-                let h = header.as_twocbh().copied().expect("2cbh header");
+                let h = header.as_twocbh().expect("2cbh header");
                 let anns_rec = if want_annotations && h.annotations_offset() != 0 {
                     let seg = self.annotations_segment()?.ok_or_else(|| {
                         Error::corrupt(
@@ -1386,11 +1395,10 @@ impl Database {
                 };
                 let anns = anns_rec.map(cbvault_format::twocbh::Annotations::from_record);
                 let writer = buf.pgn_writer.get_or_insert_with(|| Box::new(crate::pgn::PgnWriter::new()));
-                let mut out = Vec::new();
-                writer
-                    .write_game_v2_with_options(&mut out, &h, &t.entities, &game, anns.as_ref(), options)
+                let rendered = writer
+                    .render_game_v2_with_options(h, &t.entities, &game, anns.as_ref(), options)
                     .map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))?;
-                String::from_utf8(out).map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))
+                Ok(rendered.to_owned())
             }
         }
     }
@@ -1454,6 +1462,13 @@ impl Database {
     /// and native `.2cbh`/`.2lid`.
     pub fn metadata(&self, id: u32) -> Result<GameMetadata> {
         let header = self.header_ref(id)?;
+        self.metadata_for_header(&header)
+    }
+
+    // Reuse the validated header during direct logical projection, including
+    // positioned reads. Preserve all structured metadata and error checks.
+    pub(crate) fn metadata_for_header(&self, header: &GameHeaderRef<'_>) -> Result<GameMetadata> {
+        let id = header.id();
         let kind = header.kind();
         let is_deleted = header.is_deleted();
         let mut meta = GameMetadata {
@@ -1466,7 +1481,7 @@ impl Database {
             round: header.round(),
             white_elo: header.elo().0,
             black_elo: header.elo().1,
-            moves_offset: self.move_offset(&header)?,
+            moves_offset: self.move_offset(header)?,
             annotations_offset: header.annotations_offset(),
             ..Default::default()
         };
@@ -1534,6 +1549,9 @@ impl Database {
                 if kind == RecordKind::Text && h.text_tournament() >= 0 {
                     meta.tournament = t.entities.tournament(h.text_tournament())?;
                 }
+                if kind == RecordKind::Analysis && h.analysis_title() >= 0 {
+                    meta.analysis_title = t.entities.title(h.analysis_title())?;
+                }
                 let author_id = match kind {
                     RecordKind::Text => h.text_author(),
                     RecordKind::Analysis => h.analysis_author(),
@@ -1600,9 +1618,62 @@ impl V2HeaderWindow<'_> {
         let i = id.checked_sub(self.first)? as usize;
         self.bytes.get(i).map(|b| cbvault_format::twocbh::GameHeader::from_bytes(id, b))
     }
+
+    #[inline]
+    pub(crate) fn get_ref(&self, id: u32) -> Option<cbvault_format::twocbh::GameHeaderRef<'_>> {
+        let i = id.checked_sub(self.first)? as usize;
+        self.bytes.get(i).map(|b| cbvault_format::twocbh::GameHeaderRef::from_bytes(id, b))
+    }
+}
+
+pub(crate) struct ClassicHeaderWindow<'a> {
+    first: u32,
+    bytes: &'a [[u8; cbvault_format::cbh::RECORD_SIZE]],
+}
+
+impl ClassicHeaderWindow<'_> {
+    #[inline]
+    pub(crate) fn records(&self) -> &[[u8; cbvault_format::cbh::RECORD_SIZE]] {
+        self.bytes
+    }
+
+    #[inline]
+    pub(crate) fn get_ref(&self, id: u32) -> Option<cbvault_format::cbh::GameHeaderRef<'_>> {
+        let i = id.checked_sub(self.first)? as usize;
+        self.bytes.get(i).map(|b| cbvault_format::cbh::GameHeaderRef::from_bytes(id, b))
+    }
 }
 
 impl Database {
+    pub(crate) fn classic_header_window<'a>(
+        &'a self,
+        first: u32,
+        last: u32,
+        scratch: &'a mut Vec<u8>,
+    ) -> Result<ClassicHeaderWindow<'a>> {
+        use cbvault_format::cbh::RECORD_SIZE;
+        let headers = self
+            .header_source()
+            .as_classic()
+            .ok_or_else(|| Error::corrupt(self.base(), 0, "not a classic header file"))?;
+        if first == 0 || first > last || last > self.records() {
+            return Err(Error::NoSuchGame { id: if first == 0 || first > last { first } else { last } });
+        }
+        let count = last - first + 1;
+        let offset = u64::from(first) * RECORD_SIZE as u64;
+        let len = (count as usize)
+            .checked_mul(RECORD_SIZE)
+            .ok_or_else(|| Error::corrupt(self.base(), offset, "classic header batch too large"))?;
+        let data = if let Some(mapped) = headers.db_file().slice_at(offset, len) {
+            mapped
+        } else {
+            scratch.resize(len, 0);
+            headers.read_records(first, count, scratch)?;
+            &scratch[..]
+        };
+        Ok(ClassicHeaderWindow { first, bytes: data.as_chunks::<RECORD_SIZE>().0 })
+    }
+
     pub(crate) fn v2_header_window<'a>(
         &'a self,
         first: u32,
@@ -1701,22 +1772,27 @@ impl Iterator for RecordBatch<'_> {
     }
 }
 
-impl chessdb::BorrowedRecords for Database {
-    type Error = cbvault_format::error::Error;
-    type Scratch = GameBuf;
-    type Header<'a> = GameHeaderRef<'a>;
-    type Record<'a> = GameRef<'a>;
-    fn header(&self, id: chessdb::GameId) -> Result<Self::Header<'_>> {
-        let id = u32::try_from(id).map_err(|_| Error::corrupt(self.base(), 0, "record id outside native range"))?;
-        self.header_ref(id)
-    }
-    fn record<'a>(&'a self, id: chessdb::GameId, scratch: &'a mut GameBuf) -> Result<Self::Record<'a>> {
+impl Database {
+    /// Native borrowed record access, with the format-specific header and scratch.
+    pub fn borrowed_game<'a>(&'a self, id: chessdb::GameId, scratch: &'a mut GameBuf) -> Result<GameRef<'a>> {
         let id = u32::try_from(id).map_err(|_| Error::corrupt(self.base(), 0, "record id outside native range"))?;
         let h = self.header_ref(id)?;
         if h.is_deleted() || !matches!(h.kind(), RecordKind::Game | RecordKind::Analysis) {
             return Err(Error::corrupt(self.base(), u64::from(id), "record not eligible for borrowed playable access"));
         }
         self.game_with_header(h, scratch, scratch.wants_annotations())
+    }
+}
+
+impl chessdb::MainlineView for GameRef<'_> {
+    fn start(&self) -> chessdb::record::Result<gigachess::Board> {
+        match self.start_fen {
+            Some(f) => chessdb::record::fen_with_variant(f, self.start_chess960),
+            None => Ok(gigachess::Board::startpos()),
+        }
+    }
+    fn moves(&self) -> chessdb::VariationLine<'_> {
+        chessdb::VariationLine::from_words(self.moves)
     }
 }
 

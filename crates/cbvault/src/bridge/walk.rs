@@ -20,7 +20,7 @@
 
 use cbvault_chess::decode::{GameRef as Walked, MoveSink, start_as_played, walk_from};
 use cbvault_chess::start::{Start, StartCache, start_board_cached};
-use cbvault_format::cbh::bytes::NameBuf;
+use cbvault_format::cbh::bytes::{MAX_NAME_FIELD, NameBuf};
 use cbvault_format::cbh::moves::GameMoves;
 use cbvault_format::cbh::{Entity, GameAnnotations};
 use cbvault_format::error::{Error, Result};
@@ -178,6 +178,57 @@ impl MoveSink for Line<'_, '_> {
 
     fn wants_checkers(&self) -> bool {
         self.predicate.is_some()
+    }
+}
+
+/// The ordinary keyed classic stream needs only mainline moves and keys.
+/// Specialize the sink once; alternatives still receive checked replay.
+struct MainlineKeys<'a> {
+    moves: &'a mut Vec<u16>,
+    keys: &'a mut Vec<u64>,
+    main: bool,
+}
+impl MoveSink for MainlineKeys<'_> {
+    #[inline]
+    fn play(&mut self, _: &Board, mv: u16, main: bool) {
+        if main {
+            self.moves.push(mv);
+        }
+    }
+    #[inline]
+    fn played(&mut self, board: &Board) {
+        if self.main {
+            self.keys.push(board.zobrist());
+        }
+    }
+    fn branch(&mut self) {}
+    fn resume(&mut self) {
+        self.main = false;
+    }
+    fn wants_variation_caches(&self) -> bool {
+        false
+    }
+    fn wants_zobrist(&self) -> bool {
+        true
+    }
+}
+
+/// A full validated native walk with no board-cache demand and no
+/// early stop. The decoder still checks every variation.
+struct MainlineOnly<'a>(&'a mut Vec<u16>);
+impl MoveSink for MainlineOnly<'_> {
+    #[inline]
+    fn play(&mut self, _: &Board, mv: u16, main: bool) {
+        if main {
+            self.0.push(mv);
+        }
+    }
+    #[inline]
+    fn played(&mut self, _: &Board) {}
+    fn branch(&mut self) {}
+    fn resume(&mut self) {}
+    fn wants_variation_caches(&self) -> bool {
+        false
     }
 }
 
@@ -384,6 +435,15 @@ impl GameBuf {
         // reference database's 199,418 games in the first 200,000.
         self.fen.clear();
 
+        // Select the no-key, no-predicate standard-start walk once per game.
+        // The decoder initializes its own standard board; do not construct
+        // another just to inspect its variant or unused root hash.
+        if matches!(start, Start::Standard) && !self.want_keys && predicate.is_none() {
+            self.start_chess960 = false;
+            walk_from(what, game, &start, &mut MainlineOnly(&mut self.line.moves))?;
+            return Ok(true);
+        }
+
         let board = if !matches!(start, Start::Standard) {
             let board = start_board_cached(&start, &mut self.starts)?;
             if self.want_keys {
@@ -410,6 +470,10 @@ impl GameBuf {
 
         let keep = self.want_keys;
         let MovesBuf { moves, keys } = &mut self.line;
+        if keep && predicate.is_none() {
+            walk_from(what, game, &start, &mut MainlineKeys { moves, keys, main: true })?;
+            return Ok(true);
+        }
         let mut line = Line { moves, keys, keep, main: true, predicate, stopped: false, stop_all: false };
         walk_from(what, game, &start, &mut line)?;
         Ok(!line.stop_all)
@@ -433,6 +497,8 @@ impl GameBuf {
         self.line.clear();
         self.fen.clear();
 
+        // Modern replay uses the generic Line sink: the isolated A/B
+        // experiment showed the specialized sink increased replay cost.
         let board = if !matches!(start, Start::Standard) {
             let board = start_board_cached(&start, &mut self.starts)?;
             if self.want_keys {
@@ -631,11 +697,14 @@ impl GameBuf {
 pub fn resolve_names(header: &GameHeaderRef<'_>, entities: &Entities, buf: &mut GameBuf) -> Result<()> {
     buf.analysis_title.clear();
     buf.analysis_author.clear();
-    let w_id = if header.white() >= 0 { header.white() as u32 } else { 0 };
-    let b_id = if header.black() >= 0 { header.black() as u32 } else { 0 };
-    let t_id = if header.tournament() >= 0 { header.tournament() as u32 } else { 0 };
-    let a_id = if header.annotator() >= 0 { header.annotator() as u32 } else { 0 };
-    let s_id = if header.source() >= 0 { header.source() as u32 } else { 0 };
+    // Resolve the physical generation once. The ordinary classic path
+    // does not need five generation dispatches and signed-key conversions.
+    let (w_id, b_id, t_id, a_id, s_id) = if let Some(h) = header.as_classic() {
+        (h.white(), h.black(), h.tournament(), h.annotator(), h.source())
+    } else {
+        let id = |n: i64| if n >= 0 { n as u32 } else { 0 };
+        (id(header.white()), id(header.black()), id(header.tournament()), id(header.annotator()), id(header.source()))
+    };
 
     player(entities, w_id, &mut buf.white, &mut buf.last, &mut buf.first)?;
     player(entities, b_id, &mut buf.black, &mut buf.last, &mut buf.first)?;
@@ -658,7 +727,7 @@ pub fn resolve_names(header: &GameHeaderRef<'_>, entities: &Entities, buf: &mut 
 
 /// Resolves 2CBH entity names from `.2lid` into `buf`.
 pub fn resolve_names_v2(
-    header: &GameHeaderRef<'_>,
+    header: &cbvault_format::twocbh::GameHeader,
     entities: &cbvault_format::twocbh::Entities,
     buf: &mut GameBuf,
 ) -> Result<()> {
@@ -695,25 +764,22 @@ pub fn resolve_names_v2(
         }
     }
 
-    let h_v2 = header.as_twocbh();
     if header.kind() == cbvault_format::game::RecordKind::Analysis {
-        if let Some(h) = h_v2 {
-            if h.analysis_title() >= 0
-                && let Some(title) = entities.title(h.analysis_title())?
-            {
-                buf.analysis_title.push_str(&title);
-            }
-            if h.analysis_author() >= 0
-                && let Some((last, first)) =
-                    entities.player_name_into(h.analysis_author(), &mut buf.native_entity_scratch)?
-            {
-                buf.analysis_author.push_str(&last);
-                if !first.is_empty() {
-                    if !buf.analysis_author.is_empty() {
-                        buf.analysis_author.push_str(", ");
-                    }
-                    buf.analysis_author.push_str(&first);
+        if header.analysis_title() >= 0
+            && let Some(title) = entities.title(header.analysis_title())?
+        {
+            buf.analysis_title.push_str(&title);
+        }
+        if header.analysis_author() >= 0
+            && let Some((last, first)) =
+                entities.player_name_into(header.analysis_author(), &mut buf.native_entity_scratch)?
+        {
+            buf.analysis_author.push_str(&last);
+            if !first.is_empty() {
+                if !buf.analysis_author.is_empty() {
+                    buf.analysis_author.push_str(", ");
                 }
+                buf.analysis_author.push_str(&first);
             }
         }
     } else {
@@ -752,8 +818,16 @@ fn last_buf_set(buf: &mut NameBuf, field: &[u8], out: &mut String) {
     if field.is_empty() {
         return;
     }
-    buf.set(field);
-    out.push_str(buf.as_str());
+    // The physical namebase supplies fields already trimmed at NUL.
+    // For valid UTF-8 borrow the text directly; the fallback retains
+    // NameBuf's truncated UTF-8 / Windows-1252 semantics and size cap.
+    let field = &field[..field.len().min(MAX_NAME_FIELD)];
+    if let Ok(text) = std::str::from_utf8(field) {
+        out.push_str(text);
+    } else {
+        buf.set(field);
+        out.push_str(buf.as_str());
+    }
 }
 
 /// One player as `Last, First` in `out`, from the two fields of one record.
@@ -780,4 +854,34 @@ fn single(entities: &Entities, entity: Entity, id: u32, out: &mut String, buf: &
             last_buf_set(buf, name.last(), out);
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn borrowed_name_append_matches_legacy_decoder_for_trimmed_fields() {
+        let mut scratch = NameBuf::new();
+        let mut reference = NameBuf::new();
+        let mut text = String::new();
+        let mut check = |bytes: &[u8]| {
+            let bytes = &bytes[..bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())];
+            reference.set(bytes);
+            text.clear();
+            last_buf_set(&mut scratch, bytes, &mut text);
+            assert_eq!(text, reference.as_str(), "field {bytes:?}");
+        };
+        for a in 0..=255u8 {
+            for b in 0..=255u8 {
+                check(&[a, b]);
+            }
+        }
+        for bytes in ["Каспаров".as_bytes(), "ééé".as_bytes(), "שלום".as_bytes(), &[b'A'; 80], &[0xc3; 80]]
+        {
+            for n in 0..=bytes.len() {
+                check(&bytes[..n]);
+            }
+        }
+    }
 }

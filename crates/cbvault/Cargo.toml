@@ -21,7 +21,9 @@ keywords = ["chess", "chessbase", "pgn", "2cbh", "ctg"]
 categories = ["games", "parser-implementations"]
 
 [dependencies]
-chessdb = "0.2.0"
+chessdb = { version = "=0.4.0", features = ["serde"] }
+chessdb-exec = "=0.4.0"
+serde = { version = "1", features = ["derive"] }
 cbvault-format.workspace = true
 cbvault-chess.workspace = true
 gigachess.workspace = true
@@ -33,6 +35,7 @@ unicode-normalization = "0.1.26"
 [dev-dependencies]
 criterion = { version = "0.5", default-features = false }
 cbvault-fixtures.workspace = true
+chessdb-conformance = "=0.4.0"
 
 # The strict private gold executable also contains pure generated positive and
 # negative oracle tests. Run them in ordinary CI, not only cargo test --examples.
@@ -62,6 +65,3 @@ harness = false
 
 [lints]
 workspace = true
-
-[features]
-shared-active = ["chessdb/active-lanes"]

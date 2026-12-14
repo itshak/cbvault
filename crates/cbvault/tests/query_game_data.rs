@@ -71,6 +71,9 @@ fn games() -> Vec<Game> {
 
 /// The classic database: the five games and a guiding text (record 6).
 fn classic_db(name: &str) -> cbvault_fixtures::TempDb {
+    classic_records(name, games())
+}
+fn classic_records(name: &str, records: Vec<Game>) -> cbvault_fixtures::TempDb {
     let board = Board::startpos();
     let quiet = classic::move_record(
         0,
@@ -94,7 +97,7 @@ fn classic_db(name: &str) -> cbvault_fixtures::TempDb {
     b.player("Carlsen", "Magnus");
     b.tournament("Wijk aan Zee", "NED");
     b.annotator("Kasparov");
-    for g in games() {
+    for g in records {
         let h = b.game(if g.mate { &mate } else { &quiet });
         h[0x09..0x0c].copy_from_slice(&g.white.to_be_bytes()[1..]);
         h[0x0c..0x0f].copy_from_slice(&g.black.to_be_bytes()[1..]);
@@ -115,6 +118,9 @@ fn classic_db(name: &str) -> cbvault_fixtures::TempDb {
 /// Wijk aan Zee a blitz one. Its annotator is a player, as in a real 2CBH
 /// set: Kasparov is player 4.
 fn twocbh_db(name: &str) -> cbvault_fixtures::TempDb {
+    twocbh_records(name, games())
+}
+fn twocbh_records(name: &str, records: Vec<Game>) -> cbvault_fixtures::TempDb {
     let temp = cbvault_fixtures::TempDb::create(name);
     let mut b = twocbh::Builder::new();
     for (last, first) in [("Morphy", "Paul"), ("Anderssen", "Adolf"), ("González", "José"), ("Carlsen", "Magnus")] {
@@ -127,12 +133,14 @@ fn twocbh_db(name: &str) -> cbvault_fixtures::TempDb {
     let quiet = b.moves(1, &twocbh::words(&mut board, "e2e4 e7e5"));
     let mut board = Board::startpos();
     let mate = b.moves(1, &twocbh::words(&mut board, "f2f3 e7e5 g2g4 d8h4"));
-    for g in games() {
+    for g in records {
         let rec = b.game(if g.mate { mate } else { quiet });
         twocbh::set_entities(rec, i64::from(g.white), i64::from(g.black), i64::from(g.tournament));
         let annotator = if g.annotator == 1 { kasparov } else { -1 };
         rec[0x30..0x38].copy_from_slice(&annotator.to_le_bytes());
         rec[0x38..0x40].copy_from_slice(&(-1i64).to_le_bytes());
+        twocbh::set_teams(rec, -1, -1);
+        rec[0x50..0x58].copy_from_slice(&(-1i64).to_le_bytes());
         rec[0x58] = g.result;
         twocbh::set_elos(rec, g.elo.0 as i16, g.elo.1 as i16);
         rec[0x80..0x82].copy_from_slice(&g.eco.to_le_bytes());
@@ -155,7 +163,7 @@ fn white(last: &str) -> FixtureCriteria {
 }
 
 /// The checks both generations must pass alike.
-fn shared_checks(db: &Database) {
+fn shared_checks(db: &Database, classic_count: bool) {
     let q = FixtureCriteria::default;
     assert_eq!(ids(db, &q()), [1, 2, 3, 4, 5], "an empty query is every game, and only games");
 
@@ -191,7 +199,10 @@ fn shared_checks(db: &Database) {
     assert_eq!(ids(db, &eco("A00-E99/99")), [1, 2, 3, 4], "a game without ECO is outside every range");
 
     // Moves.
-    assert_eq!(ids(db, &FixtureCriteria { moves: Some(Range::new(0, 22)), ..q() }), [3, 4, 5]);
+    // A modern raw count has no established precision guarantee; it
+    // cannot prove a bound on the true count. Classic values below the cap can.
+    let expected: &[u32] = if classic_count { &[3, 4, 5] } else { &[] };
+    assert_eq!(ids(db, &FixtureCriteria { moves: Some(Range::new(0, 22)), ..q() }), expected);
 
     // Elo, in each mode, and the difference.
     let elo = |low, high, mode| FixtureCriteria { elo: Some(FixtureElo { range: Range::new(low, high), mode }), ..q() };
@@ -245,7 +256,7 @@ fn shared_checks(db: &Database) {
     };
     let mut all = all;
     all.results.draw = true;
-    assert_eq!(ids(db, &all), [3]);
+    assert_eq!(ids(db, &all), if classic_count { vec![3] } else { vec![] });
 
     // A caller can intersect typed membership with an external selection.
     assert_eq!(ids(db, &white("Anderssen")).into_iter().filter(|id| [2, 3, 4].contains(id)).collect::<Vec<_>>(), [2]);
@@ -262,7 +273,7 @@ fn shared_checks(db: &Database) {
 fn every_game_data_field_works_on_a_classic_database() {
     let temp = classic_db("query-classic");
     let db = Database::open(temp.base()).expect("open");
-    shared_checks(&db);
+    shared_checks(&db, true);
     assert_eq!(ids(&db, &FixtureCriteria { text_records: true, ..FixtureCriteria::default() }), [6]);
     let blitz = FixtureCriteria { time_control: Some(TimeControl::Blitz), ..FixtureCriteria::default() };
     assert!(
@@ -275,7 +286,7 @@ fn every_game_data_field_works_on_a_classic_database() {
 fn every_game_data_field_works_on_a_twocbh_database() {
     let temp = twocbh_db("query-twocbh");
     let db = Database::open(temp.base().with_extension("2cbh")).expect("open");
-    shared_checks(&db);
+    shared_checks(&db, false);
     let tc = |t| FixtureCriteria { time_control: Some(t), ..FixtureCriteria::default() };
     assert_eq!(ids(&db, &tc(TimeControl::Blitz)), [3, 4]);
     assert_eq!(ids(&db, &tc(TimeControl::Classical)), [1, 2, 5]);
@@ -641,8 +652,9 @@ fn shared_expression_native_header_pages() {
         assert!(
             session.page(&wrong, &q::PageRequest::new(10).unwrap(), q::Cancellation::default()).unwrap().ids.is_empty()
         );
-        let missing = q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Missing(q::Field::Number(
-            q::NumberField::WhiteElo,
+        let missing = q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Missing(q::Field::Rating(
+            q::PlayerSide::White,
+            q::RatingKind::ELO,
         ))));
         assert_eq!(
             session
@@ -858,7 +870,7 @@ fn shared_explorer_native_scores_ratings_terminal_and_cursor() {
     let start = Board::startpos();
     let target = q::ExactPosition::from_board(&start);
     let moves = |b: &Board, from: u8, to: u8| {
-        b.legal_moves().iter().find(|m| m.from().0 == from && m.to().0 == to).copied().unwrap()
+        b.legal_moves().iter().find(|m| m.from().index() as u8 == from && m.to().index() as u8 == to).copied().unwrap()
     };
     let e4 = moves(&start, 12, 28);
     let f3 = moves(&start, 13, 21);
@@ -914,6 +926,93 @@ fn shared_explorer_native_scores_ratings_terminal_and_cursor() {
             Err(NativeQueryError::Contract(q::QueryError::Cancelled))
         ));
     }
+    for path in [classic.base(), native.base()] {
+        for mode in [cbvault::bridge::ReadMode::MappedPreferred, cbvault::bridge::ReadMode::Positioned] {
+            let db = Database::open_with_mode(&path, mode).unwrap();
+            let stale_db = Database::open_with_mode(&path, mode).unwrap();
+            let full_query = q::Query::new(q::Expr::True).with_sort(q::Sort::WhiteEloDescending);
+            let full_req = q::PageRequest::new(10).unwrap().with_total();
+            let expected = NativeQuerySession::new(&db)
+                .unwrap()
+                .opening_page(&full_query, &target, &full_req, q::Cancellation::default())
+                .unwrap();
+            let golden = chessdb_conformance::GoldenPreparedOpening {
+                opening: chessdb_conformance::GoldenOpening {
+                    query: &full_query,
+                    target: &target,
+                    rows: &expected.rows,
+                    continuations: &expected.continuations,
+                },
+                additional_sorts: &[
+                    q::Sort::Id,
+                    q::Sort::BlackEloDescending,
+                    q::Sort::StrongestDescending,
+                    q::Sort::DateAscending,
+                    q::Sort::DateDescending,
+                    q::Sort::YearAscending,
+                    q::Sort::YearDescending,
+                ],
+                mismatch_target: &terminal,
+                stale_database: Some(&stale_db),
+            };
+            chessdb_conformance::check_prepared_opening(&db, &golden).unwrap();
+
+            // Multiple simultaneously retained prepared handles across distinct read scopes.
+            let cancel = chessdb::record::Cancel::default();
+            let (p_root, p_term) = chessdb::read::Database::read(&db, &cancel, |s| {
+                use chessdb::read::{OpeningPreparationLimits, PreparedOpeningExplorer};
+                let lim = OpeningPreparationLimits::default();
+                Ok((
+                    PreparedOpeningExplorer::prepare_opening(s, &full_query, &target, lim)?,
+                    PreparedOpeningExplorer::prepare_opening(s, &full_query, &terminal, lim)?,
+                ))
+            })
+            .unwrap();
+            chessdb::read::Database::read(&db, &cancel, |s| {
+                use chessdb::read::PreparedOpeningExplorer;
+                assert_eq!(PreparedOpeningExplorer::prepared_opening_count(s, &p_root)?, 5);
+                assert_eq!(PreparedOpeningExplorer::prepared_opening_count(s, &p_term)?, 4);
+                Ok(())
+            })
+            .unwrap();
+        }
+    }
+}
+
+#[test]
+fn dense_positioned_prepared_opening_preserves_order_and_statistics() {
+    use cbvault::bridge::ReadMode;
+    let records = (0..600).flat_map(|_| games()).take(603).collect();
+    let fixture = twocbh_records("prepared-dense-positioned", records);
+    let db = Database::open_with_mode(fixture.base(), ReadMode::Positioned).unwrap();
+    let session = NativeQuerySession::new(&db).unwrap();
+    let target = q::ExactPosition::from_board(&Board::startpos());
+    let query = q::Query::new(q::Expr::True).with_sort(q::Sort::WhiteEloDescending);
+    let cancel = q::Cancellation::default();
+    let prepared =
+        session.prepare_opening(&query, &target, chessdb::read::OpeningPreparationLimits::default(), cancel).unwrap();
+    assert_eq!(session.prepared_opening_count(&prepared, cancel).unwrap(), 603);
+    assert_eq!(
+        session.prepared_opening_statistics(&prepared, cancel).unwrap(),
+        session.opening_statistics(&query, &target, cancel).unwrap(),
+    );
+    for sort in [q::Sort::Id, q::Sort::WhiteEloDescending, q::Sort::DateDescending] {
+        let query = query.clone().with_sort(sort);
+        let req = q::PageRequest::new(300).unwrap().with_total();
+        let actual = session.prepared_opening_rows(&prepared, &query, &target, &req, cancel).unwrap();
+        let expected = session.opening_rows(&query, &target, &req, cancel).unwrap();
+        assert_eq!(actual.rows, expected.rows);
+        assert_eq!(actual.page, expected.page);
+        let next = req.after(actual.page.next.unwrap());
+        let actual = session.prepared_opening_rows(&prepared, &query, &target, &next, cancel).unwrap();
+        let expected = session.opening_rows(&query, &target, &next, cancel).unwrap();
+        assert_eq!(actual.rows, expected.rows);
+        assert_eq!(actual.page, expected.page);
+    }
+    assert!(matches!(
+        session.prepared_opening_statistics(&prepared, q::Cancellation(Some(&|| true))),
+        Err(NativeQueryError::Contract(q::QueryError::Cancelled))
+    ));
 }
 
 /// Both native encodings reserve zero, not 13..=15, for an unknown month.
@@ -977,8 +1076,8 @@ fn shared_date_distinguishes_corruption_and_absence() {
 #[test]
 fn canonical_session_validates_projection_and_negation_before_empty_scan() {
     use cbvault::query::{NativeQueryError, NativeQuerySession, contracts as q};
-    use q::QuerySession;
-    fn page<S: QuerySession<Error = NativeQueryError>>(s: &S, query: &q::Query) -> Result<q::Page, NativeQueryError> {
+    use q::QueryPages;
+    fn page<S: QueryPages<Error = NativeQueryError>>(s: &S, query: &q::Query) -> Result<q::Page, NativeQueryError> {
         s.page(query, &q::PageRequest::new(1).unwrap(), q::Cancellation::default())
     }
     let classic = Builder::new().write("empty_classic_contract");
@@ -1006,7 +1105,7 @@ fn canonical_session_validates_projection_and_negation_before_empty_scan() {
 #[test]
 fn canonical_eligibility_and_borrowed_analysis_metadata() {
     use cbvault::query::{NativeQuerySession, contracts as q};
-    use chessdb::{BorrowedRecords, BorrowedVariations, GameId};
+    use chessdb::GameId;
     let temp = cbvault_fixtures::TempDb::create("native_analysis_eligibility");
     let mut b = twocbh::Builder::new();
     let white = b.player("White", "Test");
@@ -1035,12 +1134,12 @@ fn canonical_eligibility_and_borrowed_analysis_metadata() {
         );
     }
     let mut scratch = cbvault::bridge::GameBuf::default();
-    let record = db.record(GameId(2), &mut scratch).unwrap();
+    let record = db.borrowed_game(GameId(2), &mut scratch).unwrap();
     assert_eq!(record.analysis_title, "Native study");
     assert_eq!(record.analysis_author, "Analyst, Ada");
     assert!(record.white.is_empty() && record.black.is_empty() && record.event.is_empty());
     for id in [GameId(3), GameId(4)] {
-        assert!(db.record(id, &mut scratch).is_err());
+        assert!(db.borrowed_game(id, &mut scratch).is_err());
         assert!(db.visit_variations(id, &mut scratch, |_, _| Ok(())).is_err());
     }
 }
@@ -1066,6 +1165,349 @@ fn canonical_parallel_range_retains_exact_totals_and_order() {
                     Err(NativeQueryError::Contract(q::QueryError::Cancelled))
                 ));
             }
+        }
+    }
+}
+
+#[test]
+fn native_date_page_matches_generic_membership_and_pagination() {
+    use q::{Expr, MetadataAtom as M, RecordAtom as R};
+    let a = classic_db("date-page-classic");
+    let b = twocbh_db("date-page-modern");
+    for fixture in [a, b] {
+        let db = Database::open(fixture.base()).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
+        let atom = Expr::atom(R::Metadata(M::Date("2025-2026".parse().unwrap())));
+        let direct = q::Query::new(atom.clone());
+        let fallback = q::Query::new(Expr::All(vec![atom, Expr::True]));
+        let cancel = q::Cancellation::default();
+        for query in [&direct, &fallback] {
+            let count = session.page_measured(query, &q::PageRequest::count_only(), cancel).unwrap();
+            assert_eq!(count.page.exact_total, Some(3));
+            assert!(count.page.ids.is_empty() && count.page.next.is_none());
+            assert_eq!(count.diagnostics.replayed_records, 0);
+            assert_eq!(count.diagnostics.eligible_headers, 5);
+            for limit in [1, 2, 3] {
+                for counted in [false, true] {
+                    let mut request = q::PageRequest::new(limit).unwrap();
+                    if counted {
+                        request = request.with_total();
+                    }
+                    let mut result = Vec::new();
+                    loop {
+                        let page = session.page(query, &request, cancel).unwrap();
+                        assert_eq!(page.exact_total, counted.then_some(3));
+                        result.extend(page.ids);
+                        let Some(next) = page.next else {
+                            break;
+                        };
+                        request = request.after(next);
+                    }
+                    assert_eq!(result, vec![chessdb::GameId(3), chessdb::GameId(4), chessdb::GameId(5)]);
+                }
+            }
+        }
+        let request = q::PageRequest::new(1).unwrap();
+        let first = session.page(&direct, &request, cancel).unwrap();
+        let after = request.after(first.next.unwrap());
+        assert!(matches!(
+            session.page(&fallback, &after, cancel),
+            Err(NativeQueryError::Contract(q::QueryError::CursorQueryMismatch))
+        ));
+        let other = NativeQuerySession::new(&db).unwrap();
+        assert!(matches!(
+            other.page(&direct, &after, cancel),
+            Err(NativeQueryError::Contract(q::QueryError::StaleCursor))
+        ));
+        assert!(matches!(
+            session.page(&direct, &after, q::Cancellation(Some(&|| true))),
+            Err(NativeQueryError::Contract(q::QueryError::Cancelled))
+        ));
+    }
+}
+
+#[test]
+fn native_score_page_matches_generic_membership_and_pagination() {
+    use q::{Expr, MetadataAtom as M, RecordAtom as R};
+    for fixture in [classic_db("score-page-classic"), twocbh_db("score-page-modern")] {
+        let db = Database::open(fixture.base()).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
+        let cancel = q::Cancellation::default();
+        for (score, expected) in [
+            (q::Score::WhiteWin, vec![1]),
+            (q::Score::BlackWin, vec![2, 5]),
+            (q::Score::Draw, vec![3]),
+            (q::Score::BothLost, vec![4]),
+            (q::Score::Unfinished, vec![]),
+        ] {
+            let expected: Vec<_> = expected.into_iter().map(chessdb::GameId).collect();
+            let atom = Expr::atom(R::Metadata(M::Score(score)));
+            let direct = q::Query::new(atom.clone());
+            let compound = q::Query::new(Expr::All(vec![atom, Expr::True]));
+            for query in [&direct, &compound] {
+                let count = session.page_measured(query, &q::PageRequest::count_only(), cancel).unwrap();
+                assert_eq!(count.page.exact_total, Some(expected.len() as u64));
+                assert!(count.page.ids.is_empty() && count.page.next.is_none());
+                assert_eq!(count.diagnostics.replayed_records, 0);
+                for counted in [false, true] {
+                    let mut request = q::PageRequest::new(1).unwrap();
+                    if counted {
+                        request = request.with_total();
+                    }
+                    let mut ids = Vec::new();
+                    loop {
+                        let page = session.page(query, &request, cancel).unwrap();
+                        assert_eq!(page.exact_total, counted.then_some(expected.len() as u64));
+                        ids.extend(page.ids);
+                        let Some(next) = page.next else { break };
+                        request = request.after(next);
+                    }
+                    assert_eq!(ids, expected);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn native_score_page_preserves_forfeits_missing_and_corruption() {
+    use q::{Expr, MetadataAtom as M, RecordAtom as R};
+    let records = || {
+        let mut gs = games();
+        for (game, result) in gs.iter_mut().zip([6, 4, 5, 3, 255]) {
+            game.result = result;
+        }
+        gs
+    };
+    for fixture in [classic_records("score-facts-classic", records()), twocbh_records("score-facts-modern", records())]
+    {
+        let db = Database::open(fixture.base()).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
+        let cancel = q::Cancellation::default();
+        // The invalid fifth result must not be interpreted as an absent score.
+        for score in [q::Score::WhiteWin, q::Score::BlackWin, q::Score::Draw, q::Score::Unfinished] {
+            let atom = Expr::atom(R::Metadata(M::Score(score)));
+            for query in [q::Query::new(atom.clone()), q::Query::new(Expr::All(vec![atom, Expr::True]))] {
+                assert!(matches!(
+                    session.page(&query, &q::PageRequest::count_only(), cancel),
+                    Err(NativeQueryError::Contract(q::QueryError::Undecodable(_)))
+                ));
+            }
+        }
+    }
+}
+
+#[test]
+fn native_date_page_preserves_missing_partial_and_corrupt_facts() {
+    use q::{Expr, MetadataAtom as M, RecordAtom as R};
+    let records = || {
+        let mut gs = games();
+        gs[0].date = (2024, 2, 29);
+        gs[1].date = (2024, 2, 0);
+        gs[2].date = (2024, 0, 0);
+        gs[3].date = (0, 0, 0);
+        gs[4].date = (2023, 2, 29); // impossible date
+        gs
+    };
+    let a = classic_records("date-errors-classic", records());
+    let b = twocbh_records("date-errors-modern", records());
+    for fixture in [a, b] {
+        let db = Database::open(fixture.base()).unwrap();
+        let session = NativeQuerySession::new(&db).unwrap();
+        let atom = Expr::atom(R::Metadata(M::Date("2024.02".parse().unwrap())));
+        let direct = q::Query::new(atom.clone());
+        let fallback = q::Query::new(Expr::All(vec![atom, Expr::True]));
+        for query in [&direct, &fallback] {
+            let first = session.page(query, &q::PageRequest::new(1).unwrap(), q::Cancellation::default()).unwrap();
+            assert_eq!(first.ids, vec![chessdb::GameId(1)]);
+            assert!(first.next.is_some());
+            assert!(matches!(
+                session.page(query, &q::PageRequest::count_only(), q::Cancellation::default()),
+                Err(NativeQueryError::Contract(q::QueryError::Undecodable(_)))
+            ));
+        }
+    }
+}
+
+#[test]
+fn canonical_rating_award_count_projection_and_sink_errors() {
+    use chessdb::{
+        BorrowedMainline, GameId, MainlineView,
+        header::{HeaderReader, Projection, Request, Value, Visitor},
+        metadata::{
+            AwardMethod, CountPrecision, CountUnit, Fact, Field, MetadataView, PlayerSide, RatingKind, ReportedCount,
+        },
+        query::{self as q, Eligibility},
+        read::{Database as ReadDatabase, RecordStream, VisitError},
+        record::Cancel,
+    };
+    #[derive(Debug, PartialEq, Eq)]
+    struct SinkFailure(GameId);
+    struct Sink {
+        classic: bool,
+        visited: Vec<GameId>,
+        stop: bool,
+    }
+    impl Visitor for Sink {
+        type Error = SinkFailure;
+        fn header<V: MetadataView>(&mut self, id: GameId, v: Projection<'_, V>) -> Result<(), SinkFailure> {
+            if self.stop && id == GameId(2) {
+                return Err(SinkFailure(id));
+            }
+            assert_eq!(v.get(Field::AwardMethod), Some(Value::AwardMethod(Fact::Value(AwardMethod::NonForfeit))));
+            let rating = if id == GameId(1) { 2600 } else { 2500 };
+            assert_eq!(
+                v.get(Field::Rating(PlayerSide::White, RatingKind::ELO)),
+                Some(Value::Number(Fact::Value(rating)))
+            );
+            assert_eq!(
+                v.get(Field::ReportedCount(CountUnit::FullMoves)),
+                Some(Value::ReportedCount(Fact::Value(ReportedCount {
+                    value: if id == GameId(1) { 30 } else { 40 },
+                    unit: CountUnit::FullMoves,
+                    precision: if self.classic { CountPrecision::Exact } else { CountPrecision::Unspecified },
+                })))
+            );
+            assert_eq!(v.get(Field::Score), None);
+            self.visited.push(id);
+            Ok(())
+        }
+    }
+    for (classic, temp) in
+        [(true, classic_db("canonical-projection-classic")), (false, twocbh_db("canonical-projection-modern"))]
+    {
+        let db = Database::open(temp.base()).unwrap();
+        let cancel = Cancel::default();
+        ReadDatabase::read(&db, &cancel, |s| {
+            let fields = [
+                Field::AwardMethod,
+                Field::Rating(PlayerSide::White, RatingKind::ELO),
+                Field::ReportedCount(CountUnit::FullMoves),
+            ];
+            let ids = [GameId(1), GameId(1), GameId(2)];
+            let mut sink = Sink { classic, visited: vec![], stop: false };
+            s.visit_headers(Request::indexed(&ids, &fields), &mut sink).unwrap();
+            assert_eq!(sink.visited, ids);
+            sink.visited.clear();
+            sink.stop = true;
+            assert!(matches!(
+                s.visit_headers(Request::indexed(&ids, &fields), &mut sink),
+                Err(VisitError::Visitor(SinkFailure(GameId(2))))
+            ));
+            assert_eq!(sink.visited, [GameId(1), GameId(1)]);
+            sink.visited.clear();
+            let unsupported = [fields[0], Field::ReportedCount(CountUnit::Plies)];
+            assert!(matches!(
+                s.visit_headers(Request::indexed(&ids, &unsupported), &mut sink),
+                Err(VisitError::Request(_))
+            ));
+            assert!(sink.visited.is_empty());
+            let mut scratch = Default::default();
+            let main = s.borrowed_mainline(GameId(1), &mut scratch)?;
+            assert_eq!(main.start().unwrap(), Board::startpos());
+            assert_eq!(MainlineView::moves(&main).len(), 2);
+            let mut delivered = vec![];
+            let err = s.stream_records(Eligibility::Games, |r| {
+                let id = r.record.game.header.id;
+                if id == GameId(2) {
+                    return Err(SinkFailure(id));
+                }
+                delivered.push(id);
+                assert_eq!(r.record.rating(PlayerSide::White, RatingKind::ELO), Fact::Value(2600));
+                assert_eq!(r.record.award_method(), Fact::Value(AwardMethod::NonForfeit));
+                Ok(())
+            });
+            assert!(matches!(err, Err(VisitError::Visitor(SinkFailure(GameId(2))))), "{err:?}");
+            assert_eq!(delivered, [GameId(1)]);
+            let q = q::Query::new(q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Rating {
+                side: PlayerSide::White,
+                kind: RatingKind::ELO,
+                min: Some(2600),
+                max: None,
+            })));
+            let p = s.page_measured(&q, &q::PageRequest::new(10).unwrap().with_total(), q::Cancellation::default())?;
+            assert_eq!(p.page.ids, [GameId(1), GameId(3)]);
+            assert!(p.diagnostics.header_only);
+            assert_eq!(p.diagnostics.replayed_records, 0);
+            Ok(())
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn classic_score_large_window_totals_cursors_and_unvisited_corruption() {
+    use cbvault::bridge::ReadMode;
+    use cbvault_format::cbh::RECORD_SIZE;
+    use q::{Expr, MetadataAtom as M, RecordAtom as R};
+    let mut b = Builder::new();
+    let board = Board::startpos();
+    let moves = classic::move_record(
+        0,
+        None,
+        None,
+        &classic::encode(&board, &[Tok::Mv("e2e4"), Tok::Mv("e7e5"), Tok::End], 0, false),
+    );
+    let mut expected = Vec::new();
+    for id in 1..=9_000u64 {
+        let h = b.game(&moves);
+        h[0x1b] = (id % 8) as u8;
+        if id % 11 == 0 {
+            h[0] |= 0x80;
+            h[0x1b] = 255; // ignored in inactive records
+        } else if id % 8 == 1 || id % 8 == 5 {
+            expected.push(chessdb::GameId(id));
+        }
+    }
+    let f = b.write("score-window-boundaries");
+    let atom = Expr::atom(R::Metadata(M::Score(q::Score::Draw)));
+    let query = q::Query::new(atom.clone());
+    let fallback = q::Query::new(Expr::All(vec![atom, Expr::True]));
+    let cancel = q::Cancellation::default();
+    for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+        let db = Database::open_with_mode(f.base(), mode).unwrap();
+        let s = NativeQuerySession::new(&db).unwrap();
+        assert_eq!(s.search_ids(&fallback, cancel).unwrap().0, expected);
+        let total = s.page_measured(&query, &q::PageRequest::count_only(), cancel).unwrap();
+        assert_eq!(total.page.exact_total, Some(expected.len() as u64));
+        assert_eq!(total.diagnostics.matches, expected.len() as u64);
+        assert_eq!(total.diagnostics.eligible_headers, 9_000 - 9_000 / 11);
+        assert_eq!(total.diagnostics.header_rejected, total.diagnostics.eligible_headers - total.diagnostics.matches);
+        assert_eq!(total.diagnostics.replayed_records, 0);
+        for counted in [false, true] {
+            let mut request = q::PageRequest::new(253).unwrap();
+            if counted {
+                request = request.with_total();
+            }
+            let mut actual = Vec::new();
+            loop {
+                let page = s.page(&query, &request, cancel).unwrap();
+                assert_eq!(page.exact_total, counted.then_some(expected.len() as u64));
+                actual.extend(page.ids);
+                let Some(next) = page.next else { break };
+                request = request.after(next);
+            }
+            assert_eq!(actual, expected);
+        }
+        assert!(matches!(
+            s.page(&query, &q::PageRequest::count_only(), q::Cancellation(Some(&|| true))),
+            Err(NativeQueryError::Contract(q::QueryError::Cancelled))
+        ));
+    }
+    // The old scalar contract does not inspect beyond a no-total page's
+    // lookahead, but an exact count must reject malformed active results.
+    let mut data = std::fs::read(f.path(".cbh")).unwrap();
+    data[8_999 * RECORD_SIZE + 0x1b] = 255;
+    f.write(".cbh", &data);
+    for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+        let db = Database::open_with_mode(f.base(), mode).unwrap();
+        let s = NativeQuerySession::new(&db).unwrap();
+        assert_eq!(s.page(&query, &q::PageRequest::new(1).unwrap(), cancel).unwrap().ids, expected[..1]);
+        for request in [q::PageRequest::count_only(), q::PageRequest::new(1).unwrap().with_total()] {
+            assert!(matches!(
+                s.page(&query, &request, cancel),
+                Err(NativeQueryError::Contract(q::QueryError::Undecodable(_)))
+            ));
         }
     }
 }

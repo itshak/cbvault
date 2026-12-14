@@ -32,23 +32,35 @@
 
 Unlike a workflow that requires importing an entire collection into a new database format, **cbvault can read the original files directly**. It is a library and CLI rather than a full chess GUI. The downstream application chooses how to store, index or display the results.
 
-## Release status and integration
+## CBVault 0.6 — unified native database contracts
 
-The current published release is [0.5.0](https://github.com/itshak/cbvault/releases/tag/v0.5.0),
-using the ChessDB 0.2 contract. The next breaking minor release (proposed 0.6.0)
-will adopt the ChessDB 0.3 contract after exact correctness, performance,
-resource and package qualification. It is not yet published.
-Use version-matched documentation and do not depend on temporary experiment branches
-for stable application or contributor integration. See the [search roadmap](docs/search-roadmap.md)
-for planned extensions; not all ChessBase search pages are implemented.
+The 0.6.0 candidate adopts published [ChessDB 0.4.0](https://crates.io/crates/chessdb)
+and [GigaChess 0.5.1](https://crates.io/crates/gigachess). See [releases](https://github.com/itshak/cbvault/releases) for availability.
+This is a breaking pre-1.0 update; use version-matched documentation, not
+temporary Git dependencies. The candidate has passed exact archive and contributor-contract qualification. Native performance exceptions remain separately adjudicated; no blanket zero-regression claim is made.
+
+See the [migration and release guide](docs/release-0.6.md) and
+[search roadmap](docs/search-roadmap.md).
+
+
+### Package family
+
+| Package | Role |
+| --- | --- |
+| [cbvault-format](https://crates.io/crates/cbvault-format) | Native byte formats, archive and book decoding |
+| [cbvault-chess](https://crates.io/crates/cbvault-chess) | Native move decoding and GigaChess integration |
+| [cbvault](https://crates.io/crates/cbvault) | Database, query, opening explorer and logical record API |
+| [cbvault-cli](https://crates.io/crates/cbvault-cli) | Command-line application |
+
+The source database is read-only. Prepared opening exploration is optional and uses the ChessDB snapshot-bound contract. See the [public API contract](docs/public-contract-0.6.md) and [migration guide](docs/release-0.6.md) for native integration and contributor requirements.
 
 ## Get started
 
-Requires **Rust 1.88+**.
+Requires **Rust 1.88+**. Install the 0.6.0 family when available:
 
 ```bash
-cargo add cbvault@0.5.0
-cargo install cbvault-cli --version 0.5.0
+cargo add cbvault@0.6.0
+cargo install cbvault-cli --version 0.6.0 --locked
 ```
 
 Open a database with Rust. Pass either a classic `.cbh` file, a modern `.2cbh` file, or an unambiguous database base path:

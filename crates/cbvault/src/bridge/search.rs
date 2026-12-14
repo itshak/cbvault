@@ -28,7 +28,9 @@ use rayon::prelude::*;
 use super::namebase::{Entities, Name};
 use super::sink::GameHeaderRef;
 use super::{Database, walk::Flow};
-use cbvault_chess::decode::{GameRef as Walked, MoveSink, TreeStats, start_as_played, walk_from};
+use cbvault_chess::decode::{
+    GameRef as Walked, MoveSink, TreeStats, WalkScratch, start_as_played, walk_from, walk_from_board,
+};
 use cbvault_chess::start::{Start, StartCache, start_board_cached};
 use gigachess::Board;
 use std::collections::HashMap;
@@ -805,14 +807,19 @@ fn collect_chunks<T: Send>(
     if threads <= 1 || ranges.len() <= 1 {
         return ranges.iter().map(f).collect();
     }
+    // Collect indexed chunks directly into a bounded, ordered vector.
+    // Collecting Rayon Result<T> directly takes an unindexed collection
+    // path with scheduler-dependent temporary allocation counts.
+    // The result vector retains source order and its first source error.
+    let collect = || ranges.par_iter().map(&f).collect::<Vec<_>>().into_iter().collect();
     if let Some(pool) = pool {
-        return pool.install(|| ranges.par_iter().map(f).collect());
+        return pool.install(collect);
     }
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .build()
         .map_err(|e| Error::corrupt(db.base(), 0, format!("thread pool creation failed: {e}")))?;
-    pool.install(|| ranges.par_iter().map(f).collect())
+    pool.install(collect)
 }
 
 /// Scans the header records of the whole database for the games `filter`
@@ -939,6 +946,28 @@ impl HeaderPredicate for LiveEloAtLeast {
     }
 }
 
+struct LiveBothEloAtLeast(i32, i32);
+impl HeaderPredicate for LiveBothEloAtLeast {
+    #[inline(always)]
+    fn accepts<H: Head>(&self, _: u32, h: &H) -> bool {
+        if h.kind() != RecordKind::Game || h.is_deleted() {
+            return false;
+        }
+        let (w, b) = h.elo();
+        w >= self.0 && b >= self.1
+    }
+}
+fn both_elo_minimums(filter: &Filter) -> Option<(i32, i32)> {
+    let Filter::AllOf(a, b) = filter else {
+        return None;
+    };
+    match (a.as_ref(), b.as_ref()) {
+        (Filter::WhiteEloAtLeast(w), Filter::BlackEloAtLeast(b))
+        | (Filter::BlackEloAtLeast(b), Filter::WhiteEloAtLeast(w)) => Some((*w, *b)),
+        _ => None,
+    }
+}
+
 pub(crate) fn visit_filter_ids(
     db: &Database,
     first: u32,
@@ -949,7 +978,10 @@ pub(crate) fn visit_filter_ids(
     match filter {
         Filter::All => visit_matching_ids(db, first, last, &LiveGames, visit),
         Filter::EloAtLeast(min) => visit_matching_ids(db, first, last, &LiveEloAtLeast(*min), visit),
-        _ => visit_matching_ids(db, first, last, filter, visit),
+        _ => match both_elo_minimums(filter) {
+            Some((w, b)) => visit_matching_ids(db, first, last, &LiveBothEloAtLeast(w, b), visit),
+            None => visit_matching_ids(db, first, last, filter, visit),
+        },
     }
 }
 
@@ -986,10 +1018,11 @@ pub(crate) fn visit_matching_ids(
 
 /// Scan one header chunk, counting actual records visited. A false visitor
 /// response or cancellation stops at a confirmed prefix.
-pub(crate) fn visit_query_records(
+pub(crate) fn visit_query_records_with_scratch(
     db: &Database,
     first: u32,
     last: u32,
+    scratch: &mut Vec<u8>,
     predicate: &impl HeaderPredicate,
     cancelled: impl Fn() -> bool,
     mut visit: impl FnMut(GameHeaderRef<'_>) -> bool,
@@ -997,30 +1030,27 @@ pub(crate) fn visit_query_records(
     let mut records = 0u64;
     match db.header_source() {
         super::HeaderSource::Classic(_) => {
-            for header in db.record_batch(first, last)? {
-                // Keep the classic concrete predicate fast (no header wrapping).
+            let window = db.classic_header_window(first, last, scratch)?;
+            for id in first..=last {
                 if records.is_multiple_of(256) && cancelled() {
                     return Ok((records, false));
                 }
+                let header = window.get_ref(id).ok_or(Error::NoSuchGame { id })?;
                 records += 1;
-                if predicate.accepts(header.id(), &header) && !visit(GameHeaderRef::from(header)) {
+                if predicate.accepts(id, &header) && !visit(GameHeaderRef::from(header)) {
                     return Ok((records, false));
                 }
             }
         }
         super::HeaderSource::TwoCbh(_) => {
-            let mut one = |id: u32, header: &cbvault_format::twocbh::GameHeader| {
-                if records.is_multiple_of(256) && cancelled() {
-                    return false;
-                }
-                records += 1;
-                !predicate.accepts(id, header) || visit(GameHeaderRef::from(*header))
-            };
-            let mut scratch = Vec::new();
-            let window = db.v2_header_window(first, last, &mut scratch)?;
+            let window = db.v2_header_window(first, last, scratch)?;
             for id in first..=last {
-                let header = window.get(id).ok_or(Error::NoSuchGame { id })?;
-                if !one(id, &header) {
+                if records.is_multiple_of(256) && cancelled() {
+                    return Ok((records, false));
+                }
+                let header = window.get_ref(id).ok_or(Error::NoSuchGame { id })?;
+                records += 1;
+                if predicate.accepts(id, &header) && !visit(GameHeaderRef::from(header.to_owned())) {
                     return Ok((records, false));
                 }
             }
@@ -1161,9 +1191,27 @@ impl<'db> IdPagePlan<'db> {
             }
             let (white, black, event) = if let Some(e) = source.as_classic() {
                 (
-                    classic_search_name(e, Entity::Player, header.white() as u32, &mut classic_players)?,
-                    classic_search_name(e, Entity::Player, header.black() as u32, &mut classic_players)?,
-                    classic_search_name(e, Entity::Tournament, header.tournament() as u32, &mut classic_tournaments)?,
+                    classic_search_name(
+                        e,
+                        Entity::Player,
+                        header.white() as u32,
+                        &mut classic_players,
+                        e.name_is_mapped(Entity::Player),
+                    )?,
+                    classic_search_name(
+                        e,
+                        Entity::Player,
+                        header.black() as u32,
+                        &mut classic_players,
+                        e.name_is_mapped(Entity::Player),
+                    )?,
+                    classic_search_name(
+                        e,
+                        Entity::Tournament,
+                        header.tournament() as u32,
+                        &mut classic_tournaments,
+                        e.name_is_mapped(Entity::Tournament),
+                    )?,
                 )
             } else if let Some(e) = source.as_twocbh() {
                 (
@@ -1219,8 +1267,29 @@ impl<'db> IdPagePlan<'db> {
 
 pub(super) fn count_games(db: &Database) -> Result<u64> {
     let mut count = 0;
-    for (first, last) in ranges_of(db, 1, 0) {
-        visit_filter_ids(db, first, last, &Filter::All, |_| count += 1)?;
+    match db.header_source() {
+        super::HeaderSource::Classic(headers) => {
+            use cbvault_format::cbh::RECORD_SIZE;
+            if let Some(bytes) = (db.records() as usize)
+                .checked_mul(RECORD_SIZE)
+                .and_then(|size| headers.db_file().slice_at(RECORD_SIZE as u64, size))
+            {
+                return Ok(cbvault_format::cbh::record::count_active_games(bytes.as_chunks::<RECORD_SIZE>().0) as u64);
+            }
+            for (first, last) in ranges_of(db, 1, 0) {
+                let batch = db.record_batch(first, last)?;
+                count += cbvault_format::cbh::record::count_active_games(
+                    batch.records.as_slice().as_chunks::<{ cbvault_format::cbh::RECORD_SIZE }>().0,
+                ) as u64;
+            }
+        }
+        super::HeaderSource::TwoCbh(_) => {
+            let mut scratch = Vec::new();
+            for (first, last) in ranges_of(db, 1, 0) {
+                let window = db.v2_header_window(first, last, &mut scratch)?;
+                count += cbvault_format::twocbh::header::count_active_games(window.bytes) as u64;
+            }
+        }
     }
     Ok(count)
 }
@@ -1253,8 +1322,9 @@ fn classic_search_name<'db>(
     entity: Entity,
     id: u32,
     cache: &mut HashMap<u32, EntityName<'db>>,
+    mapped: bool,
 ) -> Result<EntityName<'db>> {
-    if entities.name_is_mapped(entity) {
+    if mapped {
         let name = entities.name(entity, id)?.unwrap_or(BLANK);
         return Ok(EntityName::classic(if entity == Entity::Tournament { Name::of(name.last()) } else { name }));
     }
@@ -1265,6 +1335,29 @@ fn classic_search_name<'db>(
     let name = if entity == Entity::Tournament { name.split().0 } else { name };
     cache.insert(id, name.clone());
     Ok(name)
+}
+
+// A small bounded per-chunk cache of borrowed names. Unlike an owned
+// dictionary this does not allocate, decode or copy physical name bytes.
+struct MappedNames<'db> {
+    slots: [Option<(u32, Name<'db>)>; 128],
+}
+impl<'db> MappedNames<'db> {
+    fn new() -> Self {
+        Self { slots: [None; 128] }
+    }
+    #[inline]
+    fn get(&mut self, entities: &'db Entities, entity: Entity, id: u32) -> Result<Name<'db>> {
+        let slot = &mut self.slots[id as usize & 127];
+        if let Some((key, name)) = *slot
+            && key == id
+        {
+            return Ok(name);
+        }
+        let name = entities.name(entity, id)?.unwrap_or(BLANK);
+        *slot = Some((id, name));
+        Ok(name)
+    }
 }
 
 // Positioned native entities require I/O and owned UTF-8. Retain the
@@ -1300,6 +1393,22 @@ fn scan_ranges<'db>(
     threads: usize,
     pool: Option<&rayon::ThreadPool>,
 ) -> Result<Scan<'db>> {
+    match filter {
+        Filter::All => scan_ranges_predicate(db, ranges, &LiveGames, threads, pool),
+        Filter::EloAtLeast(min) => scan_ranges_predicate(db, ranges, &LiveEloAtLeast(*min), threads, pool),
+        _ => match both_elo_minimums(filter) {
+            Some((w, b)) => scan_ranges_predicate(db, ranges, &LiveBothEloAtLeast(w, b), threads, pool),
+            None => scan_ranges_predicate(db, ranges, filter, threads, pool),
+        },
+    }
+}
+fn scan_ranges_predicate<'db>(
+    db: &'db Database,
+    ranges: &[(u32, u32)],
+    predicate: &impl HeaderPredicate,
+    threads: usize,
+    pool: Option<&rayon::ThreadPool>,
+) -> Result<Scan<'db>> {
     let classic_entities = db.entity_source().as_classic();
     let v2_entities = db.entity_source().as_twocbh();
     let scan_chunk = |&(first, last): &(u32, u32)| -> Result<Vec<Match<'db>>> {
@@ -1312,16 +1421,13 @@ fn scan_ranges<'db>(
             let mut players = HashMap::new();
             let mut tournaments = HashMap::new();
             for id in first..=last {
-                let header = GameHeaderRef::from(window.get(id).ok_or(Error::NoSuchGame { id })?);
-                if !matches!(header.kind(), RecordKind::Game) || header.is_deleted() {
-                    continue;
-                }
-                if !filter.matches(id, &header) {
+                let header = window.get(id).ok_or(Error::NoSuchGame { id })?;
+                if !predicate.accepts(id, &header) {
                     continue;
                 }
                 out.push(Match {
                     id,
-                    header,
+                    header: GameHeaderRef::from(header),
                     white: native_search_name(entities, Entity::Player, header.white(), &mut players)?,
                     black: native_search_name(entities, Entity::Player, header.black(), &mut players)?,
                     event: native_search_name(entities, Entity::Tournament, header.tournament(), &mut tournaments)?,
@@ -1331,19 +1437,36 @@ fn scan_ranges<'db>(
             let mut batch = db.record_batch(first, last)?;
             let mut players = HashMap::new();
             let mut tournaments = HashMap::new();
+            let players_mapped = entities.name_is_mapped(Entity::Player);
+            let tournaments_mapped = entities.name_is_mapped(Entity::Tournament);
+            let mut mapped_players = MappedNames::new();
+            let mut mapped_events = MappedNames::new();
             for header in batch.by_ref() {
-                if !matches!(header.kind(), RecordKind::Game) || header.is_deleted() {
+                if !predicate.accepts(header.id(), &header) {
                     continue;
                 }
-                if !filter.matches(header.id(), &header) {
-                    continue;
-                }
+                // Per-chunk borrowed cache for repeated entities. Positioned
+                // names retain the existing per-chunk owned dictionary.
+                let event_id = header.tournament();
+                let event = if tournaments_mapped {
+                    EntityName::classic(Name::of(mapped_events.get(entities, Entity::Tournament, event_id)?.last()))
+                } else {
+                    classic_search_name(entities, Entity::Tournament, event_id, &mut tournaments, false)?
+                };
                 out.push(Match {
                     id: header.id(),
                     header: GameHeaderRef::from(header),
-                    white: classic_search_name(entities, Entity::Player, header.white(), &mut players)?,
-                    black: classic_search_name(entities, Entity::Player, header.black(), &mut players)?,
-                    event: classic_search_name(entities, Entity::Tournament, header.tournament(), &mut tournaments)?,
+                    white: if players_mapped {
+                        EntityName::classic(mapped_players.get(entities, Entity::Player, header.white())?)
+                    } else {
+                        classic_search_name(entities, Entity::Player, header.white(), &mut players, false)?
+                    },
+                    black: if players_mapped {
+                        EntityName::classic(mapped_players.get(entities, Entity::Player, header.black())?)
+                    } else {
+                        classic_search_name(entities, Entity::Player, header.black(), &mut players, false)?
+                    },
+                    event,
                 });
             }
         }
@@ -1353,7 +1476,10 @@ fn scan_ranges<'db>(
     let found: Vec<Vec<Match<'db>>> = collect_chunks(db, ranges, threads, pool, scan_chunk)?;
 
     let records: u64 = ranges.iter().map(|(first, last)| u64::from(last - first + 1)).sum();
-    let matches = found.into_iter().flatten().collect::<Vec<_>>();
+    let mut matches = Vec::with_capacity(found.iter().map(Vec::len).sum());
+    for part in found {
+        matches.extend(part);
+    }
     Ok(Scan { matches, records, threads: if threads <= 1 { 1 } else { threads } })
 }
 
@@ -1476,7 +1602,7 @@ struct Replay {
 // Position searches only need matching keys and a main-line ply count, not
 // the entire decoded line or FEN text. Roll back provisional hits when any
 // part of the game fails, exactly as the materialized path did.
-struct PositionSink<'a> {
+struct PositionSink<'a, const EARLY: bool> {
     query: &'a PositionQuery<'a>,
     hits: &'a mut Vec<Hit>,
     id: u32,
@@ -1486,14 +1612,14 @@ struct PositionSink<'a> {
     stop_all: bool,
 }
 
-impl PositionSink<'_> {
+impl<const EARLY: bool> PositionSink<'_, EARLY> {
     #[inline]
     fn position(&mut self, board: &Board) {
         let key = board.zobrist();
         if key == self.query.key {
             self.hits.push(Hit { game: self.id, ply: self.ply, key });
         }
-        if let Some(pred) = self.query.early_stop {
+        if EARLY && let Some(pred) = self.query.early_stop {
             match pred(board) {
                 Flow::Continue => {}
                 Flow::SkipGame => self.stopped = true,
@@ -1506,11 +1632,9 @@ impl PositionSink<'_> {
     }
 }
 
-impl MoveSink for PositionSink<'_> {
+impl<const EARLY: bool> MoveSink for PositionSink<'_, EARLY> {
     #[inline]
-    fn play(&mut self, _: &Board, _: u16, main: bool) {
-        self.main = main;
-    }
+    fn play(&mut self, _: &Board, _: u16, _: bool) {}
     #[inline]
     fn played(&mut self, board: &Board) {
         if self.main {
@@ -1519,9 +1643,13 @@ impl MoveSink for PositionSink<'_> {
         }
     }
     fn branch(&mut self) {}
-    fn resume(&mut self) {}
+    // Once native replay resumes an alternative it cannot return to the
+    // mainline. The decoder still validates every alternative and suffix.
+    fn resume(&mut self) {
+        self.main = false;
+    }
     fn stopped(&self) -> bool {
-        self.stopped
+        EARLY && self.stopped
     }
     fn wants_variation_caches(&self) -> bool {
         false
@@ -1531,18 +1659,18 @@ impl MoveSink for PositionSink<'_> {
         true
     }
     fn wants_checkers(&self) -> bool {
-        self.query.early_stop.is_some()
+        EARLY
     }
 }
 
 impl Replay {
-    fn one(
+    fn one<const EARLY: bool>(
         &mut self,
         id: u32,
         query: &PositionQuery<'_>,
         cache: &mut StartCache,
         start: Result<Start>,
-        walk: impl FnOnce(&Start, &mut PositionSink<'_>) -> Result<TreeStats>,
+        walk: impl FnOnce(&Start, &mut PositionSink<'_, EARLY>) -> Result<TreeStats>,
     ) -> bool {
         let Ok(start) = start else {
             self.stats.failures += 1;
@@ -1682,8 +1810,24 @@ fn replay_ranges(
     on_hit: &mut (impl FnMut(Hit) + Send),
     pool: Option<&rayon::ThreadPool>,
 ) -> Result<PositionSearch> {
+    // Select the demand once per query, not once per decoded ply.
+    if query.early_stop.is_some() {
+        replay_ranges_mode::<true>(db, ranges, query, threads, on_hit, pool)
+    } else {
+        replay_ranges_mode::<false>(db, ranges, query, threads, on_hit, pool)
+    }
+}
+
+fn replay_ranges_mode<const EARLY: bool>(
+    db: &Database,
+    ranges: &[(u32, u32)],
+    query: &PositionQuery<'_>,
+    threads: usize,
+    on_hit: &mut (impl FnMut(Hit) + Send),
+    pool: Option<&rayon::ThreadPool>,
+) -> Result<PositionSearch> {
     if db.generation() == super::Generation::TwoCbh {
-        return for_each_position_key_range_v2(db, ranges, query, threads, on_hit, pool);
+        return for_each_position_key_range_v2::<EARLY>(db, ranges, query, threads, on_hit, pool);
     }
     let is_cancelled = || query.cancelled.is_some_and(|cancel| cancel());
     let moves = db.moves()?;
@@ -1726,9 +1870,10 @@ fn replay_ranges(
                 continue;
             };
             let what = Walked::at(header.id(), at);
-            let keep_going = out.one(header.id(), query, &mut cache, start_as_played(what, &game), |start, sink| {
-                walk_from(what, &game, start, sink)
-            });
+            let keep_going =
+                out.one::<EARLY>(header.id(), query, &mut cache, start_as_played(what, &game), |start, sink| {
+                    walk_from(what, &game, start, sink)
+                });
             if !keep_going {
                 out.cancelled = true;
                 break;
@@ -1747,12 +1892,13 @@ pub(crate) struct SelectedReplay<'db> {
     db: &'db Database,
     scratch: Vec<u8>,
     cache: StartCache,
+    walk_scratch: WalkScratch,
     native: Option<cbvault_format::twocbh::segment::SegmentReader<'db>>,
 }
 
 impl<'db> SelectedReplay<'db> {
     pub(crate) fn new(db: &'db Database) -> Self {
-        Self { db, scratch: Vec::new(), cache: StartCache::new(), native: None }
+        Self { db, scratch: Vec::new(), cache: StartCache::new(), walk_scratch: WalkScratch::new(), native: None }
     }
 
     pub(crate) fn walk(&mut self, header: GameHeaderRef<'_>, sink: &mut impl MoveSink) -> Result<Board> {
@@ -1789,7 +1935,7 @@ impl<'db> SelectedReplay<'db> {
             let start = cbvault_chess::v2::decode_v2_start(&game)?;
             let initial = start_board_cached(&start, &mut self.cache)?;
             if !on_start(sink, &initial) {
-                cbvault_chess::v2::walk_v2_from(what, &game, &start, sink)?;
+                cbvault_chess::v2::walk_v2_from_board(what, &game, initial, &mut self.walk_scratch, sink)?;
             }
             Ok(initial)
         } else {
@@ -1799,7 +1945,7 @@ impl<'db> SelectedReplay<'db> {
             let start = start_as_played(what, &game)?;
             let initial = start_board_cached(&start, &mut self.cache)?;
             if !on_start(sink, &initial) {
-                walk_from(what, &game, &start, sink)?;
+                walk_from_board(what, &game, &start, initial, &mut self.walk_scratch, sink)?;
             }
             Ok(initial)
         }
@@ -1809,7 +1955,7 @@ impl<'db> SelectedReplay<'db> {
 /// The v2 version of the unindexed position replay. It must never parse a
 /// 2CBG frame using the classic 4-byte CBG header, or enumerate 46-byte CBH
 /// records where v2 has 192-byte records.
-fn for_each_position_key_range_v2(
+fn for_each_position_key_range_v2<const EARLY: bool>(
     db: &Database,
     ranges: &[(u32, u32)],
     query: &PositionQuery<'_>,
@@ -1872,7 +2018,7 @@ fn for_each_position_key_range_v2(
             };
             let what = Walked::at(id, at);
             let keep_going =
-                out.one(id, query, &mut cache, cbvault_chess::v2::decode_v2_start(&game), |start, sink| {
+                out.one::<EARLY>(id, query, &mut cache, cbvault_chess::v2::decode_v2_start(&game), |start, sink| {
                     cbvault_chess::v2::walk_v2_from(what, &game, start, sink)
                 });
             if !keep_going {

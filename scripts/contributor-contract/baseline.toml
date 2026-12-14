@@ -1,0 +1,6 @@
+# Exact proposed 0.6 freeze baseline. Mark accepted only after release disposition.
+revision = "53db757c37c918bf07bf147ea8cd08dd3519a87b"
+status = "provisional"
+api_tool = "cargo-semver-checks 0.52.0"
+api_toolchain = "1.100.0"
+msrv = "1.88.0"

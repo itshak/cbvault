@@ -284,6 +284,19 @@ impl Entities {
         callback: impl FnOnce(Option<(&[u8], &[u8])>) -> T,
     ) -> Result<T> {
         let Some(f) = self.of(entity) else { return Ok(callback(None)) };
+        // The mapped path borrows the validated record directly. Keep
+        // positioned I/O and its stack scratch in the existing fallback.
+        if let Some(mapped) = f.file.as_slice() {
+            if u64::from(id) >= f.count {
+                return Ok(callback(None));
+            }
+            let at = f.header + u64::from(id) * f.record;
+            let bytes = usize::try_from(at)
+                .ok()
+                .and_then(|start| start.checked_add(f.record as usize).and_then(|end| mapped.get(start..end)))
+                .ok_or_else(|| Error::corrupt(f.file.path(), at, "entity record out of range"))?;
+            return Ok(callback(if le_i32(bytes, 0) == DELETED { None } else { name_fields(entity, &bytes[9..]) }));
+        }
         let (a, b) = entity.widths();
         f.with_prefix(id, a + b, |data| callback(data.and_then(|d| name_fields(entity, d))))
     }

@@ -22,8 +22,9 @@ fn main() {
     let any = || annotation(Scope::Any, Criterion::Any);
     let kind = |k| annotation(Scope::Any, Criterion::Kind(k));
     let meta = || {
-        q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Number {
-            field: q::NumberField::WhiteElo,
+        q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Rating {
+            side: q::PlayerSide::White,
+            kind: q::RatingKind::ELO,
             min: Some(2200),
             max: None,
         }))

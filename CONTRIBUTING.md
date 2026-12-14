@@ -87,6 +87,8 @@ needs a comment justifying why it cannot fail.
 
 ## Pre-1.0 API evolution and versioning
 
+The proposed 0.6 maintenance contract is in [docs/contributing-0.6.md](docs/contributing-0.6.md). Once the maintainer freezes the accepted release baseline, ordinary contributions must preserve it; ADR-008 permits deliberate breaking evolution only through a separately approved future minor release. The proposal does not yet freeze the candidate.
+
 - Follow [ADR-008](openspec/adr/008-pre-1-0-breaking-changes.md): breaking
   changes are allowed before 1.0; compatibility with obsolete cbvault APIs
   is not an acceptance criterion.
@@ -207,3 +209,7 @@ All contributors and participants agree to abide by our
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
 needs a comment justifying why it cannot fail.
+
+For the unified 0.6 release, follow [the contributor contract](docs/contributing-0.6.md)
+and [public surface inventory](docs/public-contract-0.6.md). The baseline
+is provisional until independent qualification and maintainer approval.

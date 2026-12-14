@@ -135,12 +135,22 @@ impl BookMove {
     }
 }
 
-/// A hash of a key, to spread keys over the index. FNV-1a with a SplitMix64
-/// finaliser: not a format fact, only this index's own choice.
+/// A hash of a key, to spread keys over the index. Word-wise 64-bit mixer with
+/// a SplitMix64 finaliser: not a format fact, only this index's own choice.
+#[inline]
 fn key_hash(key: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for &b in key {
-        h ^= u64::from(b);
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ (key.len() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    let (words, tail) = key.as_chunks::<8>();
+    for w in words {
+        h ^= u64::from_le_bytes(*w);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    if !tail.is_empty() {
+        let mut last = 0u64;
+        for (i, &b) in tail.iter().enumerate() {
+            last |= u64::from(b) << (i * 8);
+        }
+        h ^= last;
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
     h ^= h >> 30;
@@ -234,7 +244,7 @@ impl ScanBook {
 
     /// Statistics of the child after a legal move, without decoding its moves.
     pub fn probe_stats_after(&self, board: &Board, mv: Move) -> Result<Option<BookPositionStats>> {
-        match child_after(board, mv) {
+        match child_after_fast(board, mv) {
             Some(next) => self.probe_stats(&next),
             None => Ok(None),
         }
@@ -464,7 +474,7 @@ fn verify_pages(
                         }
                         if children {
                             let mut next = board;
-                            let found = next.play(mv).is_ok() && child_exists(&next)?;
+                            let found = next.play_fast(mv).is_ok() && child_exists(&next)?;
                             if found {
                                 r.children_found += 1;
                             } else {
@@ -574,7 +584,17 @@ fn find_on_page<T>(ctg: &Ctg, page: u32, key: &[u8], f: &impl Fn(&Entry<'_>) -> 
 #[inline]
 fn child_after(board: &Board, mv: Move) -> Option<Board> {
     let mut next = *board;
-    next.play(mv).ok()?;
+    // `probe` decodes continuation moves via `legal_moves()`, which reads `checkers`
+    // (ADR-003), but never reads `zobrist()`.
+    next.play_checkered(mv).ok()?;
+    Some(next)
+}
+
+#[inline]
+fn child_after_fast(board: &Board, mv: Move) -> Option<Board> {
+    let mut next = *board;
+    // `probe_stats` encodes key candidates without calling `legal_moves()`.
+    next.play_fast(mv).ok()?;
     Some(next)
 }
 
@@ -853,7 +873,7 @@ impl NativeBook {
 
     /// Looks up statistics of the child position reached by playing `mv`.
     pub fn probe_stats_after(&self, board: &Board, mv: Move) -> Result<Probe<BookPositionStats>> {
-        match child_after(board, mv) {
+        match child_after_fast(board, mv) {
             Some(next) => self.probe_stats(&next),
             None => Ok(self.miss_status()),
         }

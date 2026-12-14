@@ -127,6 +127,16 @@ pub(crate) fn to_cb(s: Square) -> u8 {
     s.file() * 8 + s.rank()
 }
 
+/// Known moving-piece slot from a 1-byte compact opcode, avoiding both a
+/// pre-move `Board` copy and linear slot searches during piece-list updates.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum MoveHint {
+    None,
+    King,
+    Pawn(u8),
+    Kind(u8, u8),
+}
+
 impl Pieces {
     /// Pre-computed piece lists for the standard start position (`Start::Standard`).
     pub(crate) fn standard() -> Self {
@@ -171,7 +181,7 @@ impl Pieces {
         let mut p = Pieces { kinds: Default::default(), pawns: [Pawns([Pawns::ABSENT; 8]); 2] };
         let mut next_pawn = [0usize; 2];
         for cb in 0..64u8 {
-            let Some(piece) = board.piece_at(Square(from_cb_square(cb))) else { continue };
+            let Some(piece) = board.piece_at(Square::new(from_cb_square(cb))) else { continue };
             let side = piece.color.index();
             if piece.role == Role::Pawn {
                 let slot = p.pawns[side].0.get_mut(next_pawn[side]).ok_or_else(|| lists("more than eight pawns"))?;
@@ -193,14 +203,27 @@ impl Pieces {
     }
 
     /// Follows `mv`, played by `us` from `before`, through the lists.
-    #[inline(always)]
+    #[cfg(test)]
     pub(crate) fn update(&mut self, before: &Board, us: Color, mv: Move) -> Result<()> {
+        let to_bit = 1u64 << mv.to().index();
+        let target = if before.occupied() & to_bit != 0 { before.piece_at(mv.to()) } else { None };
+        let moving = before.piece_at(mv.from()).map(|p| p.role);
+        self.update_resolved(us, mv, moving, target, MoveHint::None)
+    }
+
+    /// Follows `mv` using pre-extracted mover/target facts (and optional 1-byte
+    /// compact slot hint) without copying the 96-byte pre-move `Board`.
+    #[inline(always)]
+    pub(crate) fn update_resolved(
+        &mut self,
+        us: Color,
+        mv: Move,
+        moving: Option<Role>,
+        target: Option<gigachess::Piece>,
+        hint: MoveHint,
+    ) -> Result<()> {
         let (me, them) = (us.index(), us.other().index());
         let (from, to) = (to_cb(mv.from()), to_cb(mv.to()));
-        let to_bit = 1u64 << mv.to().index();
-        let target_occupied = before.occupied() & to_bit != 0;
-        let target = if target_occupied { before.piece_at(mv.to()) } else { None };
-        let moving = before.piece_at(mv.from()).map(|p| p.role);
         if moving == Some(Role::King)
             && let Some(p) = target
             && p.role == Role::Rook
@@ -231,22 +254,51 @@ impl Pieces {
                 return Err(lists("captured piece"));
             }
         }
-        let ok = match moving {
-            Some(Role::Pawn) => match self.pawns[me].position(from) {
-                Some(index) => match mv.promotion() {
-                    Some(role) => {
-                        self.pawns[me].0[index] = Pawns::ABSENT;
-                        kind_index(role).is_some_and(|k| self.kinds[me][k].push(to))
+        let ok = match hint {
+            MoveHint::King => moving == Some(Role::King),
+            MoveHint::Pawn(slot) => {
+                let index = slot as usize;
+                if index < 8 && self.pawns[me].0[index] == from {
+                    match mv.promotion() {
+                        Some(role) => {
+                            self.pawns[me].0[index] = Pawns::ABSENT;
+                            kind_index(role).is_some_and(|k| self.kinds[me][k].push(to))
+                        }
+                        None => {
+                            self.pawns[me].0[index] = to;
+                            true
+                        }
                     }
-                    None => {
-                        self.pawns[me].0[index] = to;
-                        true
-                    }
+                } else {
+                    false
+                }
+            }
+            MoveHint::Kind(k, slot) => {
+                let (ki, si) = (k as usize, slot as usize);
+                if ki < 4 && si < self.kinds[me][ki].numbered as usize && self.kinds[me][ki].sq[si] == from {
+                    self.kinds[me][ki].sq[si] = to;
+                    true
+                } else {
+                    false
+                }
+            }
+            MoveHint::None => match moving {
+                Some(Role::Pawn) => match self.pawns[me].position(from) {
+                    Some(index) => match mv.promotion() {
+                        Some(role) => {
+                            self.pawns[me].0[index] = Pawns::ABSENT;
+                            kind_index(role).is_some_and(|k| self.kinds[me][k].push(to))
+                        }
+                        None => {
+                            self.pawns[me].0[index] = to;
+                            true
+                        }
+                    },
+                    None => false,
                 },
+                Some(role) => kind_index(role).is_none_or(|k| self.kinds[me][k].relocate(from, to)),
                 None => false,
             },
-            Some(role) => kind_index(role).is_none_or(|k| self.kinds[me][k].relocate(from, to)),
-            None => false,
         };
         ok.then_some(()).ok_or_else(|| lists("moving piece"))
     }

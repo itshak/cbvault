@@ -1,0 +1,64 @@
+name: Compiled calendar primitive paired qualification
+on:
+  push:
+    branches: [experiment/compiled-calendar]
+    paths: [".github/workflows/calendar-primitives-paired.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [smoke, rich, standard, scale]
+    env:
+      TIER: ${{ matrix.tier }}
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.97.1 --profile minimal
+      - name: Verify corpus and baseline
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          { rustc +1.97.1 -vV; uname -a; lscpu; git rev-parse HEAD; } > evidence/environment.txt
+          baseline=73657a013ae26027d1115955cb0d776cf898b2e4
+          git fetch --no-tags --depth=1 origin "$baseline"
+          git worktree add --detach "$RUNNER_TEMP/base" "$baseline"
+          git -C "$RUNNER_TEMP/base" rev-parse HEAD >> evidence/environment.txt
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > evidence/member-hashes.json
+          python3 - <<'VERIFY'
+          import json,os
+          expected=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]["members"]
+          assert json.load(open("evidence/member-hashes.json"))==expected
+          VERIFY
+          rm "$RUNNER_TEMP/fixture.tar.zst"
+      - name: Build identical workload source in each revision
+        run: |
+          set -euo pipefail
+          cmp crates/cbvault/examples/native_workload.rs "$RUNNER_TEMP/base/crates/cbvault/examples/native_workload.rs"
+          cp crates/cbvault/examples/metadata_projection_probe.rs "$RUNNER_TEMP/base/crates/cbvault/examples/"
+          for arm in base head; do
+            work="$GITHUB_WORKSPACE"; [[ "$arm" == base ]] && work="$RUNNER_TEMP/base"
+            cp "$work/Cargo.lock" "evidence/$arm.lock"
+            mkdir "$RUNNER_TEMP/$arm-bin"
+            (cd "$work"; cargo +1.97.1 build --locked --release -p cbvault --example native_workload --example metadata_projection_probe --target-dir "$RUNNER_TEMP/build")
+            cp "$RUNNER_TEMP/build/release/examples/"{native_workload,metadata_projection_probe} "$RUNNER_TEMP/$arm-bin/"
+            rm -rf "$RUNNER_TEMP/build"
+          done
+      - name: Paired A/A and A/B metadata and native workloads
+        run: |
+          python3 scripts/bench-corpus/metadata-pair.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --base "$RUNNER_TEMP/base-bin" --head "$RUNNER_TEMP/head-bin" --report evidence/report.json --repetitions 30
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: metadata-native-${{ matrix.tier }}
+          path: evidence/

@@ -200,3 +200,54 @@ fn sequential_header_windows_preserve_range_and_error_order() {
         assert_eq!(cancelled.seen, vec![511]);
     }
 }
+
+#[test]
+fn modern_parallel_ring_reuses_slots_and_recovers_from_consumer_panic() {
+    let temp = TempDb::create("v2_parallel_ring");
+    let mut builder = Builder::new();
+    let at = builder.moves(1, &words(&mut Board::startpos(), "e2e4 e7e5"));
+    let note = annotations(&[(0, vec![text_annotation(false, 1, "Reused annotation storage")])]);
+    let ann = builder.annotations(&note);
+    for _ in 0..127 {
+        builder.annotated_game(at, ann);
+    }
+    builder.write_to(&temp);
+    for mode in [cbvault::bridge::ReadMode::MappedPreferred, cbvault::bridge::ReadMode::Positioned] {
+        let db = Database::open_with_mode(temp.base(), mode).unwrap();
+        struct Slow {
+            seen: u32,
+            fail: bool,
+        }
+        impl GameSink for Slow {
+            fn wants_keys(&self) -> bool {
+                true
+            }
+            fn wants_annotations(&self) -> bool {
+                true
+            }
+            fn game(&mut self, game: GameRef<'_>) {
+                self.seen += 1;
+                assert_eq!(game.id, self.seen);
+                assert_eq!(game.keys.len(), game.moves.len() + 1);
+                assert!(game.twocbh_annotations.as_ref().is_some_and(|a| !a.is_empty()));
+                if self.seen.is_multiple_of(4) {
+                    std::thread::sleep(std::time::Duration::from_micros(100));
+                }
+                if self.fail && self.seen == 17 {
+                    panic!("test consumer failure");
+                }
+            }
+        }
+        let mut sink = Slow { seen: 0, fail: false };
+        let result = convert_parallel(&db, &mut sink, 4, 2).unwrap();
+        assert_eq!(result.games, 127);
+        assert!(result.complete);
+        let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut sink = Slow { seen: 0, fail: true };
+            let _ = convert_parallel(&db, &mut sink, 4, 2);
+        }));
+        assert!(failure.is_err());
+        let mut sink = Slow { seen: 0, fail: false };
+        assert_eq!(convert_parallel(&db, &mut sink, 4, 2).unwrap().games, 127);
+    }
+}

@@ -1,0 +1,34 @@
+name: CBVault 0.6 staged registry archives
+on:
+  workflow_dispatch:
+  push:
+    branches: [integration/cbvault-060-staged-registry]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.97.1 1.88.0 --profile minimal
+      - name: Retrieve the coordinating agent's actual immutable archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 49159261751 -R forceply/chessdb -n staged-actual-archives -D "$RUNNER_TEMP/foundation"
+          curl --fail --location --retry 3 https://raw.githubusercontent.com/forceply/chessdb/86bdaeb75f037595f6a580a410e8b636ea8bb2b3/ci/stage-release-archives.py -o "$RUNNER_TEMP/foundation-helpers.py"
+      - name: Stage, package, compile and install actual registry archives
+        run: |
+          python3 scripts/stage-cbvault-060.py --foundation "$RUNNER_TEMP/foundation" --helpers "$RUNNER_TEMP/foundation-helpers.py" --scratch "$RUNNER_TEMP/stage" --evidence "$RUNNER_TEMP/archives-evidence"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: staged-cbvault-060-archives
+          path: ${{ runner.temp }}/archives-evidence/

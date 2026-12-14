@@ -281,12 +281,30 @@ impl<'a> Bits<'a> {
 ///
 /// Reports a block whose table is not a complete prefix code, or whose coded
 /// data ends before the declared length yields a symbol the table cannot
-/// resolve.
+/// resolve. On a returned error the original output prefix is preserved.
 ///
 /// # Panics
 ///
 /// Never.
-pub fn decode(name: &str, body: &[u8], out: &mut Vec<u8>, table: &mut Table, block_at: u64) -> Result<()> {
+pub fn decode(
+    name: &str,
+    body: &[u8],
+    out: &mut Vec<u8>,
+    table: &mut Table,
+    block_at: u64,
+    limit: usize,
+) -> Result<()> {
+    super::codec::rollback_on_error(out, |out| decode_inner(name, body, out, table, block_at, limit))
+}
+
+fn decode_inner(
+    name: &str,
+    body: &[u8],
+    out: &mut Vec<u8>,
+    table: &mut Table,
+    block_at: u64,
+    limit: usize,
+) -> Result<()> {
     let mut bits = Bits::new(name, body, block_at);
 
     // The declared length is big-endian, unlike every other length in the
@@ -299,7 +317,7 @@ pub fn decode(name: &str, body: &[u8], out: &mut Vec<u8>, table: &mut Table, blo
     table.build(&mut bits)?;
 
     // One reservation for the whole block, so the loop below never grows `out`.
-    out.reserve(want);
+    super::codec::reserve_output(name, out, want, limit, block_at)?;
 
     // The inner loop. `held` is kept topped up to a whole number of bytes so the
     // common case — a code that resolves in the root — costs one 9-bit index,

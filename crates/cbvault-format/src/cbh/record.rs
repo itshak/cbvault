@@ -14,6 +14,19 @@ use crate::game::{Date, Eco, GameResult, Head, RecordKind};
 /// Size of a `.cbh` record, and of the file header before the first one.
 pub const RECORD_SIZE: usize = 46;
 
+/// Count active games in a validated native header window. Separate
+/// accumulators expose independent fixed-stride loads to the compiler.
+pub fn count_active_games(records: &[[u8; RECORD_SIZE]]) -> usize {
+    let (blocks, tail) = records.as_chunks::<8>();
+    let mut sums = [0usize; 8];
+    for block in blocks {
+        for i in 0..8 {
+            sums[i] += usize::from(block[i][0] & 0x83 == 1);
+        }
+    }
+    sums.into_iter().sum::<usize>() + tail.iter().filter(|b| b[0] & 0x83 == 1).count()
+}
+
 /// The decoded header of one `.cbh` record (a game or a guiding text).
 ///
 /// The record keeps its raw 46 bytes, so [`GameHeader::bytes`] hands them to
@@ -202,6 +215,9 @@ impl Head for GameHeader {
     }
     fn elo(&self) -> (i32, i32) {
         (i32::from(GameHeader::white_elo(self)), i32::from(GameHeader::black_elo(self)))
+    }
+    fn classic_move_count(&self) -> bool {
+        true
     }
     fn move_count(&self) -> i32 {
         i32::from(GameHeader::move_count(self))
@@ -423,6 +439,9 @@ impl<'a> Head for GameHeaderRef<'a> {
     fn elo(&self) -> (i32, i32) {
         (i32::from(GameHeaderRef::white_elo(self)), i32::from(GameHeaderRef::black_elo(self)))
     }
+    fn classic_move_count(&self) -> bool {
+        true
+    }
     fn move_count(&self) -> i32 {
         i32::from(GameHeaderRef::move_count(self))
     }
@@ -524,5 +543,30 @@ mod tests {
         }
         let r = game(&[(0x09, &[0, 0, 3]), (0x0c, &[0, 0, 4]), (0x1b, &[1])]);
         assert_eq!(shared(&r), (3, 4, GameResult::Draw, None, 0, RECORD_SIZE));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn active_count_matches_header_classification_exhaustively() {
+    let rows: Vec<_> = (0u8..=255)
+        .map(|flags| {
+            let mut b = [0u8; RECORD_SIZE];
+            b[0] = flags;
+            b
+        })
+        .collect();
+    for offset in 0..8 {
+        for end in offset..=rows.len() {
+            let slice = &rows[offset..end];
+            let expected = slice
+                .iter()
+                .filter(|b| {
+                    let h = GameHeader::from_bytes(1, b);
+                    h.kind() == RecordKind::Game && !h.is_deleted()
+                })
+                .count();
+            assert_eq!(count_active_games(slice), expected);
+        }
     }
 }

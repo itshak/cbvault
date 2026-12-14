@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use super::bytes::{FIXED_OVERHEAD, FRAME_HEADER, MAX_FRAME_PART, RECORD_MAGIC, be_u64, le_i32, le_u16};
+use super::bytes::{FIXED_OVERHEAD, FRAME_HEADER, MAX_FRAME_PART, MAX_RECORD, RECORD_MAGIC, be_u64, le_i32, le_u16};
 use super::frame::checksum;
 use crate::error::{Error, Result};
 
@@ -39,6 +39,32 @@ impl<'a> Record<'a> {
         if a as usize > MAX_FRAME_PART || b as usize > MAX_FRAME_PART {
             return Err(bad("record larger than 64 MiB limit".into()));
         }
+        Self::finish(path, offset, raw, a, b)
+    }
+
+    /// Mapped record at the beginning of a file tail. The segment has
+    /// checked the offset and mapping extent; this derives the bounded
+    /// frame length once and checks the same trailer and checksum as parse.
+    /// A rejected prefix is retried by the ordinary diagnostic reader.
+    #[inline]
+    pub(super) fn mapped_prefix(path: &Path, offset: u64, tail: &'a [u8]) -> Option<Self> {
+        let head = tail.get(..16)?;
+        if head[..8] != RECORD_MAGIC {
+            return None;
+        }
+        let a = u32::from_le_bytes(head[8..12].try_into().ok()?);
+        let b = u32::from_le_bytes(head[12..16].try_into().ok()?);
+        let total = u64::from(a) + u64::from(b) + FIXED_OVERHEAD as u64;
+        if total > MAX_RECORD as u64 {
+            return None;
+        }
+        let raw = tail.get(..total as usize)?;
+        Self::finish(path, offset, raw, a, b).ok()
+    }
+
+    #[inline]
+    fn finish(path: &Path, offset: u64, raw: &'a [u8], a: u32, b: u32) -> Result<Self> {
+        let bad = |what: String| Error::corrupt(path, offset, format!("2CBH record: {what}"));
         let total = u64::from_le_bytes(raw[raw.len() - TRAILER..].try_into().expect("8 bytes"));
         if total != raw.len() as u64 {
             return Err(bad(format!("length field {total} for a {}-byte record", raw.len())));
@@ -128,6 +154,37 @@ mod tests {
         r.resize(FRAME_HEADER + a as usize + b as usize, 0);
         r.extend_from_slice(&(a as i64 + b as i64 + 34).to_le_bytes());
         r
+    }
+
+    #[test]
+    fn mapped_prefix_preserves_checked_frame_and_trailing_bytes() {
+        for n in 0..=256 {
+            let content: Vec<_> = (0..n).map(|i| (i * 17) as u8).collect();
+            let raw = make_test_record(1, n, n % 13, &content);
+            let mut tail = raw.clone();
+            tail.extend_from_slice(&[0x55; 17]);
+            let expected = Record::parse(p(), 12, &raw).unwrap();
+            let actual = Record::mapped_prefix(p(), 12, &tail).unwrap();
+            assert_eq!(actual.content(), expected.content());
+            assert_eq!(actual.total(), expected.total());
+            assert_eq!(actual.tag(), expected.tag());
+            for end in 0..raw.len() {
+                assert!(Record::mapped_prefix(p(), 12, &raw[..end]).is_none());
+            }
+            for i in 0..raw.len() {
+                let mut corrupt = raw.clone();
+                corrupt[i] ^= 0x80;
+                let accepted = Record::parse(p(), 12, &corrupt).is_ok();
+                // An altered size may select a smaller valid prefix; for the
+                // test's zero padding this is checked against its exact slice.
+                if let Some(prefix) = Record::mapped_prefix(p(), 12, &corrupt) {
+                    let exact = Record::parse(p(), 12, &corrupt[..prefix.total()]).unwrap();
+                    assert_eq!(exact.content(), prefix.content());
+                } else {
+                    assert!(!accepted);
+                }
+            }
+        }
     }
 
     #[test]

@@ -1,0 +1,2984 @@
+{
+  "accepted": false,
+  "cells": [
+    {
+      "format": "cbh",
+      "op": "headers",
+      "threads": 1,
+      "ratios": {
+        "A": {
+          "median": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "A2": {
+          "median": 1.0025549115191676,
+          "ci95": [
+            0.9999851866729501,
+            1.0050324324795192
+          ]
+        },
+        "B": {
+          "median": 1.0571232278996472,
+          "ci95": [
+            1.054359812987956,
+            1.058571808993947
+          ]
+        },
+        "R": {
+          "median": 1.0040392890610037,
+          "ci95": [
+            1.0016796592142496,
+            1.0052539167265018
+          ]
+        },
+        "P": {
+          "median": 1.0594178650706008,
+          "ci95": [
+            1.056986491151347,
+            1.061407683875438
+          ]
+        },
+        "B2": {
+          "median": 1.0549558885282206,
+          "ci95": [
+            1.0529176674225846,
+            1.057018766122495
+          ]
+        }
+      },
+      "same_binary_control_flags": [],
+      "rebuild_effect": true,
+      "candidate_flag": true,
+      "previous_flag": true,
+      "allocation_ranges": {
+        "A": [
+          8,
+          8
+        ],
+        "A2": [
+          8,
+          8
+        ],
+        "B": [
+          8,
+          8
+        ],
+        "R": [
+          8,
+          8
+        ],
+        "P": [
+          8,
+          8
+        ],
+        "B2": [
+          8,
+          8
+        ]
+      },
+      "B2_vs_B": {
+        "median": 0.9990486957467304,
+        "ci95": [
+          0.9979328971706174,
+          1.0005883055513747
+        ]
+      },
+      "direct_contrasts": {
+        "B_vs_P": {
+          "median": 0.9982602012398825,
+          "ci95": [
+            0.9958612716800752,
+            1.000940038739095
+          ]
+        },
+        "B_vs_R": {
+          "median": 1.0523913540981003,
+          "ci95": [
+            1.0507997552884767,
+            1.05392399060721
+          ]
+        },
+        "B2_vs_R": {
+          "median": 1.0518151802507045,
+          "ci95": [
+            1.050003019071712,
+            1.0530592404549393
+          ]
+        },
+        "B2_vs_A": {
+          "median": 1.0549558885282206,
+          "ci95": [
+            1.0529176674225846,
+            1.057018766122495
+          ]
+        },
+        "R_vs_A": {
+          "median": 1.0040392890610037,
+          "ci95": [
+            1.0016796592142496,
+            1.0052539167265018
+          ]
+        },
+        "A2_vs_A": {
+          "median": 1.0025549115191676,
+          "ci95": [
+            0.9999851866729501,
+            1.005265840672293
+          ]
+        }
+      },
+      "resources": {
+        "A": {
+          "user_cpu_seconds": 0.0,
+          "system_cpu_seconds": 0.0,
+          "major_faults": 0.0,
+          "minor_faults": 2584.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 156012.0
+        },
+        "A2": {
+          "user_cpu_seconds": 0.0,
+          "system_cpu_seconds": 0.0,
+          "major_faults": 0.0,
+          "minor_faults": 2585.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 156012.0
+        },
+        "B": {
+          "user_cpu_seconds": 0.0,
+          "system_cpu_seconds": 0.0,
+          "major_faults": 0.0,
+          "minor_faults": 2585.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 156118.0
+        },
+        "R": {
+          "user_cpu_seconds": 0.0,
+          "system_cpu_seconds": 0.0,
+          "major_faults": 0.0,
+          "minor_faults": 2585.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 156012.0
+        },
+        "P": {
+          "user_cpu_seconds": 0.0,
+          "system_cpu_seconds": 0.0,
+          "major_faults": 0.0,
+          "minor_faults": 2584.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 156122.0
+        },
+        "B2": {
+          "user_cpu_seconds": 0.0,
+          "system_cpu_seconds": 0.0,
+          "major_faults": 0.0,
+          "minor_faults": 2585.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 156124.0
+        }
+      }
+    },
+    {
+      "format": "cbh",
+      "op": "broad",
+      "threads": 1,
+      "ratios": {
+        "A": {
+          "median": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "A2": {
+          "median": 0.9998547122422301,
+          "ci95": [
+            0.9988055089131163,
+            1.0026297644661346
+          ]
+        },
+        "B": {
+          "median": 0.9246719852804373,
+          "ci95": [
+            0.9223014568962624,
+            0.9263707947908025
+          ]
+        },
+        "R": {
+          "median": 0.999528732142122,
+          "ci95": [
+            0.9977980564861715,
+            1.0019383660545038
+          ]
+        },
+        "P": {
+          "median": 0.9247856620019537,
+          "ci95": [
+            0.9223798662598592,
+            0.9275119719877801
+          ]
+        },
+        "B2": {
+          "median": 0.9237813870658055,
+          "ci95": [
+            0.9216075564611039,
+            0.9269444864543668
+          ]
+        }
+      },
+      "same_binary_control_flags": [],
+      "rebuild_effect": false,
+      "candidate_flag": false,
+      "previous_flag": false,
+      "allocation_ranges": {
+        "A": [
+          4614,
+          4614
+        ],
+        "A2": [
+          4614,
+          4614
+        ],
+        "B": [
+          4605,
+          4605
+        ],
+        "R": [
+          4614,
+          4614
+        ],
+        "P": [
+          4605,
+          4605
+        ],
+        "B2": [
+          4605,
+          4605
+        ]
+      },
+      "B2_vs_B": {
+        "median": 0.999714751903744,
+        "ci95": [
+          0.9967821868633212,
+          1.0007110926444862
+        ]
+      },
+      "direct_contrasts": {
+        "B_vs_P": {
+          "median": 0.9998609839178101,
+          "ci95": [
+            0.9975542556358162,
+            1.0013436788686436
+          ]
+        },
+        "B_vs_R": {
+          "median": 0.9260434226208921,
+          "ci95": [
+            0.9231908554945384,
+            0.9271521646290245
+          ]
+        },
+        "B2_vs_R": {
+          "median": 0.9253734207183835,
+          "ci95": [
+            0.923704807706563,
+            0.9264872090386576
+          ]
+        },
+        "B2_vs_A": {
+          "median": 0.9237813870658055,
+          "ci95": [
+            0.9216075564611039,
+            0.9269444864543668
+          ]
+        },
+        "R_vs_A": {
+          "median": 0.999528732142122,
+          "ci95": [
+            0.9977980564861715,
+            1.0019383660545038
+          ]
+        },
+        "A2_vs_A": {
+          "median": 0.9998547122422301,
+          "ci95": [
+            0.9988055089131163,
+            1.0026297644661346
+          ]
+        }
+      },
+      "resources": {
+        "A": {
+          "user_cpu_seconds": 0.35,
+          "system_cpu_seconds": 0.45,
+          "major_faults": 0.0,
+          "minor_faults": 245125.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 7.0,
+          "peak_rss_kib": 647304.0
+        },
+        "A2": {
+          "user_cpu_seconds": 0.35,
+          "system_cpu_seconds": 0.45,
+          "major_faults": 0.0,
+          "minor_faults": 245125.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 6.0,
+          "peak_rss_kib": 647302.0
+        },
+        "B": {
+          "user_cpu_seconds": 0.28,
+          "system_cpu_seconds": 0.46,
+          "major_faults": 0.0,
+          "minor_faults": 245126.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 7.0,
+          "peak_rss_kib": 647388.0
+        },
+        "R": {
+          "user_cpu_seconds": 0.35,
+          "system_cpu_seconds": 0.45,
+          "major_faults": 0.0,
+          "minor_faults": 245125.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 6.0,
+          "peak_rss_kib": 647304.0
+        },
+        "P": {
+          "user_cpu_seconds": 0.28,
+          "system_cpu_seconds": 0.46,
+          "major_faults": 0.0,
+          "minor_faults": 245126.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 6.5,
+          "peak_rss_kib": 647398.0
+        },
+        "B2": {
+          "user_cpu_seconds": 0.28,
+          "system_cpu_seconds": 0.46,
+          "major_faults": 0.0,
+          "minor_faults": 245126.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 6.0,
+          "peak_rss_kib": 647388.0
+        }
+      }
+    },
+    {
+      "format": "cbh",
+      "op": "broad",
+      "threads": 4,
+      "ratios": {
+        "A": {
+          "median": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "A2": {
+          "median": 1.0021359880309506,
+          "ci95": [
+            0.9971126540176173,
+            1.0063797633517795
+          ]
+        },
+        "B": {
+          "median": 0.919645857882916,
+          "ci95": [
+            0.9148321583721214,
+            0.922627754972968
+          ]
+        },
+        "R": {
+          "median": 0.9991536245402195,
+          "ci95": [
+            0.9964140516809656,
+            1.004272152074965
+          ]
+        },
+        "P": {
+          "median": 0.9172381174074847,
+          "ci95": [
+            0.9137224889326587,
+            0.9197718838818014
+          ]
+        },
+        "B2": {
+          "median": 0.9180677794164079,
+          "ci95": [
+            0.9157497076240724,
+            0.9194521052604038
+          ]
+        }
+      },
+      "same_binary_control_flags": [],
+      "rebuild_effect": false,
+      "candidate_flag": false,
+      "previous_flag": false,
+      "allocation_ranges": {
+        "A": [
+          4805,
+          4953
+        ],
+        "A2": [
+          4805,
+          4969
+        ],
+        "B": [
+          4656,
+          4656
+        ],
+        "R": [
+          4805,
+          4963
+        ],
+        "P": [
+          4656,
+          4656
+        ],
+        "B2": [
+          4656,
+          4656
+        ]
+      },
+      "B2_vs_B": {
+        "median": 0.9996387161600262,
+        "ci95": [
+          0.9963447140484901,
+          1.0022451517510649
+        ]
+      },
+      "direct_contrasts": {
+        "B_vs_P": {
+          "median": 1.0018490278953962,
+          "ci95": [
+            0.998998803835091,
+            1.0049454245381346
+          ]
+        },
+        "B_vs_R": {
+          "median": 0.9171319951299903,
+          "ci95": [
+            0.9134941001741037,
+            0.920142424528163
+          ]
+        },
+        "B2_vs_R": {
+          "median": 0.9154938632069944,
+          "ci95": [
+            0.9140760131975633,
+            0.9192279421358542
+          ]
+        },
+        "B2_vs_A": {
+          "median": 0.9180677794164079,
+          "ci95": [
+            0.9157214274573217,
+            0.9193569433326907
+          ]
+        },
+        "R_vs_A": {
+          "median": 0.9991536245402195,
+          "ci95": [
+            0.9964140516809656,
+            1.004272152074965
+          ]
+        },
+        "A2_vs_A": {
+          "median": 1.0021359880309506,
+          "ci95": [
+            0.9971126540176173,
+            1.0063797633517795
+          ]
+        }
+      },
+      "resources": {
+        "A": {
+          "user_cpu_seconds": 0.44,
+          "system_cpu_seconds": 0.53,
+          "major_faults": 0.0,
+          "minor_faults": 245206.0,
+          "voluntary_switches": 309.0,
+          "involuntary_switches": 120.0,
+          "peak_rss_kib": 647792.0
+        },
+        "A2": {
+          "user_cpu_seconds": 0.435,
+          "system_cpu_seconds": 0.54,
+          "major_faults": 0.0,
+          "minor_faults": 245206.5,
+          "voluntary_switches": 326.0,
+          "involuntary_switches": 114.5,
+          "peak_rss_kib": 647804.0
+        },
+        "B": {
+          "user_cpu_seconds": 0.39,
+          "system_cpu_seconds": 0.53,
+          "major_faults": 0.0,
+          "minor_faults": 245207.0,
+          "voluntary_switches": 307.0,
+          "involuntary_switches": 117.5,
+          "peak_rss_kib": 647830.0
+        },
+        "R": {
+          "user_cpu_seconds": 0.44,
+          "system_cpu_seconds": 0.535,
+          "major_faults": 0.0,
+          "minor_faults": 245206.0,
+          "voluntary_switches": 312.0,
+          "involuntary_switches": 103.5,
+          "peak_rss_kib": 647808.0
+        },
+        "P": {
+          "user_cpu_seconds": 0.39,
+          "system_cpu_seconds": 0.53,
+          "major_faults": 0.0,
+          "minor_faults": 245207.0,
+          "voluntary_switches": 325.5,
+          "involuntary_switches": 98.5,
+          "peak_rss_kib": 647836.0
+        },
+        "B2": {
+          "user_cpu_seconds": 0.39,
+          "system_cpu_seconds": 0.53,
+          "major_faults": 0.0,
+          "minor_faults": 245206.0,
+          "voluntary_switches": 320.0,
+          "involuntary_switches": 98.0,
+          "peak_rss_kib": 647880.0
+        }
+      }
+    },
+    {
+      "format": "cbh",
+      "op": "selective",
+      "threads": 1,
+      "ratios": {
+        "A": {
+          "median": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "A2": {
+          "median": 0.9987005102771007,
+          "ci95": [
+            0.9970502471894767,
+            1.0015974104277077
+          ]
+        },
+        "B": {
+          "median": 0.7945381038064119,
+          "ci95": [
+            0.7922509385859733,
+            0.7958239142742289
+          ]
+        },
+        "R": {
+          "median": 1.0006641672914327,
+          "ci95": [
+            0.998109982501485,
+            1.0036671066539502
+          ]
+        },
+        "P": {
+          "median": 0.7975828739631066,
+          "ci95": [
+            0.7950900905836806,
+            0.7990954587227889
+          ]
+        },
+        "B2": {
+          "median": 0.7941347288984176,
+          "ci95": [
+            0.7926813510395495,
+            0.7958286830944712
+          ]
+        }
+      },
+      "same_binary_control_flags": [],
+      "rebuild_effect": false,
+      "candidate_flag": false,
+      "previous_flag": false,
+      "allocation_ranges": {
+        "A": [
+          3281,
+          3281
+        ],
+        "A2": [
+          3281,
+          3281
+        ],
+        "B": [
+          3272,
+          3272
+        ],
+        "R": [
+          3281,
+          3281
+        ],
+        "P": [
+          3272,
+          3272
+        ],
+        "B2": [
+          3272,
+          3272
+        ]
+      },
+      "B2_vs_B": {
+        "median": 0.9996420800356653,
+        "ci95": [
+          0.9978586265672684,
+          1.001578024606371
+        ]
+      },
+      "direct_contrasts": {
+        "B_vs_P": {
+          "median": 0.9947222394000353,
+          "ci95": [
+            0.9931813205787765,
+            0.9971817154122604
+          ]
+        },
+        "B_vs_R": {
+          "median": 0.7934180602645695,
+          "ci95": [
+            0.7900684376785587,
+            0.7949927216153285
+          ]
+        },
+        "B2_vs_R": {
+          "median": 0.7937174766574666,
+          "ci95": [
+            0.7919386192510397,
+            0.7949444244858233
+          ]
+        },
+        "B2_vs_A": {
+          "median": 0.7941347288984176,
+          "ci95": [
+            0.7924566064579859,
+            0.7958286830944712
+          ]
+        },
+        "R_vs_A": {
+          "median": 1.0006641672914327,
+          "ci95": [
+            0.9981729781696179,
+            1.0036671066539502
+          ]
+        },
+        "A2_vs_A": {
+          "median": 0.9987005102771007,
+          "ci95": [
+            0.9970502471894767,
+            1.0015974104277077
+          ]
+        }
+      },
+      "resources": {
+        "A": {
+          "user_cpu_seconds": 0.07,
+          "system_cpu_seconds": 0.04,
+          "major_faults": 0.0,
+          "minor_faults": 24810.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 3.0,
+          "peak_rss_kib": 224296.0
+        },
+        "A2": {
+          "user_cpu_seconds": 0.07,
+          "system_cpu_seconds": 0.04,
+          "major_faults": 0.0,
+          "minor_faults": 24810.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.5,
+          "peak_rss_kib": 224296.0
+        },
+        "B": {
+          "user_cpu_seconds": 0.04,
+          "system_cpu_seconds": 0.05,
+          "major_faults": 0.0,
+          "minor_faults": 24772.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 3.0,
+          "peak_rss_kib": 224300.0
+        },
+        "R": {
+          "user_cpu_seconds": 0.07,
+          "system_cpu_seconds": 0.045,
+          "major_faults": 0.0,
+          "minor_faults": 24810.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 3.0,
+          "peak_rss_kib": 224296.0
+        },
+        "P": {
+          "user_cpu_seconds": 0.04,
+          "system_cpu_seconds": 0.05,
+          "major_faults": 0.0,
+          "minor_faults": 24772.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 224296.0
+        },
+        "B2": {
+          "user_cpu_seconds": 0.04,
+          "system_cpu_seconds": 0.05,
+          "major_faults": 0.0,
+          "minor_faults": 24771.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 224324.0
+        }
+      }
+    },
+    {
+      "format": "cbh",
+      "op": "selective",
+      "threads": 4,
+      "ratios": {
+        "A": {
+          "median": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "A2": {
+          "median": 1.001090776549396,
+          "ci95": [
+            0.992749699534625,
+            1.0038778686706595
+          ]
+        },
+        "B": {
+          "median": 0.8814091821362966,
+          "ci95": [
+            0.8796020758473411,
+            0.8867871435443406
+          ]
+        },
+        "R": {
+          "median": 0.9988669099954789,
+          "ci95": [
+            0.994680654044577,
+            1.002557597636315
+          ]
+        },
+        "P": {
+          "median": 0.8861043640580286,
+          "ci95": [
+            0.883021686758184,
+            0.8892879757486307
+          ]
+        },
+        "B2": {
+          "median": 0.8842920844150765,
+          "ci95": [
+            0.8792884103088107,
+            0.8911554496834729
+          ]
+        }
+      },
+      "same_binary_control_flags": [],
+      "rebuild_effect": false,
+      "candidate_flag": false,
+      "previous_flag": false,
+      "allocation_ranges": {
+        "A": [
+          3526,
+          3636
+        ],
+        "A2": [
+          3517,
+          3604
+        ],
+        "B": [
+          3323,
+          3323
+        ],
+        "R": [
+          3520,
+          3617
+        ],
+        "P": [
+          3323,
+          3323
+        ],
+        "B2": [
+          3323,
+          3323
+        ]
+      },
+      "B2_vs_B": {
+        "median": 0.9997373903376872,
+        "ci95": [
+          0.99514769022481,
+          1.0045891593884009
+        ]
+      },
+      "direct_contrasts": {
+        "B_vs_P": {
+          "median": 0.9970261341126356,
+          "ci95": [
+            0.9914968286910705,
+            1.0002644607234183
+          ]
+        },
+        "B_vs_R": {
+          "median": 0.8844623080607403,
+          "ci95": [
+            0.8811672765710918,
+            0.886449743035421
+          ]
+        },
+        "B2_vs_R": {
+          "median": 0.8830848872514736,
+          "ci95": [
+            0.8799055808576399,
+            0.8880257624476303
+          ]
+        },
+        "B2_vs_A": {
+          "median": 0.8842920844150765,
+          "ci95": [
+            0.8790233553887749,
+            0.8911554496834729
+          ]
+        },
+        "R_vs_A": {
+          "median": 0.9988669099954789,
+          "ci95": [
+            0.994680654044577,
+            1.002557597636315
+          ]
+        },
+        "A2_vs_A": {
+          "median": 1.001090776549396,
+          "ci95": [
+            0.9936861624276058,
+            1.0038778686706595
+          ]
+        }
+      },
+      "resources": {
+        "A": {
+          "user_cpu_seconds": 0.09,
+          "system_cpu_seconds": 0.06,
+          "major_faults": 0.0,
+          "minor_faults": 24774.0,
+          "voluntary_switches": 412.5,
+          "involuntary_switches": 8.0,
+          "peak_rss_kib": 212054.0
+        },
+        "A2": {
+          "user_cpu_seconds": 0.09,
+          "system_cpu_seconds": 0.06,
+          "major_faults": 0.0,
+          "minor_faults": 24773.0,
+          "voluntary_switches": 411.0,
+          "involuntary_switches": 8.0,
+          "peak_rss_kib": 212034.0
+        },
+        "B": {
+          "user_cpu_seconds": 0.06,
+          "system_cpu_seconds": 0.06,
+          "major_faults": 0.0,
+          "minor_faults": 24731.5,
+          "voluntary_switches": 534.0,
+          "involuntary_switches": 7.0,
+          "peak_rss_kib": 211956.0
+        },
+        "R": {
+          "user_cpu_seconds": 0.09,
+          "system_cpu_seconds": 0.06,
+          "major_faults": 0.0,
+          "minor_faults": 24774.0,
+          "voluntary_switches": 421.5,
+          "involuntary_switches": 8.0,
+          "peak_rss_kib": 212078.0
+        },
+        "P": {
+          "user_cpu_seconds": 0.06,
+          "system_cpu_seconds": 0.06,
+          "major_faults": 0.0,
+          "minor_faults": 24724.0,
+          "voluntary_switches": 534.5,
+          "involuntary_switches": 6.0,
+          "peak_rss_kib": 211928.0
+        },
+        "B2": {
+          "user_cpu_seconds": 0.06,
+          "system_cpu_seconds": 0.06,
+          "major_faults": 0.0,
+          "minor_faults": 24728.0,
+          "voluntary_switches": 534.0,
+          "involuntary_switches": 7.0,
+          "peak_rss_kib": 211920.0
+        }
+      }
+    },
+    {
+      "format": "cbh",
+      "op": "random-moves",
+      "threads": 1,
+      "ratios": {
+        "A": {
+          "median": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "A2": {
+          "median": 0.9994384428860308,
+          "ci95": [
+            0.9954128731441699,
+            1.0035288964422922
+          ]
+        },
+        "B": {
+          "median": 0.9786683502157623,
+          "ci95": [
+            0.9752042123242678,
+            0.9824447280601487
+          ]
+        },
+        "R": {
+          "median": 0.9978897909006034,
+          "ci95": [
+            0.9946230169653261,
+            1.0005644241713325
+          ]
+        },
+        "P": {
+          "median": 0.9967225188877966,
+          "ci95": [
+            0.9947341109697144,
+            0.9978295954049441
+          ]
+        },
+        "B2": {
+          "median": 0.9794320885026048,
+          "ci95": [
+            0.9770912294946532,
+            0.9810232133751812
+          ]
+        }
+      },
+      "same_binary_control_flags": [],
+      "rebuild_effect": false,
+      "candidate_flag": false,
+      "previous_flag": false,
+      "allocation_ranges": {
+        "A": [
+          123,
+          123
+        ],
+        "A2": [
+          123,
+          123
+        ],
+        "B": [
+          123,
+          123
+        ],
+        "R": [
+          123,
+          123
+        ],
+        "P": [
+          123,
+          123
+        ],
+        "B2": [
+          123,
+          123
+        ]
+      },
+      "B2_vs_B": {
+        "median": 0.9987590203074814,
+        "ci95": [
+          0.9970161051452318,
+          1.0014066272185422
+        ]
+      },
+      "direct_contrasts": {
+        "B_vs_P": {
+          "median": 0.9817281773010987,
+          "ci95": [
+            0.9795883777280645,
+            0.9853873870739311
+          ]
+        },
+        "B_vs_R": {
+          "median": 0.9817953063043001,
+          "ci95": [
+            0.9792298235204538,
+            0.9858083513732736
+          ]
+        },
+        "B2_vs_R": {
+          "median": 0.9809781764883068,
+          "ci95": [
+            0.9778862247389628,
+            0.9845428607598261
+          ]
+        },
+        "B2_vs_A": {
+          "median": 0.9794320885026048,
+          "ci95": [
+            0.9770912294946532,
+            0.9810232133751812
+          ]
+        },
+        "R_vs_A": {
+          "median": 0.9978897909006034,
+          "ci95": [
+            0.9947505059975237,
+            1.0005644241713325
+          ]
+        },
+        "A2_vs_A": {
+          "median": 0.9994384428860308,
+          "ci95": [
+            0.9954128731441699,
+            1.0035288964422922
+          ]
+        }
+      },
+      "resources": {
+        "A": {
+          "user_cpu_seconds": 0.01,
+          "system_cpu_seconds": 0.0,
+          "major_faults": 0.0,
+          "minor_faults": 3275.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 199688.0
+        },
+        "A2": {
+          "user_cpu_seconds": 0.01,
+          "system_cpu_seconds": 0.0,
+          "major_faults": 0.0,
+          "minor_faults": 3274.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 1.5,
+          "peak_rss_kib": 199698.0
+        },
+        "B": {
+          "user_cpu_seconds": 0.01,
+          "system_cpu_seconds": 0.0,
+          "major_faults": 0.0,
+          "minor_faults": 3275.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 199772.0
+        },
+        "R": {
+          "user_cpu_seconds": 0.01,
+          "system_cpu_seconds": 0.0,
+          "major_faults": 0.0,
+          "minor_faults": 3274.5,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 199736.0
+        },
+        "P": {
+          "user_cpu_seconds": 0.01,
+          "system_cpu_seconds": 0.0,
+          "major_faults": 0.0,
+          "minor_faults": 3275.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 199772.0
+        },
+        "B2": {
+          "user_cpu_seconds": 0.01,
+          "system_cpu_seconds": 0.0,
+          "major_faults": 0.0,
+          "minor_faults": 3274.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 199752.0
+        }
+      }
+    },
+    {
+      "format": "cbh",
+      "op": "random-pgn",
+      "threads": 1,
+      "ratios": {
+        "A": {
+          "median": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "A2": {
+          "median": 0.999123268544638,
+          "ci95": [
+            0.9965819213329637,
+            1.0046263068729853
+          ]
+        },
+        "B": {
+          "median": 0.9932179042091931,
+          "ci95": [
+            0.9920100098722731,
+            0.9961617648656624
+          ]
+        },
+        "R": {
+          "median": 1.0035817654945425,
+          "ci95": [
+            1.000998738112554,
+            1.0071903068159902
+          ]
+        },
+        "P": {
+          "median": 0.9785353652495035,
+          "ci95": [
+            0.976936156150295,
+            0.9840947578712617
+          ]
+        },
+        "B2": {
+          "median": 0.9942222424512075,
+          "ci95": [
+            0.9912124955633194,
+            0.9983607366990772
+          ]
+        }
+      },
+      "same_binary_control_flags": [],
+      "rebuild_effect": true,
+      "candidate_flag": false,
+      "previous_flag": false,
+      "allocation_ranges": {
+        "A": [
+          2229,
+          2229
+        ],
+        "A2": [
+          2229,
+          2229
+        ],
+        "B": [
+          2229,
+          2229
+        ],
+        "R": [
+          2229,
+          2229
+        ],
+        "P": [
+          2229,
+          2229
+        ],
+        "B2": [
+          2229,
+          2229
+        ]
+      },
+      "B2_vs_B": {
+        "median": 1.002155725978906,
+        "ci95": [
+          0.9978289856362068,
+          1.0042143960572971
+        ]
+      },
+      "direct_contrasts": {
+        "B_vs_P": {
+          "median": 1.0126594786770284,
+          "ci95": [
+            1.0085585500343042,
+            1.015394018902624
+          ]
+        },
+        "B_vs_R": {
+          "median": 0.990418530152934,
+          "ci95": [
+            0.9861629428353684,
+            0.991128848100064
+          ]
+        },
+        "B2_vs_R": {
+          "median": 0.9913354112532338,
+          "ci95": [
+            0.9882240413040654,
+            0.9952630249468524
+          ]
+        },
+        "B2_vs_A": {
+          "median": 0.9942222424512075,
+          "ci95": [
+            0.9912124955633194,
+            0.9983607366990772
+          ]
+        },
+        "R_vs_A": {
+          "median": 1.0035817654945425,
+          "ci95": [
+            1.000998738112554,
+            1.0071903068159902
+          ]
+        },
+        "A2_vs_A": {
+          "median": 0.999123268544638,
+          "ci95": [
+            0.9965859523063094,
+            1.0046263068729853
+          ]
+        }
+      },
+      "resources": {
+        "A": {
+          "user_cpu_seconds": 0.03,
+          "system_cpu_seconds": 0.0,
+          "major_faults": 0.0,
+          "minor_faults": 4793.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 295560.0
+        },
+        "A2": {
+          "user_cpu_seconds": 0.03,
+          "system_cpu_seconds": 0.0,
+          "major_faults": 0.0,
+          "minor_faults": 4793.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 295560.0
+        },
+        "B": {
+          "user_cpu_seconds": 0.03,
+          "system_cpu_seconds": 0.005,
+          "major_faults": 0.0,
+          "minor_faults": 4792.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 295542.0
+        },
+        "R": {
+          "user_cpu_seconds": 0.03,
+          "system_cpu_seconds": 0.0,
+          "major_faults": 0.0,
+          "minor_faults": 4793.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 295558.0
+        },
+        "P": {
+          "user_cpu_seconds": 0.03,
+          "system_cpu_seconds": 0.0,
+          "major_faults": 0.0,
+          "minor_faults": 4793.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 295538.0
+        },
+        "B2": {
+          "user_cpu_seconds": 0.03,
+          "system_cpu_seconds": 0.0,
+          "major_faults": 0.0,
+          "minor_faults": 4792.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 295558.0
+        }
+      }
+    },
+    {
+      "format": "cbh",
+      "op": "logical-owned",
+      "threads": 1,
+      "ratios": {
+        "A": {
+          "median": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "A2": {
+          "median": 1.001613796384254,
+          "ci95": [
+            0.9956591228096414,
+            1.003787496007465
+          ]
+        },
+        "B": {
+          "median": 0.5536997327987518,
+          "ci95": [
+            0.5513423211055526,
+            0.5573108711516164
+          ]
+        },
+        "R": {
+          "median": 1.006570291641066,
+          "ci95": [
+            1.0030352577318462,
+            1.0121158763868396
+          ]
+        },
+        "P": {
+          "median": 1.0108225847214425,
+          "ci95": [
+            1.0037415503321458,
+            1.0149026121626883
+          ]
+        },
+        "B2": {
+          "median": 0.5538973881567797,
+          "ci95": [
+            0.5507481440608404,
+            0.5577394572685301
+          ]
+        }
+      },
+      "same_binary_control_flags": [],
+      "rebuild_effect": true,
+      "candidate_flag": false,
+      "previous_flag": true,
+      "allocation_ranges": {
+        "A": [
+          39383,
+          39383
+        ],
+        "A2": [
+          39383,
+          39383
+        ],
+        "B": [
+          39383,
+          39383
+        ],
+        "R": [
+          39383,
+          39383
+        ],
+        "P": [
+          39383,
+          39383
+        ],
+        "B2": [
+          39383,
+          39383
+        ]
+      },
+      "B2_vs_B": {
+        "median": 0.9988624228090027,
+        "ci95": [
+          0.994642846884501,
+          1.0065946776171222
+        ]
+      },
+      "direct_contrasts": {
+        "B_vs_P": {
+          "median": 0.5477109517392207,
+          "ci95": [
+            0.5455769730215215,
+            0.5515071471058055
+          ]
+        },
+        "B_vs_R": {
+          "median": 0.5502331308644108,
+          "ci95": [
+            0.5486622289543445,
+            0.5520920201195659
+          ]
+        },
+        "B2_vs_R": {
+          "median": 0.5513124653027628,
+          "ci95": [
+            0.5470836417678653,
+            0.5535125455166099
+          ]
+        },
+        "B2_vs_A": {
+          "median": 0.5538973881567797,
+          "ci95": [
+            0.5507481440608404,
+            0.5577394572685301
+          ]
+        },
+        "R_vs_A": {
+          "median": 1.006570291641066,
+          "ci95": [
+            1.0030352577318462,
+            1.0121158763868396
+          ]
+        },
+        "A2_vs_A": {
+          "median": 1.001613796384254,
+          "ci95": [
+            0.9956591228096414,
+            1.003787496007465
+          ]
+        }
+      },
+      "resources": {
+        "A": {
+          "user_cpu_seconds": 0.05,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 6570.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 408192.0
+        },
+        "A2": {
+          "user_cpu_seconds": 0.05,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 6570.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 408194.0
+        },
+        "B": {
+          "user_cpu_seconds": 0.02,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 6569.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 408060.0
+        },
+        "R": {
+          "user_cpu_seconds": 0.05,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 6570.5,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 408192.0
+        },
+        "P": {
+          "user_cpu_seconds": 0.05,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 6569.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 408070.0
+        },
+        "B2": {
+          "user_cpu_seconds": 0.02,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 6569.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 408060.0
+        }
+      }
+    },
+    {
+      "format": "2cbh",
+      "op": "headers",
+      "threads": 1,
+      "ratios": {
+        "A": {
+          "median": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "A2": {
+          "median": 0.9982977566601217,
+          "ci95": [
+            0.9953441364923166,
+            1.0004593634834653
+          ]
+        },
+        "B": {
+          "median": 0.6735396407178087,
+          "ci95": [
+            0.6713320772267661,
+            0.6756554038206846
+          ]
+        },
+        "R": {
+          "median": 1.005823354924208,
+          "ci95": [
+            1.0010395862865202,
+            1.008179547671757
+          ]
+        },
+        "P": {
+          "median": 0.6796621213244864,
+          "ci95": [
+            0.6769483279410469,
+            0.6816418835790796
+          ]
+        },
+        "B2": {
+          "median": 0.67267414363426,
+          "ci95": [
+            0.6704391951264939,
+            0.6756193803377923
+          ]
+        }
+      },
+      "same_binary_control_flags": [],
+      "rebuild_effect": true,
+      "candidate_flag": false,
+      "previous_flag": false,
+      "allocation_ranges": {
+        "A": [
+          8,
+          8
+        ],
+        "A2": [
+          8,
+          8
+        ],
+        "B": [
+          8,
+          8
+        ],
+        "R": [
+          8,
+          8
+        ],
+        "P": [
+          8,
+          8
+        ],
+        "B2": [
+          8,
+          8
+        ]
+      },
+      "B2_vs_B": {
+        "median": 1.0002435234878364,
+        "ci95": [
+          0.9977544877224911,
+          1.0018034453869646
+        ]
+      },
+      "direct_contrasts": {
+        "B_vs_P": {
+          "median": 0.9903735317542182,
+          "ci95": [
+            0.988774668783611,
+            0.99256652574005
+          ]
+        },
+        "B_vs_R": {
+          "median": 0.6695773049600509,
+          "ci95": [
+            0.6679830794021248,
+            0.6707480793211843
+          ]
+        },
+        "B2_vs_R": {
+          "median": 0.6699690511074583,
+          "ci95": [
+            0.6679030292179375,
+            0.6712422213486693
+          ]
+        },
+        "B2_vs_A": {
+          "median": 0.67267414363426,
+          "ci95": [
+            0.6704391951264939,
+            0.6756193803377923
+          ]
+        },
+        "R_vs_A": {
+          "median": 1.005823354924208,
+          "ci95": [
+            1.0010395862865202,
+            1.008179547671757
+          ]
+        },
+        "A2_vs_A": {
+          "median": 0.9982977566601217,
+          "ci95": [
+            0.9953441364923166,
+            1.0004593634834653
+          ]
+        }
+      },
+      "resources": {
+        "A": {
+          "user_cpu_seconds": 0.02,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 10178.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 642258.0
+        },
+        "A2": {
+          "user_cpu_seconds": 0.02,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 10178.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 642272.0
+        },
+        "B": {
+          "user_cpu_seconds": 0.01,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 10179.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 642352.0
+        },
+        "R": {
+          "user_cpu_seconds": 0.02,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 10178.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 642260.0
+        },
+        "P": {
+          "user_cpu_seconds": 0.01,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 10178.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 642292.0
+        },
+        "B2": {
+          "user_cpu_seconds": 0.01,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 10179.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 642292.0
+        }
+      }
+    },
+    {
+      "format": "2cbh",
+      "op": "broad",
+      "threads": 1,
+      "ratios": {
+        "A": {
+          "median": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "A2": {
+          "median": 1.0001422813788388,
+          "ci95": [
+            0.9985386857847179,
+            1.002803278436355
+          ]
+        },
+        "B": {
+          "median": 0.9103755039483858,
+          "ci95": [
+            0.9092226233653711,
+            0.9121531934517539
+          ]
+        },
+        "R": {
+          "median": 0.9999800445726111,
+          "ci95": [
+            0.9980646623800409,
+            1.0021773287652813
+          ]
+        },
+        "P": {
+          "median": 0.9024708480945169,
+          "ci95": [
+            0.9008715282467195,
+            0.904041832327672
+          ]
+        },
+        "B2": {
+          "median": 0.9116634385646682,
+          "ci95": [
+            0.9090359658417626,
+            0.9130131700021427
+          ]
+        }
+      },
+      "same_binary_control_flags": [],
+      "rebuild_effect": false,
+      "candidate_flag": false,
+      "previous_flag": false,
+      "allocation_ranges": {
+        "A": [
+          4614,
+          4614
+        ],
+        "A2": [
+          4614,
+          4614
+        ],
+        "B": [
+          4605,
+          4605
+        ],
+        "R": [
+          4614,
+          4614
+        ],
+        "P": [
+          4605,
+          4605
+        ],
+        "B2": [
+          4605,
+          4605
+        ]
+      },
+      "B2_vs_B": {
+        "median": 1.0014963873876228,
+        "ci95": [
+          0.9992385813609495,
+          1.004449593393702
+        ]
+      },
+      "direct_contrasts": {
+        "B_vs_P": {
+          "median": 1.0094912309802238,
+          "ci95": [
+            1.007026776144596,
+            1.0110523136427474
+          ]
+        },
+        "B_vs_R": {
+          "median": 0.9098737391869551,
+          "ci95": [
+            0.9069163356452783,
+            0.9120940010964735
+          ]
+        },
+        "B2_vs_R": {
+          "median": 0.9100256111136276,
+          "ci95": [
+            0.9072525152220698,
+            0.9120452738837718
+          ]
+        },
+        "B2_vs_A": {
+          "median": 0.9116634385646682,
+          "ci95": [
+            0.9090359658417626,
+            0.9130131700021427
+          ]
+        },
+        "R_vs_A": {
+          "median": 0.9999800445726111,
+          "ci95": [
+            0.9980646623800409,
+            1.0021635550613
+          ]
+        },
+        "A2_vs_A": {
+          "median": 1.0001422813788388,
+          "ci95": [
+            0.9985386857847179,
+            1.002803278436355
+          ]
+        }
+      },
+      "resources": {
+        "A": {
+          "user_cpu_seconds": 0.49,
+          "system_cpu_seconds": 0.475,
+          "major_faults": 0.0,
+          "minor_faults": 255962.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 8.0,
+          "peak_rss_kib": 1341152.0
+        },
+        "A2": {
+          "user_cpu_seconds": 0.49,
+          "system_cpu_seconds": 0.48,
+          "major_faults": 0.0,
+          "minor_faults": 255962.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 9.0,
+          "peak_rss_kib": 1341152.0
+        },
+        "B": {
+          "user_cpu_seconds": 0.4,
+          "system_cpu_seconds": 0.48,
+          "major_faults": 0.0,
+          "minor_faults": 255963.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 7.0,
+          "peak_rss_kib": 1341236.0
+        },
+        "R": {
+          "user_cpu_seconds": 0.49,
+          "system_cpu_seconds": 0.48,
+          "major_faults": 0.0,
+          "minor_faults": 255962.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 10.0,
+          "peak_rss_kib": 1341152.0
+        },
+        "P": {
+          "user_cpu_seconds": 0.39,
+          "system_cpu_seconds": 0.48,
+          "major_faults": 0.0,
+          "minor_faults": 255963.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 7.0,
+          "peak_rss_kib": 1341236.0
+        },
+        "B2": {
+          "user_cpu_seconds": 0.4,
+          "system_cpu_seconds": 0.48,
+          "major_faults": 0.0,
+          "minor_faults": 255963.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 7.0,
+          "peak_rss_kib": 1341238.0
+        }
+      }
+    },
+    {
+      "format": "2cbh",
+      "op": "broad",
+      "threads": 4,
+      "ratios": {
+        "A": {
+          "median": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "A2": {
+          "median": 0.9949542815437746,
+          "ci95": [
+            0.9917615801475504,
+            0.9986706172658864
+          ]
+        },
+        "B": {
+          "median": 0.8984286212853094,
+          "ci95": [
+            0.8971881533200836,
+            0.9003910959311794
+          ]
+        },
+        "R": {
+          "median": 0.9973105387938366,
+          "ci95": [
+            0.9946618478711611,
+            0.9981339487718764
+          ]
+        },
+        "P": {
+          "median": 0.8824506942324932,
+          "ci95": [
+            0.8802185640868312,
+            0.8851662585999992
+          ]
+        },
+        "B2": {
+          "median": 0.8996021837226511,
+          "ci95": [
+            0.8974886018940048,
+            0.9018191719811086
+          ]
+        }
+      },
+      "same_binary_control_flags": [
+        "A2",
+        "B2"
+      ],
+      "rebuild_effect": true,
+      "candidate_flag": false,
+      "previous_flag": false,
+      "allocation_ranges": {
+        "A": [
+          4805,
+          4931
+        ],
+        "A2": [
+          4805,
+          4946
+        ],
+        "B": [
+          4656,
+          4656
+        ],
+        "R": [
+          4805,
+          4957
+        ],
+        "P": [
+          4656,
+          4656
+        ],
+        "B2": [
+          4656,
+          4656
+        ]
+      },
+      "B2_vs_B": {
+        "median": 1.0013890466940527,
+        "ci95": [
+          1.0004415368547632,
+          1.0025830721226185
+        ]
+      },
+      "direct_contrasts": {
+        "B_vs_P": {
+          "median": 1.0181399549313497,
+          "ci95": [
+            1.013909014549852,
+            1.0202226919919584
+          ]
+        },
+        "B_vs_R": {
+          "median": 0.9022269710717765,
+          "ci95": [
+            0.9000125195018166,
+            0.9040169472164146
+          ]
+        },
+        "B2_vs_R": {
+          "median": 0.9026717056488787,
+          "ci95": [
+            0.8996179732671272,
+            0.9055934208035616
+          ]
+        },
+        "B2_vs_A": {
+          "median": 0.8996021837226511,
+          "ci95": [
+            0.8974886018940048,
+            0.9019712643121462
+          ]
+        },
+        "R_vs_A": {
+          "median": 0.9973105387938366,
+          "ci95": [
+            0.9946618478711611,
+            0.9981339487718764
+          ]
+        },
+        "A2_vs_A": {
+          "median": 0.9949542815437746,
+          "ci95": [
+            0.9917459653482541,
+            0.9986706172658864
+          ]
+        }
+      },
+      "resources": {
+        "A": {
+          "user_cpu_seconds": 0.73,
+          "system_cpu_seconds": 0.56,
+          "major_faults": 0.0,
+          "minor_faults": 256041.0,
+          "voluntary_switches": 198.5,
+          "involuntary_switches": 230.0,
+          "peak_rss_kib": 1341584.0
+        },
+        "A2": {
+          "user_cpu_seconds": 0.74,
+          "system_cpu_seconds": 0.55,
+          "major_faults": 0.0,
+          "minor_faults": 256041.5,
+          "voluntary_switches": 221.5,
+          "involuntary_switches": 232.5,
+          "peak_rss_kib": 1341594.0
+        },
+        "B": {
+          "user_cpu_seconds": 0.61,
+          "system_cpu_seconds": 0.565,
+          "major_faults": 0.0,
+          "minor_faults": 256044.0,
+          "voluntary_switches": 227.5,
+          "involuntary_switches": 203.0,
+          "peak_rss_kib": 1341682.0
+        },
+        "R": {
+          "user_cpu_seconds": 0.73,
+          "system_cpu_seconds": 0.555,
+          "major_faults": 0.0,
+          "minor_faults": 256042.0,
+          "voluntary_switches": 228.5,
+          "involuntary_switches": 227.5,
+          "peak_rss_kib": 1341620.0
+        },
+        "P": {
+          "user_cpu_seconds": 0.575,
+          "system_cpu_seconds": 0.56,
+          "major_faults": 0.0,
+          "minor_faults": 256043.0,
+          "voluntary_switches": 148.5,
+          "involuntary_switches": 199.0,
+          "peak_rss_kib": 1341724.0
+        },
+        "B2": {
+          "user_cpu_seconds": 0.61,
+          "system_cpu_seconds": 0.56,
+          "major_faults": 0.0,
+          "minor_faults": 256043.0,
+          "voluntary_switches": 216.5,
+          "involuntary_switches": 201.5,
+          "peak_rss_kib": 1341684.0
+        }
+      }
+    },
+    {
+      "format": "2cbh",
+      "op": "selective",
+      "threads": 1,
+      "ratios": {
+        "A": {
+          "median": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "A2": {
+          "median": 0.9988517014066076,
+          "ci95": [
+            0.9961632530849895,
+            1.0018474849624255
+          ]
+        },
+        "B": {
+          "median": 0.7595911935751054,
+          "ci95": [
+            0.7573246197313231,
+            0.7611366798352734
+          ]
+        },
+        "R": {
+          "median": 1.0002868184912788,
+          "ci95": [
+            0.9979448328722063,
+            1.0043861535567884
+          ]
+        },
+        "P": {
+          "median": 0.7524351234543324,
+          "ci95": [
+            0.7496780670188629,
+            0.7545121620324142
+          ]
+        },
+        "B2": {
+          "median": 0.7624082056222954,
+          "ci95": [
+            0.7570310663787043,
+            0.7632951967153053
+          ]
+        }
+      },
+      "same_binary_control_flags": [],
+      "rebuild_effect": false,
+      "candidate_flag": false,
+      "previous_flag": false,
+      "allocation_ranges": {
+        "A": [
+          3281,
+          3281
+        ],
+        "A2": [
+          3281,
+          3281
+        ],
+        "B": [
+          3272,
+          3272
+        ],
+        "R": [
+          3281,
+          3281
+        ],
+        "P": [
+          3272,
+          3272
+        ],
+        "B2": [
+          3272,
+          3272
+        ]
+      },
+      "B2_vs_B": {
+        "median": 1.001659249519892,
+        "ci95": [
+          0.9968750014766985,
+          1.0049550374102396
+        ]
+      },
+      "direct_contrasts": {
+        "B_vs_P": {
+          "median": 1.0097643414161042,
+          "ci95": [
+            1.0076228414459332,
+            1.0127277193265143
+          ]
+        },
+        "B_vs_R": {
+          "median": 0.7584207767594301,
+          "ci95": [
+            0.756681633743493,
+            0.760207855432552
+          ]
+        },
+        "B2_vs_R": {
+          "median": 0.7613370228877371,
+          "ci95": [
+            0.7568614619705663,
+            0.7627251795602636
+          ]
+        },
+        "B2_vs_A": {
+          "median": 0.7624082056222954,
+          "ci95": [
+            0.7570310663787043,
+            0.7632951967153053
+          ]
+        },
+        "R_vs_A": {
+          "median": 1.0002868184912788,
+          "ci95": [
+            0.9977215173759272,
+            1.0043861535567884
+          ]
+        },
+        "A2_vs_A": {
+          "median": 0.9988517014066076,
+          "ci95": [
+            0.9961632530849895,
+            1.0018294999863773
+          ]
+        }
+      },
+      "resources": {
+        "A": {
+          "user_cpu_seconds": 0.12,
+          "system_cpu_seconds": 0.07,
+          "major_faults": 0.0,
+          "minor_faults": 34305.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 3.0,
+          "peak_rss_kib": 833230.0
+        },
+        "A2": {
+          "user_cpu_seconds": 0.12,
+          "system_cpu_seconds": 0.07,
+          "major_faults": 0.0,
+          "minor_faults": 34305.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 3.0,
+          "peak_rss_kib": 833220.0
+        },
+        "B": {
+          "user_cpu_seconds": 0.07,
+          "system_cpu_seconds": 0.06,
+          "major_faults": 0.0,
+          "minor_faults": 34267.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 3.0,
+          "peak_rss_kib": 833274.0
+        },
+        "R": {
+          "user_cpu_seconds": 0.12,
+          "system_cpu_seconds": 0.06,
+          "major_faults": 0.0,
+          "minor_faults": 34305.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 3.0,
+          "peak_rss_kib": 833270.0
+        },
+        "P": {
+          "user_cpu_seconds": 0.07,
+          "system_cpu_seconds": 0.07,
+          "major_faults": 0.0,
+          "minor_faults": 34267.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 3.0,
+          "peak_rss_kib": 833252.0
+        },
+        "B2": {
+          "user_cpu_seconds": 0.07,
+          "system_cpu_seconds": 0.07,
+          "major_faults": 0.0,
+          "minor_faults": 34267.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 3.0,
+          "peak_rss_kib": 833240.0
+        }
+      }
+    },
+    {
+      "format": "2cbh",
+      "op": "selective",
+      "threads": 4,
+      "ratios": {
+        "A": {
+          "median": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "A2": {
+          "median": 1.0011954260398848,
+          "ci95": [
+            0.9967380284745957,
+            1.0056707218860903
+          ]
+        },
+        "B": {
+          "median": 0.7928939984926593,
+          "ci95": [
+            0.7887123362221252,
+            0.7978288486832512
+          ]
+        },
+        "R": {
+          "median": 1.0035007436211671,
+          "ci95": [
+            0.9967026469366437,
+            1.006891354831371
+          ]
+        },
+        "P": {
+          "median": 0.7848618686538544,
+          "ci95": [
+            0.780083332979159,
+            0.7896259607013516
+          ]
+        },
+        "B2": {
+          "median": 0.7925949189469338,
+          "ci95": [
+            0.7905027310229906,
+            0.7965613972968684
+          ]
+        }
+      },
+      "same_binary_control_flags": [],
+      "rebuild_effect": false,
+      "candidate_flag": false,
+      "previous_flag": false,
+      "allocation_ranges": {
+        "A": [
+          3472,
+          3592
+        ],
+        "A2": [
+          3483,
+          3616
+        ],
+        "B": [
+          3323,
+          3323
+        ],
+        "R": [
+          3494,
+          3628
+        ],
+        "P": [
+          3323,
+          3323
+        ],
+        "B2": [
+          3323,
+          3323
+        ]
+      },
+      "B2_vs_B": {
+        "median": 1.0023170190424033,
+        "ci95": [
+          0.9956830184952716,
+          1.0083093917903654
+        ]
+      },
+      "direct_contrasts": {
+        "B_vs_P": {
+          "median": 1.0108601691234662,
+          "ci95": [
+            1.0057199450704766,
+            1.0133988013286404
+          ]
+        },
+        "B_vs_R": {
+          "median": 0.7902869859283397,
+          "ci95": [
+            0.7869396671001143,
+            0.793896029189227
+          ]
+        },
+        "B2_vs_R": {
+          "median": 0.7906841337260595,
+          "ci95": [
+            0.788208384785628,
+            0.7957984144676893
+          ]
+        },
+        "B2_vs_A": {
+          "median": 0.7925949189469338,
+          "ci95": [
+            0.7905027310229906,
+            0.7965613972968684
+          ]
+        },
+        "R_vs_A": {
+          "median": 1.0035007436211671,
+          "ci95": [
+            0.9968468021672559,
+            1.0068067523634792
+          ]
+        },
+        "A2_vs_A": {
+          "median": 1.0011954260398848,
+          "ci95": [
+            0.9967380284745957,
+            1.0056707218860903
+          ]
+        }
+      },
+      "resources": {
+        "A": {
+          "user_cpu_seconds": 0.18,
+          "system_cpu_seconds": 0.08,
+          "major_faults": 0.0,
+          "minor_faults": 34285.0,
+          "voluntary_switches": 216.5,
+          "involuntary_switches": 66.0,
+          "peak_rss_kib": 821050.0
+        },
+        "A2": {
+          "user_cpu_seconds": 0.18,
+          "system_cpu_seconds": 0.08,
+          "major_faults": 0.0,
+          "minor_faults": 34284.5,
+          "voluntary_switches": 202.5,
+          "involuntary_switches": 65.5,
+          "peak_rss_kib": 821056.0
+        },
+        "B": {
+          "user_cpu_seconds": 0.11,
+          "system_cpu_seconds": 0.08,
+          "major_faults": 0.0,
+          "minor_faults": 34230.5,
+          "voluntary_switches": 325.0,
+          "involuntary_switches": 61.5,
+          "peak_rss_kib": 820924.0
+        },
+        "R": {
+          "user_cpu_seconds": 0.19,
+          "system_cpu_seconds": 0.08,
+          "major_faults": 0.0,
+          "minor_faults": 34283.0,
+          "voluntary_switches": 207.5,
+          "involuntary_switches": 65.0,
+          "peak_rss_kib": 821058.0
+        },
+        "P": {
+          "user_cpu_seconds": 0.1,
+          "system_cpu_seconds": 0.08499999999999999,
+          "major_faults": 0.0,
+          "minor_faults": 34235.5,
+          "voluntary_switches": 322.0,
+          "involuntary_switches": 61.0,
+          "peak_rss_kib": 820950.0
+        },
+        "B2": {
+          "user_cpu_seconds": 0.1,
+          "system_cpu_seconds": 0.09,
+          "major_faults": 0.0,
+          "minor_faults": 34237.0,
+          "voluntary_switches": 317.0,
+          "involuntary_switches": 61.0,
+          "peak_rss_kib": 820960.0
+        }
+      }
+    },
+    {
+      "format": "2cbh",
+      "op": "random-moves",
+      "threads": 1,
+      "ratios": {
+        "A": {
+          "median": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "A2": {
+          "median": 0.9972377517265898,
+          "ci95": [
+            0.9903726899047289,
+            1.0054562853353042
+          ]
+        },
+        "B": {
+          "median": 0.9695515238462424,
+          "ci95": [
+            0.9605410414254684,
+            0.9759376752642785
+          ]
+        },
+        "R": {
+          "median": 1.0128755422507227,
+          "ci95": [
+            1.0077493691950346,
+            1.015441868174776
+          ]
+        },
+        "P": {
+          "median": 0.9830661962177767,
+          "ci95": [
+            0.9774231549303747,
+            0.9857757904088692
+          ]
+        },
+        "B2": {
+          "median": 0.9736285859324464,
+          "ci95": [
+            0.9688347317479028,
+            0.9796124429834179
+          ]
+        }
+      },
+      "same_binary_control_flags": [],
+      "rebuild_effect": true,
+      "candidate_flag": false,
+      "previous_flag": false,
+      "allocation_ranges": {
+        "A": [
+          126,
+          126
+        ],
+        "A2": [
+          126,
+          126
+        ],
+        "B": [
+          126,
+          126
+        ],
+        "R": [
+          126,
+          126
+        ],
+        "P": [
+          126,
+          126
+        ],
+        "B2": [
+          126,
+          126
+        ]
+      },
+      "B2_vs_B": {
+        "median": 1.0028306620831704,
+        "ci95": [
+          0.997075963547827,
+          1.0102932968032905
+        ]
+      },
+      "direct_contrasts": {
+        "B_vs_P": {
+          "median": 0.9862704589716913,
+          "ci95": [
+            0.9791540428195407,
+            0.9911712136667314
+          ]
+        },
+        "B_vs_R": {
+          "median": 0.9582921418120534,
+          "ci95": [
+            0.9522730624874693,
+            0.9665153477689383
+          ]
+        },
+        "B2_vs_R": {
+          "median": 0.9636566496507533,
+          "ci95": [
+            0.9583220973348104,
+            0.9679537447111474
+          ]
+        },
+        "B2_vs_A": {
+          "median": 0.9736285859324464,
+          "ci95": [
+            0.9688347317479028,
+            0.9795254968160009
+          ]
+        },
+        "R_vs_A": {
+          "median": 1.0128755422507227,
+          "ci95": [
+            1.0077493691950346,
+            1.015441868174776
+          ]
+        },
+        "A2_vs_A": {
+          "median": 0.9972377517265898,
+          "ci95": [
+            0.9903726899047289,
+            1.0054562853353042
+          ]
+        }
+      },
+      "resources": {
+        "A": {
+          "user_cpu_seconds": 0.01,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 5909.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 364640.0
+        },
+        "A2": {
+          "user_cpu_seconds": 0.01,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 5908.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 364654.0
+        },
+        "B": {
+          "user_cpu_seconds": 0.01,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 5908.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 364662.0
+        },
+        "R": {
+          "user_cpu_seconds": 0.01,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 5909.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 364640.0
+        },
+        "P": {
+          "user_cpu_seconds": 0.01,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 5908.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 364684.0
+        },
+        "B2": {
+          "user_cpu_seconds": 0.01,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 5908.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 364660.0
+        }
+      }
+    },
+    {
+      "format": "2cbh",
+      "op": "random-pgn",
+      "threads": 1,
+      "ratios": {
+        "A": {
+          "median": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "A2": {
+          "median": 1.0012705149761025,
+          "ci95": [
+            0.9933636347536607,
+            1.0080187556421252
+          ]
+        },
+        "B": {
+          "median": 1.0064846256452484,
+          "ci95": [
+            1.003343144574433,
+            1.0099534690033005
+          ]
+        },
+        "R": {
+          "median": 1.0039416721991619,
+          "ci95": [
+            1.0003939426510184,
+            1.0083979300440609
+          ]
+        },
+        "P": {
+          "median": 0.997093693328822,
+          "ci95": [
+            0.9912087466017709,
+            1.0006006760636
+          ]
+        },
+        "B2": {
+          "median": 1.0097070621209774,
+          "ci95": [
+            1.002738633638844,
+            1.0134691469427026
+          ]
+        }
+      },
+      "same_binary_control_flags": [],
+      "rebuild_effect": true,
+      "candidate_flag": true,
+      "previous_flag": false,
+      "allocation_ranges": {
+        "A": [
+          2231,
+          2231
+        ],
+        "A2": [
+          2231,
+          2231
+        ],
+        "B": [
+          2231,
+          2231
+        ],
+        "R": [
+          2231,
+          2231
+        ],
+        "P": [
+          2231,
+          2231
+        ],
+        "B2": [
+          2231,
+          2231
+        ]
+      },
+      "B2_vs_B": {
+        "median": 0.9990631106539642,
+        "ci95": [
+          0.9905597102515686,
+          1.0055245848939998
+        ]
+      },
+      "direct_contrasts": {
+        "B_vs_P": {
+          "median": 1.0123215602298297,
+          "ci95": [
+            1.0081659767386546,
+            1.0165756291522055
+          ]
+        },
+        "B_vs_R": {
+          "median": 1.0000940315042248,
+          "ci95": [
+            0.9974300397668596,
+            1.0073964272563867
+          ]
+        },
+        "B2_vs_R": {
+          "median": 1.0031024541131273,
+          "ci95": [
+            0.9963332590417904,
+            1.009831412896531
+          ]
+        },
+        "B2_vs_A": {
+          "median": 1.0097070621209774,
+          "ci95": [
+            1.002738633638844,
+            1.0134691469427026
+          ]
+        },
+        "R_vs_A": {
+          "median": 1.0039416721991619,
+          "ci95": [
+            1.0003939426510184,
+            1.0085400652189822
+          ]
+        },
+        "A2_vs_A": {
+          "median": 1.0012705149761025,
+          "ci95": [
+            0.9933636347536607,
+            1.0080187556421252
+          ]
+        }
+      },
+      "resources": {
+        "A": {
+          "user_cpu_seconds": 0.03,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 7864.5,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 488416.0
+        },
+        "A2": {
+          "user_cpu_seconds": 0.03,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 7864.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 488416.0
+        },
+        "B": {
+          "user_cpu_seconds": 0.03,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 7864.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 488436.0
+        },
+        "R": {
+          "user_cpu_seconds": 0.03,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 7864.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 488416.0
+        },
+        "P": {
+          "user_cpu_seconds": 0.03,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 7864.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 488436.0
+        },
+        "B2": {
+          "user_cpu_seconds": 0.03,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 7864.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 488436.0
+        }
+      }
+    },
+    {
+      "format": "2cbh",
+      "op": "logical-owned",
+      "threads": 1,
+      "ratios": {
+        "A": {
+          "median": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ]
+        },
+        "A2": {
+          "median": 0.9981880098033994,
+          "ci95": [
+            0.9940067862797481,
+            1.002240681045278
+          ]
+        },
+        "B": {
+          "median": 0.603103280285582,
+          "ci95": [
+            0.5991934166912591,
+            0.606404683187269
+          ]
+        },
+        "R": {
+          "median": 1.0075889420538713,
+          "ci95": [
+            1.0044803166374852,
+            1.010460131681557
+          ]
+        },
+        "P": {
+          "median": 1.0047727577788095,
+          "ci95": [
+            1.002346063142681,
+            1.0109472051173218
+          ]
+        },
+        "B2": {
+          "median": 0.5996902475834365,
+          "ci95": [
+            0.5977634202263106,
+            0.6021247553438581
+          ]
+        }
+      },
+      "same_binary_control_flags": [],
+      "rebuild_effect": true,
+      "candidate_flag": false,
+      "previous_flag": true,
+      "allocation_ranges": {
+        "A": [
+          41622,
+          41622
+        ],
+        "A2": [
+          41622,
+          41622
+        ],
+        "B": [
+          41622,
+          41622
+        ],
+        "R": [
+          41622,
+          41622
+        ],
+        "P": [
+          41622,
+          41622
+        ],
+        "B2": [
+          41622,
+          41622
+        ]
+      },
+      "B2_vs_B": {
+        "median": 0.9971934686392239,
+        "ci95": [
+          0.9903893411053701,
+          1.0011665234186575
+        ]
+      },
+      "direct_contrasts": {
+        "B_vs_P": {
+          "median": 0.5994993187524877,
+          "ci95": [
+            0.5964376105272948,
+            0.6015872451077925
+          ]
+        },
+        "B_vs_R": {
+          "median": 0.5989664661250673,
+          "ci95": [
+            0.5955449794726235,
+            0.6008462926925238
+          ]
+        },
+        "B2_vs_R": {
+          "median": 0.5942105335997627,
+          "ci95": [
+            0.5928960957568646,
+            0.5979738928791646
+          ]
+        },
+        "B2_vs_A": {
+          "median": 0.5996902475834365,
+          "ci95": [
+            0.5977842710346981,
+            0.6024033967163098
+          ]
+        },
+        "R_vs_A": {
+          "median": 1.0075889420538713,
+          "ci95": [
+            1.0043803264856477,
+            1.010460131681557
+          ]
+        },
+        "A2_vs_A": {
+          "median": 0.9981880098033994,
+          "ci95": [
+            0.9944646176666307,
+            1.002149834680842
+          ]
+        }
+      },
+      "resources": {
+        "A": {
+          "user_cpu_seconds": 0.06,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 7885.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 488668.0
+        },
+        "A2": {
+          "user_cpu_seconds": 0.06,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 7885.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 488648.0
+        },
+        "B": {
+          "user_cpu_seconds": 0.03,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 7886.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 488680.0
+        },
+        "R": {
+          "user_cpu_seconds": 0.06,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 7885.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 488660.0
+        },
+        "P": {
+          "user_cpu_seconds": 0.06,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 7886.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 488706.0
+        },
+        "B2": {
+          "user_cpu_seconds": 0.03,
+          "system_cpu_seconds": 0.01,
+          "major_faults": 0.0,
+          "minor_faults": 7886.0,
+          "voluntary_switches": 1.0,
+          "involuntary_switches": 2.0,
+          "peak_rss_kib": 488716.0
+        }
+      }
+    }
+  ]
+}

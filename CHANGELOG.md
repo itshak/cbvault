@@ -1,8 +1,16 @@
+## [0.6.0] — candidate, not published
+
+- Adopt the ChessDB 0.4.0 contracts and GigaChess 0.5.1 with native execution.
+- Prepared opening explorer and specialized ordered Date/Score pagination.
+- Provisional contributor compatibility workflow and public-contract inventory.
+- Cancellable borrowed variation traversal.
+- Resolved native annotation payload visitation retains language, symbol slots, provenance and unresolved attachment identity.
+
 # Changelog
 
 ## [0.5.0] — 2026-12-07 — coordinated ChessDB foundation
 
-- Published with the ChessDB 0.2 and GigaChess 0.4 foundation; use the versioned registry packages and release tag.
+- Published with the ChessDB 0.2 and GigaChess 0.4 foundation.
 - Native shared Material, metadata, position and annotation queries with explicit source inventory.
 - Preserve explicit Chess960 starting variant through native conversion.
 - Remove prototype and legacy dialog query APIs without compatibility aliases; execute CLI searches through the canonical typed session. Required corruption and cancellation return errors rather than successful partial results.

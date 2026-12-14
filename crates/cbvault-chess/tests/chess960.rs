@@ -129,6 +129,6 @@ fn chess960_castling_is_the_king_onto_its_rook() {
     };
     assert_eq!(sink.0, want);
     let castled = sink.0[0];
-    assert_eq!(Square((castled & 63) as u8).to_alg(), *b"b1");
-    assert_eq!(Square((castled >> 6 & 63) as u8).to_alg(), *b"h1", "Chess960 castling is king-to-rook");
+    assert_eq!(Square::new((castled & 63) as u8).to_alg(), *b"b1");
+    assert_eq!(Square::new((castled >> 6 & 63) as u8).to_alg(), *b"h1", "Chess960 castling is king-to-rook");
 }

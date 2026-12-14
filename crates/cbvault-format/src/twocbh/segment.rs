@@ -110,6 +110,9 @@ impl Segment {
         if offset < self.first || offset.checked_add(16).is_none_or(|end| end > self.len) {
             return Err(Error::corrupt(&self.path, offset, "2CBH segment: no record head here"));
         }
+        if let Some(head) = self.file.slice_at(offset, 16) {
+            return self.total_from_head(offset, head);
+        }
         let mut head = [0u8; 16];
         self.file.read_into(offset, &mut head)?;
         self.total_from_head(offset, &head)
@@ -172,14 +175,60 @@ impl Segment {
     /// scratch. Unlike an owned SegmentRecord, the returned Record can borrow
     /// the caller's storage without retaining a separate frame wrapper.
     pub fn record_view_into<'a>(&'a self, offset: u64, scratch: &'a mut Vec<u8>) -> Result<Record<'a>> {
+        if let Some(record) = self.mapped_record_view(offset)? {
+            return Ok(record);
+        }
         Record::parse(&self.path, offset, self.record_bytes_into(offset, scratch)?)
     }
 
-    fn record_bytes_into<'a>(&'a self, offset: u64, scratch: &'a mut Vec<u8>) -> Result<&'a [u8]> {
-        let total = self.checked_record_len(offset)?;
-        if let Some(bytes) = self.file.slice_at(offset, total) {
-            return Ok(bytes);
+    /// A validated direct mapping view, when the segment is mapped.
+    /// Returns None for positioned sources; malformed mapped frames remain
+    /// errors, rather than triggering a second read or bypassing validation.
+    pub fn mapped_record_view(&self, offset: u64) -> Result<Option<Record<'_>>> {
+        let Some(mapping) = self.file.as_slice() else {
+            return Ok(None);
+        };
+        // Borrow the mapping once. Retain every framing and checksum check;
+        // a malformed mapped record never falls back to positioned I/O.
+        if offset >= self.first
+            && offset <= self.len
+            && let Some(tail) = usize::try_from(offset).ok().and_then(|start| mapping.get(start..))
+            && let Some(frame) = Record::mapped_prefix(&self.path, offset, tail)
+        {
+            return Ok(Some(frame));
         }
+        let bytes = self.mapped_record_bytes(mapping, offset)?;
+        Record::parse(&self.path, offset, bytes).map(Some)
+    }
+
+    #[inline]
+    fn mapped_record_bytes<'a>(&self, mapping: &'a [u8], offset: u64) -> Result<&'a [u8]> {
+        if offset < self.first || offset.checked_add(16).is_none_or(|end| end > self.len) {
+            return Err(Error::corrupt(&self.path, offset, "2CBH segment: no record head here"));
+        }
+        let start = usize::try_from(offset)
+            .map_err(|_| Error::corrupt(&self.path, offset, "2CBH segment: record outside mapping"))?;
+        let tail = mapping
+            .get(start..)
+            .ok_or_else(|| Error::corrupt(&self.path, offset, "2CBH segment: record outside mapping"))?;
+        let head =
+            tail.get(..16).ok_or_else(|| Error::corrupt(&self.path, offset, "2CBH segment: no record head here"))?;
+        let total = self.total_from_head(offset, head)? as usize;
+        if offset.checked_add(total as u64).is_none_or(|end| end > self.len) {
+            return Err(Error::corrupt(
+                &self.path,
+                offset,
+                format!("2CBH segment: a {total}-byte record does not fit in {}", self.len),
+            ));
+        }
+        tail.get(..total).ok_or_else(|| Error::corrupt(&self.path, offset, "2CBH segment: record outside mapping"))
+    }
+
+    fn record_bytes_into<'a>(&'a self, offset: u64, scratch: &'a mut Vec<u8>) -> Result<&'a [u8]> {
+        if let Some(mapping) = self.file.as_slice() {
+            return self.mapped_record_bytes(mapping, offset);
+        }
+        let total = self.checked_record_len(offset)?;
         if total > scratch.len() {
             scratch
                 .try_reserve(total - scratch.len())

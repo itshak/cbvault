@@ -44,6 +44,8 @@ pub trait Head: Copy + Send + Sync {
     /// Moves in the main line, as the header stores them: the classic format
     /// caps them at 255.
     fn move_count(&self) -> i32;
+    /// Whether the stored count uses the classic 255 cap.
+    fn classic_move_count(&self) -> bool;
     /// The record as stored.
     fn bytes(&self) -> &[u8];
 }

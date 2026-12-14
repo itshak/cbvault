@@ -121,6 +121,8 @@ pub struct Scratch {
     /// A block declares its own decoded length as a `u16`, so this never needs
     /// to grow past 64 KiB and is allocated once, lazily.
     stage: Vec<u8>,
+    max_member_bytes: usize,
+    max_packed_bytes: usize,
     /// The Huffman decode tables, rebuilt per block and reused across all of
     /// them.
     ///
@@ -141,7 +143,31 @@ impl Scratch {
     /// A `Scratch` with its tables allocated and its buffers empty.
     #[inline]
     pub fn new() -> Scratch {
-        Scratch { stage: Vec::new(), table: Box::new(huffman::Table::new()) }
+        Scratch {
+            stage: Vec::new(),
+            max_member_bytes: Self::DEFAULT_MEMBER_LIMIT,
+            max_packed_bytes: Self::DEFAULT_MEMBER_LIMIT,
+            table: Box::new(huffman::Table::new()),
+        }
+    }
+
+    /// Default maximum decoded member size, independent of an untrusted
+    /// declared length. Applications can explicitly choose a different budget.
+    pub const DEFAULT_MEMBER_LIMIT: usize = 2 * 1024 * 1024 * 1024;
+
+    /// Construct scratch with an explicit maximum number of appended bytes
+    /// per member. This budget does not include the caller's existing prefix.
+    pub fn with_member_limit(max_member_bytes: usize) -> Self {
+        Self { max_member_bytes, ..Self::new() }
+    }
+
+    /// Override both packed-input and decoded-output member budgets.
+    pub fn with_limits(max_packed_bytes: usize, max_member_bytes: usize) -> Self {
+        Self { max_packed_bytes, max_member_bytes, ..Self::new() }
+    }
+
+    pub(crate) fn packed_limit(&self) -> usize {
+        self.max_packed_bytes
     }
 
     /// Empties every buffer, keeping the capacity, so the next decode does not
@@ -255,18 +281,17 @@ impl Report {
 /// Decodes `member`'s whole stream — every block, in order — appending to `out`.
 ///
 /// `out` is **not** cleared, so one buffer can receive many members; a caller
-/// extracting an archive clears it per member and reuses it. It is grown to the
-/// member's declared `size` up front, which is what makes the whole decode
-/// allocation-free after that single reservation.
+/// extracting an archive clears it per member and reuses it. A bounded reservation
+/// hint and fallible incremental growth enforce the configured output budget.
 ///
 /// `scratch` holds the intermediate buffers and is reused across calls.
 ///
 /// # Errors
 ///
-/// A typed error, and nothing is written for the offending block:
+/// A typed error; the original output prefix is preserved and all partial
+/// member output is discarded:
 ///
-/// - a block head where fewer than [`BLOCK_HEAD`] bytes remain is the end of the
-///   stream, not an error — but trailing bytes no block accounts for are;
+/// - incomplete block headers and empty payloads;
 /// - a block whose payload runs past the end of the stream;
 /// - a mode byte that is not one of `0x00`–`0x03`;
 /// - a Huffman table that is not a complete prefix code, or a code that leaves
@@ -278,12 +303,34 @@ impl Report {
 ///
 /// Never. Every length is bounds-checked before it is used.
 pub fn decode(member: &Member, stream: &[u8], out: &mut Vec<u8>, scratch: &mut Scratch) -> Result<Report> {
+    if stream.len() > scratch.packed_limit() {
+        return Err(crate::error::Error::corrupt(member.name(), 0, "packed member exceeds input budget").into());
+    }
+    rollback_on_error(out, |out| decode_inner(member, stream, out, scratch))
+}
+
+#[inline]
+pub(super) fn rollback_on_error<T>(out: &mut Vec<u8>, f: impl FnOnce(&mut Vec<u8>) -> Result<T>) -> Result<T> {
+    let start = out.len();
+    let result = f(out);
+    if result.is_err() {
+        out.truncate(start);
+    }
+    result
+}
+
+fn decode_inner(member: &Member, stream: &[u8], out: &mut Vec<u8>, scratch: &mut Scratch) -> Result<Report> {
     let name = member.name();
     let start = out.len();
 
-    // One reservation for the whole member: `size` is the output length, so
-    // nothing below has to grow the buffer again.
-    out.reserve(member.size().saturating_sub(out.len() as u64) as usize);
+    let limit = start
+        .checked_add(scratch.max_member_bytes)
+        .ok_or_else(|| crate::error::Error::corrupt(name, 0, "decoded output budget exceeds address space"))?;
+    // A declaration is a hint, never a license for an unbounded reservation.
+    // The incremental budget applies to actual output, retaining historical
+    // size-mismatch reporting.
+    let hint = usize::try_from(member.size()).unwrap_or(usize::MAX).min(scratch.max_member_bytes).min(Scratch::KEEP);
+    reserve_output(name, out, hint, limit, 0)?;
 
     let mut report = Report::default();
     let mut at = 0usize;
@@ -303,7 +350,9 @@ pub fn decode(member: &Member, stream: &[u8], out: &mut Vec<u8>, scratch: &mut S
         };
         at += payload_len;
 
-        let mode = payload[0];
+        let Some((&mode, body)) = payload.split_first() else {
+            return Err(crate::error::Error::corrupt(name, block_at, "empty block payload").into());
+        };
         if !Mode::is_known(mode) {
             return Err(crate::error::Error::corrupt(
                 name,
@@ -314,11 +363,13 @@ pub fn decode(member: &Member, stream: &[u8], out: &mut Vec<u8>, scratch: &mut S
         }
 
         // The payload after the mode byte is what the transform consumes.
-        let body = payload.get(1..).unwrap_or_default();
         match mode {
-            Mode::STORED => out.extend_from_slice(body),
-            Mode::LZ => lz::decode(name, body, out, block_at)?,
-            Mode::HUFFMAN => huffman::decode(name, body, out, &mut scratch.table, block_at)?,
+            Mode::STORED => {
+                reserve_output(name, out, body.len(), limit, block_at)?;
+                out.extend_from_slice(body);
+            }
+            Mode::LZ => lz::decode(name, body, out, block_at, limit)?,
+            Mode::HUFFMAN => huffman::decode(name, body, out, &mut scratch.table, block_at, limit)?,
             Mode::HUFFMAN_LZ => {
                 // Huffman first, then LZ: the first stage's output is the second
                 // stage's input, and the second stage's output is the member's.
@@ -331,8 +382,8 @@ pub fn decode(member: &Member, stream: &[u8], out: &mut Vec<u8>, scratch: &mut S
                 // both stages *append*, so the buffer has to start empty or this
                 // block's Huffman output would follow the last one's.
                 stage.clear();
-                let result = huffman::decode(name, body, &mut stage, &mut scratch.table, block_at)
-                    .and_then(|()| lz::decode(name, &stage, out, block_at));
+                let result = huffman::decode(name, body, &mut stage, &mut scratch.table, block_at, u16::MAX as usize)
+                    .and_then(|()| lz::decode(name, &stage, out, block_at, limit));
                 scratch.put_stage(stage);
                 result?;
             }
@@ -347,6 +398,19 @@ pub fn decode(member: &Member, stream: &[u8], out: &mut Vec<u8>, scratch: &mut S
         report.size_mismatch = Some((member.size(), report.produced));
     }
     Ok(report)
+}
+
+/// Reserve only the actual additional output within the caller's budget.
+#[inline]
+pub(super) fn reserve_output(name: &str, out: &mut Vec<u8>, additional: usize, limit: usize, at: u64) -> Result<()> {
+    if additional > limit.saturating_sub(out.len()) {
+        return Err(crate::error::Error::corrupt(name, at, "decoded member exceeds output budget").into());
+    }
+    if additional > out.capacity() - out.len() {
+        out.try_reserve(additional)
+            .map_err(|_| crate::error::Error::corrupt(name, at, "cannot reserve decoded output"))?;
+    }
+    Ok(())
 }
 
 /// The typed error for a block that runs off the end of its stream.
@@ -371,7 +435,7 @@ pub fn all_modes_known(stream: &[u8]) -> bool {
         at += BLOCK_HEAD;
         let Some(payload) = stream.get(at..at + usize::from(head.payload_len)) else { return false };
         at += usize::from(head.payload_len);
-        if !Mode::is_known(payload[0]) {
+        if !payload.first().is_some_and(|&mode| Mode::is_known(mode)) {
             return false;
         }
     }

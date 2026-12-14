@@ -1,0 +1,4 @@
+- [x] Implement resolved raw annotation visitor and cancellable alternative traversal.
+- [ ] Independently test classic and modern fixture attachments, cancellation, and nested alternatives.
+- [ ] Six-platform CI and paired consumer qualification.
+- [ ] Exact registry rehearsal and release acceptance.

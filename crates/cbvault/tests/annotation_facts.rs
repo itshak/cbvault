@@ -81,3 +81,75 @@ fn borrowed_annotation_facts_and_attachments() {
         }
     }
 }
+
+/// Authored, format-independent reproduction of the Hydra64 text concerns.
+/// The same unlabelled legacy bytes can mean Western or Cyrillic text;
+/// retaining the original bytes is mandatory, guessing is not a fix.
+#[test]
+fn authored_annotation_encoding_ambiguity_keeps_native_bytes() {
+    use cbvault_format::codepage::CodePage;
+    use cbvault_format::game::annotations::{Annotation, decode};
+
+    let texts: [&[u8]; 5] = [
+        "Привет ♘ {literal}".as_bytes(),
+        "שלום".as_bytes(),
+        "ÀÁ".as_bytes(),
+        "\u{e028} literal punctuation!".as_bytes(),
+        &[0xc0, 0xc1],
+    ];
+    let mut classic = Builder::new();
+    let line = [Tok::Mv("e2e4"), Tok::End];
+    let rec = classic::move_record(0, None, None, &classic::encode(&Board::startpos(), &line, 0, false));
+    classic.game(&rec);
+    let items: Vec<_> = texts
+        .iter()
+        .map(|bytes| {
+            let mut payload = vec![0, 0];
+            payload.extend_from_slice(bytes);
+            (-1, 0x02, payload)
+        })
+        .collect();
+    classic.annotations(&classic::annotation_items(1, &items));
+    let a = classic.write("authored-encoding-classic");
+
+    let b = TempDb::create("authored-encoding-modern");
+    let mut modern = twocbh::Builder::new();
+    let moves = modern.moves(1, &twocbh::words(&mut Board::startpos(), "e2e4"));
+    let items = texts
+        .iter()
+        .map(|bytes| {
+            let mut item = twocbh::text_annotation(false, 7, "");
+            item[6..10].copy_from_slice(&(bytes.len() as i32).to_le_bytes());
+            item.extend_from_slice(bytes);
+            item
+        })
+        .collect();
+    let ann = modern.annotations(&twocbh::annotations(&[(-1, items)]));
+    modern.annotated_game(moves, ann);
+    modern.write_to(&b);
+
+    for path in [a.base(), b.base()] {
+        for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+            let db = Database::open_with_mode(&path, mode).unwrap();
+            let mut scratch = Vec::new();
+            let mut seen = Vec::new();
+            let status = db
+                .visit_annotation_facts(1, &mut scratch, |f| {
+                    assert_eq!(f.attachment, A::Record);
+                    let Annotation::Text { text, .. } = f.annotation else {
+                        panic!("expected text");
+                    };
+                    seen.push(text.to_vec());
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(status, AnnotationRead::Present(texts.len() as u32));
+            assert_eq!(seen, texts);
+        }
+    }
+    for bytes in &texts[..4] {
+        assert_eq!(decode(bytes), std::str::from_utf8(bytes).unwrap());
+    }
+    assert_eq!(decode(texts[4]), "ÀÁ");
+    assert_eq!(CodePage::new(1251).decode(texts[4]), "АБ");
+}

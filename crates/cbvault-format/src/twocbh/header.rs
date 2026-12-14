@@ -13,6 +13,13 @@ use crate::game::{Date, Eco, GameResult, Head, RecordKind};
 
 use super::bytes::{NAME_FIELD, RECORD_SIZE};
 
+/// Count active games directly in a validated fixed-size record window.
+/// No record copies or entity decoding. Equivalent to kind == Game and
+/// !is_deleted for every possible native flag value.
+pub fn count_active_games(records: &[[u8; RECORD_SIZE]]) -> usize {
+    records.iter().map(|b| usize::from(b[2] == 1 && b[0] & 0x82 == 0)).sum()
+}
+
 /// The decoded header of one `.2cbh` record (a game, or the file header).
 #[derive(Clone, Copy, Debug)]
 pub struct GameHeader {
@@ -352,10 +359,175 @@ impl Head for GameHeader {
     fn elo(&self) -> (i32, i32) {
         (i32::from(GameHeader::white_elo(self)), i32::from(GameHeader::black_elo(self)))
     }
+    fn classic_move_count(&self) -> bool {
+        false
+    }
     fn move_count(&self) -> i32 {
         i32::from(GameHeader::move_count(self))
     }
     fn bytes(&self) -> &[u8] {
         GameHeader::bytes(self)
+    }
+}
+
+/// Borrowed zero-copy view of one 192-byte `.2cbh` header record.
+#[derive(Clone, Copy, Debug)]
+pub struct GameHeaderRef<'a> {
+    id: u32,
+    b: &'a [u8; RECORD_SIZE],
+}
+
+impl<'a> GameHeaderRef<'a> {
+    /// Borrow the 192 bytes of 1-based record `id` without copying.
+    #[inline]
+    pub fn from_bytes(id: u32, b: &'a [u8; RECORD_SIZE]) -> Self {
+        Self { id, b }
+    }
+
+    /// Record ID (1-based).
+    #[inline]
+    pub fn id(&self) -> u32 {
+        self.id
+    }
+
+    /// Borrowed raw 192-byte slice.
+    #[inline]
+    pub fn bytes(&self) -> &'a [u8] {
+        self.b
+    }
+
+    /// Whether the record is marked deleted.
+    #[inline]
+    pub fn is_deleted(&self) -> bool {
+        self.b[2] == 0 || self.b[0] & 0x80 != 0
+    }
+
+    /// Classification: Game, Text, Analysis, or Unknown.
+    #[inline]
+    pub fn kind(&self) -> RecordKind {
+        match self.b[2] {
+            1 if self.b[0] & 2 != 0 => RecordKind::Text,
+            1 => RecordKind::Game,
+            2 => RecordKind::Analysis,
+            3 => RecordKind::Text,
+            k => RecordKind::Unknown(k),
+        }
+    }
+
+    /// Copy into an owned [`GameHeader`] when persistence is required.
+    #[inline]
+    pub fn to_owned(self) -> GameHeader {
+        GameHeader::from_bytes(self.id, self.b)
+    }
+}
+
+impl Head for GameHeaderRef<'_> {
+    #[inline]
+    fn id(&self) -> u32 {
+        self.id
+    }
+    #[inline]
+    fn kind(&self) -> RecordKind {
+        GameHeaderRef::kind(self)
+    }
+    #[inline]
+    fn is_deleted(&self) -> bool {
+        GameHeaderRef::is_deleted(self)
+    }
+    #[inline]
+    fn white(&self) -> i64 {
+        if self.kind() == RecordKind::Game { le_i64(self.b, 0x18) } else { -1 }
+    }
+    #[inline]
+    fn black(&self) -> i64 {
+        if self.kind() == RecordKind::Game { le_i64(self.b, 0x20) } else { -1 }
+    }
+    #[inline]
+    fn tournament(&self) -> i64 {
+        match self.kind() {
+            RecordKind::Game => le_i64(self.b, 0x28),
+            RecordKind::Text => le_i64(self.b, 0x10),
+            RecordKind::Analysis | RecordKind::Unknown(_) => -1,
+        }
+    }
+    #[inline]
+    fn annotator(&self) -> i64 {
+        if self.kind() == RecordKind::Game { le_i64(self.b, 0x30) } else { -1 }
+    }
+    #[inline]
+    fn source(&self) -> i64 {
+        match self.kind() {
+            RecordKind::Game | RecordKind::Analysis => le_i64(self.b, 0x38),
+            RecordKind::Text => le_i64(self.b, 0x18),
+            RecordKind::Unknown(_) => -1,
+        }
+    }
+    #[inline]
+    fn other(&self) -> Option<(i64, i64)> {
+        match self.kind() {
+            RecordKind::Game => None,
+            RecordKind::Text => Some((le_i64(self.b, 0x28), le_i64(self.b, 0x20))),
+            RecordKind::Analysis => Some((le_i64(self.b, 0x18), le_i64(self.b, 0x28))),
+            RecordKind::Unknown(_) => Some((-1, -1)),
+        }
+    }
+    #[inline]
+    fn result(&self) -> GameResult {
+        if self.kind() == RecordKind::Analysis {
+            return GameResult::Line;
+        }
+        match self.b[0x58] {
+            0 => GameResult::BlackWins,
+            1 => GameResult::Draw,
+            2 => GameResult::WhiteWins,
+            3 => GameResult::Line,
+            4 => GameResult::BlackWinsForfeit,
+            5 => GameResult::DrawForfeit,
+            6 => GameResult::WhiteWinsForfeit,
+            7 => GameResult::BothLost,
+            r => GameResult::Unknown(r),
+        }
+    }
+    #[inline]
+    fn eco(&self) -> Eco {
+        Eco::from_field(le_u16(self.b, 0x80))
+    }
+    #[inline]
+    fn played_date(&self) -> Date {
+        if self.b[2] == 2 { Date(le_i32(self.b, 0x4c)) } else { Date(le_i32(self.b, 0xbc)) }
+    }
+    #[inline]
+    fn round(&self) -> (i32, i32) {
+        (i32::from(le_i16(self.b, 0x5a)), i32::from(le_i16(self.b, 0x5c)))
+    }
+    #[inline]
+    fn elo(&self) -> (i32, i32) {
+        (i32::from(le_i16(self.b, 0x60)), i32::from(le_i16(self.b, 0x70)))
+    }
+    #[inline]
+    fn classic_move_count(&self) -> bool {
+        false
+    }
+    #[inline]
+    fn move_count(&self) -> i32 {
+        i32::from(if self.b[2] == 2 { le_i16(self.b, 0x50) } else { le_i16(self.b, 0x8a) })
+    }
+    #[inline]
+    fn bytes(&self) -> &[u8] {
+        self.b
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn active_count_matches_header_classification_exhaustively() {
+    for flags in 0u8..=255 {
+        for kind in 0u8..=255 {
+            let mut b = [0u8; RECORD_SIZE];
+            b[0] = flags;
+            b[2] = kind;
+            let h = GameHeader::from_bytes(1, &b);
+            assert_eq!(count_active_games(&[b]), usize::from(h.kind() == RecordKind::Game && !h.is_deleted()));
+        }
     }
 }

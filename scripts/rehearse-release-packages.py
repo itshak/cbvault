@@ -44,14 +44,17 @@ def extract(archive, dest):
         for v in manifest.get(key, {}).values():
             assert not isinstance(v, dict) or not ({"git", "path"} & v.keys()), archive
     assert "patch" not in manifest, archive
+    for key in ("dependencies", "dev-dependencies", "build-dependencies"):
+        assert "cbvault-fixtures" not in manifest.get(key, {}), archive
     return package, manifest["package"]["name"], manifest["package"]["version"]
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--archives", type=Path, required=True)
     p.add_argument("--version", required=True)
-    p.add_argument("--chessdb", default="0.2.0")
-    p.add_argument("--gigachess", default="0.4.1")
+    p.add_argument("--chessdb", default="0.4.0")
+    p.add_argument("--chessdb-exec", default="0.4.0")
+    p.add_argument("--gigachess", default="0.5.1")
     p.add_argument("--upstream-archive", action="append", type=Path, default=[])
     p.add_argument("--revision", help="Require matching embedded VCS SHA for CBVault archives")
     p.add_argument("--report", type=Path, required=True)
@@ -60,7 +63,7 @@ def main():
               "mode": "development-upstream-archives" if a.upstream_archive else "registry-upstream",
               "packages": [], "passed": False}
     expected_versions = {**dict.fromkeys(NAMES, a.version),
-                         "chessdb": a.chessdb, "gigachess": a.gigachess}
+                         "chessdb": a.chessdb, "chessdb-exec": a.chessdb_exec, "gigachess": a.gigachess}
     try:
         with tempfile.TemporaryDirectory(prefix="cbvault-package-consumer-") as tmp:
             t = Path(tmp)
@@ -92,16 +95,16 @@ def main():
                 f'[dependencies]\ncbvault = "={a.version}"\nchessdb = "={a.chessdb}"\ngigachess = "={a.gigachess}"\n')
             (consumer / "src/main.rs").write_text(r'''
 use cbvault::{bridge::{Database, ReadMode}, query::NativeQuerySession};
-use chessdb::query as q;
+use chessdb::{query as q, read::{Database as ReadDatabase, RecordRead}, record::Cancel};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     for path in std::env::args().skip(1) {
         for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
             let db = Database::open_with_mode(&path, mode)?;
             let session = NativeQuerySession::new(&db)?;
-            let rating = |field| q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Number {
-                field, min: Some(2200), max: None
+            let rating = |side| q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Rating {
+                side, kind: q::RatingKind::ELO, min: Some(2200), max: None
             }));
-            let query = q::Query::new(rating(q::NumberField::WhiteElo).and(rating(q::NumberField::BlackElo)));
+            let query = q::Query::new(rating(q::PlayerSide::White).and(rating(q::PlayerSide::Black)));
             let expected: Vec<_> = (0..256u64).filter(|i| i % 103 != 0 && i % 801 >= 100 && (i*7) % 801 >= 100)
                 .map(|i| chessdb::GameId(i + 1)).collect();
             let (ids, _) = session.search_ids(&query, q::Cancellation::default())?;
@@ -109,6 +112,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let page = session.page(&query, &q::PageRequest::new(3)?.with_total(), q::Cancellation::default())?;
             assert_eq!(page.exact_total, Some(expected.len() as u64));
             assert_eq!(page.ids, expected[..3]);
+            let cancel = Cancel::default();
+            ReadDatabase::read(&db, &cancel, |s| {
+                let mut scratch = Default::default();
+                let record = s.read_record(expected[0], &mut scratch)?;
+                assert_eq!(record, db.playable_record(expected[0], &cancel)?);
+                Ok(())
+            })?;
             let board = gigachess::Board::startpos();
             let position = q::ExactPosition::from_board(&board);
             let query = q::Query::new(q::Expr::atom(q::RecordAtom::Exists(q::PositionSearch::new(
@@ -124,10 +134,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cargo = ["cargo", "--config", str(config)]
             command(cargo + ["generate-lockfile"], consumer, env)
             metadata = json.loads(command(cargo + ["metadata", "--locked", "--format-version", "1"], consumer, env, True))
-            for name in ("cbvault", "cbvault-chess", "cbvault-format", "chessdb", "gigachess"):
+            for name in ("cbvault", "cbvault-chess", "cbvault-format", "chessdb", "chessdb-exec", "gigachess"):
                 found = [x for x in metadata["packages"] if x["name"] == name]
                 assert len(found) == 1 and found[0]["version"] == expected_versions[name], (name, found)
                 assert (found[0]["source"] is None) == (name in paths), (name, found)
+            assert all(x["name"] != "cbvault-fixtures" for x in metadata["packages"])
             report["consumer_lock_sha256"] = hashlib.sha256((consumer / "Cargo.lock").read_bytes()).hexdigest()
             # Generate deterministic, noncommercial databases from the source
             # workspace. They never enter the package archives.

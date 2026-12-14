@@ -8,50 +8,54 @@
 //! null moves, and variation stacks, reporting each move as 16-bit `moves2` to a [`MoveSink`].
 
 use cbvault_format::error::{Error, Result};
-use cbvault_format::twocbh::moves::{GameMoves, Token};
+use cbvault_format::twocbh::moves::{ALTERNATIVE, END_OF_LINE, GameMoves};
 use gigachess::{Board, Color, Move, Role, Square};
 
-use super::decode::{GameRef, MoveSink, NULL_MOVE, TreeStats};
+use super::decode::{GameRef, MoveSink, NULL_MOVE, TreeStats, WalkScratch};
 use super::movetable::{self, Captured, CastleSide, MoveWord};
 use super::start::{Setup, Start, start_board};
 
 /// The most variations open at once in one walk.
 pub const MAX_VARIATION_DEPTH: usize = 1024;
 
-/// Decodes the start position of a 2CBH game.
+/// Decodes the start position of a 2CBH game without heap allocation.
 pub fn decode_v2_start(game: &GameMoves<'_>) -> Result<Start> {
     let start_bytes = game.start_slice();
     if start_bytes.is_empty() {
         return Ok(Start::Standard);
     }
-    // Must start with START_POSITION (0xfffb)
-    let w: Vec<u16> = start_bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .skip(1) // skip 0xfffb
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-        .collect();
-
-    if game.is_chess960() && w.len() == 1 {
-        return Ok(Start::Chess960(w[0]));
+    let chunks = start_bytes.as_chunks::<2>().0;
+    // Skip leading START_POSITION (0xfffb)
+    let raw = chunks.get(1..).unwrap_or(&[]);
+    #[inline]
+    fn word_at(s: &[[u8; 2]], i: usize) -> u16 {
+        u16::from_le_bytes(s[i])
     }
 
-    let (chess960, s) =
-        if game.is_chess960() && w.first() == Some(&1000) { (true, &w[1..]) } else { (game.is_chess960(), &w[..]) };
+    if game.is_chess960() && raw.len() == 1 {
+        return Ok(Start::Chess960(word_at(raw, 0)));
+    }
+
+    let (chess960, s) = if game.is_chess960() && !raw.is_empty() && word_at(raw, 0) == 1000 {
+        (true, &raw[1..])
+    } else {
+        (game.is_chess960(), raw)
+    };
 
     if s.len() < 3 {
         return Err(Error::corrupt("<moves>", 0, "short 2CBH set-up section"));
     }
 
-    let move_number = s[0];
-    let side_to_move = if s[1] & 0xff == 0 { Color::White } else { Color::Black };
-    let castling = (s[1] >> 8) as u8;
-    let ep_raw = s[2];
+    let move_number = word_at(s, 0);
+    let flags = word_at(s, 1);
+    let side_to_move = if flags & 0xff == 0 { Color::White } else { Color::Black };
+    let castling = (flags >> 8) as u8;
+    let ep_raw = word_at(s, 2);
     let en_passant_file = if (1..=8).contains(&ep_raw) { Some((ep_raw - 1) as u8) } else { None };
 
     let mut pieces = [None; 64];
-    for &pw in &s[3..] {
+    for pair in &s[3..] {
+        let pw = u16::from_le_bytes(*pair);
         let (c, p, sq) = movetable::decode_piece_word(pw)
             .ok_or_else(|| Error::corrupt("<moves>", 0, format!("bad piece word {pw:#06x}")))?;
         let color = match c {
@@ -85,6 +89,29 @@ pub fn decode_v2_start(game: &GameMoves<'_>) -> Result<Start> {
 /// Converts a 16-bit 2CBH move word into a `gigachess::Move`, checking turn,
 /// piece placement, and captures against `board`.
 pub fn word_to_move(board: &Board, word: u16) -> Result<Move> {
+    checked_word(board, word, movetable::normal_checks())
+}
+
+#[inline]
+fn checked_word(board: &Board, word: u16, checks: &[u32]) -> Result<Move> {
+    let packed = checks.get(word as usize).copied().unwrap_or(0);
+    if packed != 0 && (packed >> 24) == board.turn() as u32 && ((packed >> 20) & 15) != 15 {
+        let mv = Move::from_word(packed as u16);
+        let source = ((packed >> 16) & 15) as u8;
+        let dest = ((packed >> 20) & 15) as u8;
+        if board.piece_at(mv.from()).map_or(0, |p| p.code() + 1) == source
+            && board.piece_at(mv.to()).map_or(0, |p| p.code() + 1) == dest
+        {
+            return Ok(mv);
+        }
+    }
+    // The reference decoder supplies exactly the existing detailed errors.
+    // It also handles every special move; legality is checked by the caller.
+    reference_word_to_move(board, word)
+}
+
+#[cold]
+fn reference_word_to_move(board: &Board, word: u16) -> Result<Move> {
     if word == movetable::NULL_MOVE {
         return Ok(Move::NULL);
     }
@@ -134,8 +161,9 @@ pub fn word_to_move(board: &Board, word: u16) -> Result<Move> {
                     format!("move out of turn: word {word:#06x}, turn {:?}", board.turn()),
                 ));
             }
-            let from_sq = Square(from);
-            let to_sq = Square(to);
+            let from_sq =
+                Square::try_new(from).ok_or_else(|| Error::corrupt("<move>", 0, "source square out of range"))?;
+            let to_sq = Square::try_new(to).ok_or_else(|| Error::corrupt("<move>", 0, "target square out of range"))?;
             let expected_role = match p {
                 movetable::Piece::King => Role::King,
                 movetable::Piece::Queen => Role::Queen,
@@ -229,15 +257,42 @@ pub fn walk_v2(what: GameRef, game: &GameMoves<'_>, sink: &mut impl MoveSink) ->
 
 /// Walks every line of a 2CBH move tree from an explicit start position.
 pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &mut impl MoveSink) -> Result<TreeStats> {
-    let mut board = start_board(start)?;
-    let mut stack: Vec<Board> = Vec::new();
+    let board = start_board(start)?;
+    let mut stack = Vec::new();
+    walk_v2_board_with_stack(what, game, board, &mut stack, sink)
+}
+
+/// Walks a 2CBH move tree reusing an already-validated initial `Board` and
+/// reusable variation stack across games.
+pub fn walk_v2_from_board(
+    what: GameRef,
+    game: &GameMoves<'_>,
+    initial: Board,
+    scratch: &mut WalkScratch,
+    sink: &mut impl MoveSink,
+) -> Result<TreeStats> {
+    walk_v2_board_with_stack(what, game, initial, scratch.v2_stack(), sink)
+}
+
+fn walk_v2_board_with_stack(
+    what: GameRef,
+    game: &GameMoves<'_>,
+    mut board: Board,
+    stack: &mut Vec<Board>,
+    sink: &mut impl MoveSink,
+) -> Result<TreeStats> {
+    stack.clear();
     let mut saved: Option<Board> = None;
     let mut stats = TreeStats { lines: 1, ..Default::default() };
     let mut main = true;
     let mut ended = false;
-    let mut tokens = game.tokens().peekable();
+    let mut words = game.tree_slice().as_chunks::<2>().0.iter();
+    let checks = movetable::normal_checks();
+    let wants_zobrist = sink.wants_zobrist();
+    let wants_checkers = sink.wants_checkers();
+    let wants_variation_caches = sink.wants_variation_caches();
 
-    while let Some(token) = tokens.next() {
+    while let Some(bytes) = words.next() {
         if ended {
             return Err(Error::corrupt(
                 "<tree>",
@@ -248,10 +303,36 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
         if sink.stopped() {
             return Ok(stats);
         }
-        match token {
-            Token::Move(w) => {
+        match u16::from_le_bytes(*bytes) {
+            ALTERNATIVE => {
+                let b = saved.take().ok_or_else(|| {
+                    Error::corrupt("<tree>", what.offset.unwrap_or(0), "alternative marker not after a move")
+                })?;
+                if stack.len() >= MAX_VARIATION_DEPTH {
+                    return Err(Error::corrupt(
+                        "<tree>",
+                        what.offset.unwrap_or(0),
+                        format!("variations nested deeper than {MAX_VARIATION_DEPTH}"),
+                    ));
+                }
+                stack.push(b);
+                sink.branch();
+            }
+            END_OF_LINE => {
+                main = false;
+                saved = None;
+                match stack.pop() {
+                    Some(b) => {
+                        board = b;
+                        stats.lines += 1;
+                        sink.resume();
+                    }
+                    None => ended = true,
+                }
+            }
+            w => {
                 let ply = stats.total_plies + 1;
-                let mv = word_to_move(&board, w).map_err(|e| Error::Move {
+                let mv = checked_word(&board, w, checks).map_err(|e| Error::Move {
                     game: what.id,
                     ply,
                     offset: what.offset,
@@ -259,15 +340,17 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
                 })?;
                 let mv_word = if w == movetable::NULL_MOVE { NULL_MOVE } else { mv.word() };
 
-                saved = (tokens.peek() == Some(&Token::Alternative)).then_some(board);
+                // The wire stream already has checked even-length framing.
+                // Inspect the next raw word instead of caching a decoded token.
+                saved = if words.as_slice().first() == Some(&ALTERNATIVE.to_le_bytes()) { Some(board) } else { None };
 
                 sink.play(&board, mv_word, main);
 
                 // Match the classic decoder: maintain only the caches requested
                 // by the sink. All four entry points validate legality, including
                 // null moves (which test fresh king attacks, not cached checkers).
-                let keep_caches = main || sink.wants_variation_caches();
-                let result = match (keep_caches && sink.wants_zobrist(), keep_caches && sink.wants_checkers()) {
+                let keep_caches = main || wants_variation_caches;
+                let result = match (keep_caches && wants_zobrist, keep_caches && wants_checkers) {
                     (true, true) => board.play(mv),
                     (true, false) => board.play_hashed(mv),
                     (false, true) => board.play_checkered(mv),
@@ -290,32 +373,6 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
                     stats.main_line_plies += 1;
                 }
             }
-            Token::Alternative => {
-                let b = saved.take().ok_or_else(|| {
-                    Error::corrupt("<tree>", what.offset.unwrap_or(0), "alternative marker not after a move")
-                })?;
-                if stack.len() >= MAX_VARIATION_DEPTH {
-                    return Err(Error::corrupt(
-                        "<tree>",
-                        what.offset.unwrap_or(0),
-                        format!("variations nested deeper than {MAX_VARIATION_DEPTH}"),
-                    ));
-                }
-                stack.push(b);
-                sink.branch();
-            }
-            Token::EndOfLine => {
-                main = false;
-                saved = None;
-                match stack.pop() {
-                    Some(b) => {
-                        board = b;
-                        stats.lines += 1;
-                        sink.resume();
-                    }
-                    None => ended = true,
-                }
-            }
         }
     }
 
@@ -324,4 +381,31 @@ pub fn walk_v2_from(what: GameRef, game: &GameMoves<'_>, start: &Start, sink: &m
     }
 
     Ok(stats)
+}
+
+#[cfg(test)]
+mod packed_checks {
+    use super::*;
+    #[test]
+    fn all_wire_words_preserve_reference_decoding_and_errors() {
+        let positions = [
+            Board::startpos(),
+            gigachess::fen::parse_fen("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2").unwrap(),
+            gigachess::fen::parse_fen("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1").unwrap(),
+            gigachess::fen::parse_fen("4k3/P7/8/8/8/8/7p/4K3 b - - 0 1").unwrap(),
+            start_board(&Start::Chess960(37)).unwrap(),
+        ];
+        let table = movetable::normal_checks();
+        for board in positions {
+            for word in 0..=u16::MAX {
+                let expected = reference_word_to_move(&board, word);
+                let actual = checked_word(&board, word, table);
+                match (actual, expected) {
+                    (Ok(a), Ok(b)) => assert_eq!(a, b, "{word:#06x}"),
+                    (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string(), "{word:#06x}"),
+                    _ => panic!("changed decode for {word:#06x}"),
+                }
+            }
+        }
+    }
 }

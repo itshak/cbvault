@@ -11,7 +11,7 @@ use cbvault::query::{
     MoveNumbering, NativeQuerySession, TextMatch, TimeControl, contracts as q, parse_fragment, parse_material_side,
     parse_pawn_flags, parse_range,
 };
-use q::{Eligibility, Expr, Field, MetadataAtom, NumberField, RatingRelation, RecordAtom, Score, TextField};
+use q::{Eligibility, Expr, Field, MetadataAtom, RatingRelation, RecordAtom, Score, TextField};
 
 use crate::json_str;
 
@@ -24,6 +24,7 @@ criteria (the \"Game data\" page of ChessBase's search dialog; all must hold):
   --tournament TEXT   --annotator TEXT   --any-text TEXT [--not]
   --texts prefix|contains|exact        how those three match (default contains)
   --year 2020-2026.11   --eco A00-E99/99   --moves 0-22
+  --moves uses provable full-move bounds; unspecified counts cannot prove a bound.
   --elo 2500-3500 [--elo-mode one|both|avg]   --elo-diff-max N   --elo-diff-min N
   --result 1-0,0-1,1/2,0-0,mate,stalemate,check   (OR within score or ending groups; AND across groups)
   --text                                search guiding texts instead of games
@@ -214,10 +215,15 @@ fn known_text(field: TextField, mode: TextMatch, value: &str) -> Expr<RecordAtom
     // CLI "not any text" explicitly includes missing fields as nonmatches.
     meta(MetadataAtom::Present(Field::Text(field))).and(text_atom(field, mode, value))
 }
-fn number(field: NumberField, range: q::Range) -> Result<Expr<RecordAtom>, q::QueryError> {
+fn numeric(field: Field, range: q::Range) -> Result<Expr<RecordAtom>, q::QueryError> {
     let bound =
         |x: Option<i32>| x.map(u32::try_from).transpose().map_err(|_| q::QueryError::Invalid("negative numeric bound"));
-    Ok(meta(MetadataAtom::Number { field, min: bound(range.from)?, max: bound(range.to)? }))
+    let (min, max) = (bound(range.from)?, bound(range.to)?);
+    Ok(meta(match field {
+        Field::Rating(side, kind) => MetadataAtom::Rating { side, kind, min, max },
+        Field::ReportedCount(unit) => MetadataAtom::ReportedCount { unit, min, max },
+        _ => return Err(q::QueryError::Invalid("numeric field")),
+    }))
 }
 impl Criteria {
     fn compile(self, material: Option<MaterialArgs>) -> Result<q::Query, q::QueryError> {
@@ -279,11 +285,11 @@ impl Criteria {
             terms.push(meta(MetadataAtom::EcoRange(r)));
         }
         if let Some(r) = self.moves {
-            terms.push(number(NumberField::ReportedMainlineMoves, r)?);
+            terms.push(numeric(Field::ReportedCount(q::CountUnit::FullMoves), r)?);
         }
         if let Some(elo) = self.elo {
-            let w = number(NumberField::WhiteElo, elo.range)?;
-            let b = number(NumberField::BlackElo, elo.range)?;
+            let w = numeric(Field::Rating(q::PlayerSide::White, q::RatingKind::ELO), elo.range)?;
+            let b = numeric(Field::Rating(q::PlayerSide::Black, q::RatingKind::ELO), elo.range)?;
             terms.push(match elo.mode {
                 EloMode::One => w.or(b),
                 EloMode::Both => w.and(b),
@@ -563,8 +569,8 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
     let context = cbvault::bridge::SearchContext::new(threads)?;
     let session = NativeQuerySession::new(&db)?;
     let retain = (pgn.is_none() && limit != 0).then_some(limit);
-    let (ids, diagnostics) = session.search_range(&query, &context, first, last, retain, q::Cancellation::default())?;
-    let ids: Vec<u32> = ids.into_iter().map(u32::try_from).collect::<Result<_, _>>()?;
+    let (ids, diagnostics) =
+        session.search_range_u32(&query, &context, first, last, retain, q::Cancellation::default())?;
     let count = diagnostics.matches;
     let last = if last == 0 { db.records() } else { last.min(db.records()) };
     let records = if first.max(1) <= last { u64::from(last - first.max(1) + 1) } else { 0 };
@@ -616,7 +622,10 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
         out.flush()?;
         return Ok(true);
     }
-    let rows: Vec<Row> = ids[..shown].iter().map(|&id| row(&db, id)).collect::<Result<_, _>>()?;
+    let rows: Vec<Row> = ids[..shown]
+        .iter()
+        .map(|&id| -> Result<Row, Box<dyn std::error::Error>> { Ok(row(&db, id)?) })
+        .collect::<Result<_, _>>()?;
     if json {
         let items: Vec<String> = rows.iter().map(Row::json).collect();
         println!(

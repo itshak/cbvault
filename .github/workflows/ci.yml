@@ -3,7 +3,7 @@ name: CI
 on:
   workflow_call:
   push:
-    branches: [ "main", "integration/verified-reader-optimizations", "integration/native-readers-and-ctg", "integration/ctg-v4-acceptance", "integration/api-v03", "integration/api-v03-fidelity-review", "integration/api-v03-performance-candidate", "integration/api-v03-combined-candidate", "integration/api-v03-gigachess-020", "integration/api-v03-release-review", "integration/api-v03-gigachess-030", "integration/api-v03-board96-final" , "integration/position-search-pr11", "experiment/p0-native-query-maturity", "integration/material-search-pr16", "integration/coordinated-native-consolidation", "experiment/p0-annotation-foundation", "experiment/coordinated-annotation-native", "experiment/p0-annotation-convergence", "release/0.5.0-chessdb", "experiment/p0-prepublication-review", "experiment/cbvault-v05-final-native", "experiment/cbvault-v05-canonical-api", "release/0.5.0-registry"]
+    branches: [ "main", "integration/verified-reader-optimizations", "integration/native-readers-and-ctg", "integration/ctg-v4-acceptance", "integration/api-v03", "integration/api-v03-fidelity-review", "integration/api-v03-performance-candidate", "integration/api-v03-combined-candidate", "integration/api-v03-gigachess-020", "integration/api-v03-release-review", "integration/api-v03-gigachess-030", "integration/api-v03-board96-final" , "integration/position-search-pr11", "experiment/p0-native-query-maturity", "integration/material-search-pr16", "integration/coordinated-native-consolidation", "experiment/p0-annotation-foundation", "experiment/coordinated-annotation-native", "experiment/p0-annotation-convergence", "release/0.5.0-chessdb", "experiment/p0-prepublication-review", "experiment/cbvault-v05-final-native", "experiment/cbvault-v05-canonical-api", "release/0.5.0-registry", "experiment/direct-logical-record-facts", "implementation/establish-universal-database-api", "experiment/adopt-gigachess-051", "integration/cbvault-060-final-qualification"]
   pull_request:
     branches: [ "main" ]
 
@@ -11,6 +11,22 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  msrv-and-docs:
+    name: MSRV 1.88 and strict documentation
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.88'
+      - run: cargo +1.88 check --locked --workspace --all-targets --all-features
+      - run: cargo +1.88 test --locked --workspace --all-features
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+      - run: cargo +stable doc --locked --workspace --all-features --no-deps
+        env:
+          RUSTDOCFLAGS: "-D warnings"
   check-and-test:
     name: Check & Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -78,24 +94,24 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Cargo check (all targets)
-        run: cargo check --all-targets
+        run: cargo check --locked --all-targets
 
       - name: Cargo check (all features)
-        run: cargo check --all-targets --all-features
+        run: cargo check --locked --all-targets --all-features
 
       # -D warnings is the gate: a new lint must be a deliberate decision, not
       # a warning nobody reads in a collapsed log.
       - name: Cargo clippy
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
       - name: Cargo test (all features)
-        run: cargo test --all-features
+        run: cargo test --locked --all-features
 
       # Cargo's default test selection does not execute #[test] functions in
       # example binaries; the strict local gold oracle has adversarial
       # generated parser and SHA-256 tests that must execute on every OS.
       - name: Cargo test (examples, all features)
-        run: cargo test --workspace --examples --all-features
+        run: cargo test --locked --workspace --examples --all-features
 
       # The mmap and read-backed SegmentRecord lifetimes differ. Exercise
       # generated v2 bridge, annotation and parallel conversion in both modes;
@@ -104,7 +120,7 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         env:
           CBVAULT_NO_MMAP: "1"
-        run: cargo test -p cbvault --all-features --test twocbh_bridge --test twocbh_parallel_sink --test twocbh_annotation_fail_closed --test query_position
+        run: cargo test --locked -p cbvault --all-features --test twocbh_bridge --test twocbh_parallel_sink --test twocbh_annotation_fail_closed --test query_position
 
 
       - name: Private oracle checker generated negative controls
@@ -115,7 +131,7 @@ jobs:
         run: cargo fmt --all --check
 
       - name: Benchmark compilation check
-        run: cargo check --benches --all-features
+        run: cargo check --locked --benches --all-features
 
       # Validate permanent specs and active changes structurally. Strict mode
       # is intentionally not applied to the legacy permanent spec: it already
