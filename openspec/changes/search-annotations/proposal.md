@@ -16,14 +16,13 @@ shared API.
   ChessDB expression of existing `RecordAtom::Annotation` atoms; no CLI string
   is parsed inside the library:
   - `--annotation-text TEXT` (at most twice: Text1 and Text2) and `--whole-word`;
-  - `--symbols SYMBOLS` (commentary symbols such as `!!`, `??`, `+-`);
+  - `--symbols SYMBOL` (one commentary symbol such as `!!`, `??`, `+-`, or `$N`);
   - `--annotations LIST` for the presence boxes: `colours`, `training`,
     `multimedia`, `pawn-structure`, `piece-path`, `critical`, `any-text`,
     `any-symbols`.
-- `--deleted` selects records marked for deletion through the existing shared
-  `lifecycle::StateSelection::MarkedDeleted`, if the evidence below confirms
-  the native deleted flag on both formats. Otherwise it is refused as
-  unsupported.
+- The new options are listed by a separate help topic, `cbvault search --help
+  annotations`, so that `search --help` stays byte-identical to the 0.6 CLI
+  contract.
 - `docs/search.md`, `docs/search-guide.md` and `docs/search-roadmap.md`
   document each box: its exact semantics, its predicate, and what stays
   unsupported.
@@ -39,6 +38,10 @@ typed unsupported error, and is proposed to `forceply/chessdb` first if wanted:
 - **Variations** (the game has variations), **Position** (the game starts from
   a set-up position) and **960**: these are record/move facts, not
   annotations, and the shared contract has no atom for them.
+- **Deleted**: the native session selects active records only
+  (`StateSelection::Active`); selecting marked-deleted records is a separate
+  lifecycle change.
+- **Several symbols at once**: how ChessBase combines them is not established.
 - **A single blank as Text1**, which ChessBase's help describes as "a lot of
   text commentary": the threshold is unpublished, and the shared predicate
   rejects blank text.
@@ -57,8 +60,10 @@ typed unsupported error, and is proposed to `forceply/chessdb` first if wanted:
 - Checked this way: the whole-word boundary, whether "Include lines in
   search" changes the annotation search, whether "Colours" means squares,
   arrows or either, and whether ticked boxes combine with AND.
-- The deleted flag is confirmed on synthetic fixtures for both formats, or
-  `--deleted` stays unsupported.
+- Outcome: CBVault finds more records in every search (215/190, 133/115,
+  49,209/39,383, 2,162/2,156). Two extras opened in ChessBase show the
+  matching comment on screen although ChessBase's search omits them, so
+  CBVault keeps "every stored annotation" and documents the difference.
 - Defined from the help and the shared contract, and documented as such:
   Text1/Text2 as OR (the help says "either"), accent folding as in the
   existing text search, and the symbol-to-NAG table from the PGN standard.

@@ -1,4 +1,4 @@
-//! `cbvault search <db> [options]`: the "Game data", "Position" and "Material" pages of
+//! `cbvault search <db> [options]`: the "Game data", "Position", "Material" and "Annotations" pages of
 //! ChessBase's search dialog, as options. A thin shell over [`cbvault::query`]: it reads the
 //! options into a canonical ChessDB expression, runs it, and prints the count, the first
 //! matches, or their PGN.
@@ -13,6 +13,7 @@ use cbvault::query::{
 };
 use q::{Eligibility, Expr, Field, MetadataAtom, RatingRelation, RecordAtom, Score, TextField};
 
+use crate::annotations::AnnotationArgs;
 use crate::json_str;
 
 pub(crate) const USAGE: &str = "usage:
@@ -60,6 +61,11 @@ material (the \"Material\" page; replays the games kept above, main line only):
 The count and timings go to stderr; the matches (or --json) to stdout. --limit
 caps the listed matches (default 50, 0 = all); --pgn writes every match as PGN.
 --ids-only omits metadata; text output is one ID per line with JSON statistics on stderr.";
+
+/// The help printed with errors: the main pages, then the "Annotations" page.
+fn usage() -> String {
+    format!("{USAGE}\n\n{}", crate::annotations::USAGE)
+}
 
 // Parser-local state only. No second database query API or evaluator.
 #[derive(Default)]
@@ -171,6 +177,7 @@ struct Criteria {
     any_text: Option<AnyText>,
     time_control: Option<TimeControl>,
     position: Option<PositionArgs>,
+    annotations: AnnotationArgs,
 }
 impl Default for Criteria {
     fn default() -> Self {
@@ -195,6 +202,7 @@ impl Default for Criteria {
             any_text: None,
             time_control: None,
             position: None,
+            annotations: AnnotationArgs::default(),
         }
     }
 }
@@ -249,6 +257,7 @@ impl Criteria {
                 || self.time_control.is_some()
                 || self.position.is_some()
                 || material.is_some()
+                || !self.annotations.is_empty()
             {
                 return Err(q::QueryError::Invalid("guiding-text CLI search supports date only"));
             }
@@ -355,6 +364,9 @@ impl Criteria {
                 Expr::atom(q::BoardAtom::Material(m.condition)),
                 window,
             )?)));
+        }
+        if !self.annotations.is_empty() {
+            terms.push(self.annotations.compile()?);
         }
         let q = q::Query::new(all(terms)).with_eligibility(scope);
         q.validate()?;
@@ -527,6 +539,10 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
                 m.condition.black =
                     cbvault::query::SideMaterial { pawn_flags: m.condition.black.pawn_flags, ..from.black };
             }
+            "--annotation-text" => query.annotations.add_text(value("--annotation-text")?)?,
+            "--whole-word" => query.annotations.whole_word(),
+            "--symbols" => query.annotations.symbols(&value("--symbols")?)?,
+            "--annotations" => query.annotations.boxes(&value("--annotations")?)?,
             "--include-variations" => position(&mut query).include_variations = true,
             "--sacrifice" => position(&mut query).sacrifice = true,
             "--from" => first = value("--from")?.parse()?,
@@ -537,9 +553,9 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             "--json" => json = true,
             "--ids-only" => ids_only = true,
             "--no-mmap" => read_mode = ReadMode::Positioned,
-            other if other.starts_with('-') => return Err(format!("unknown option {other:?}\n\n{USAGE}").into()),
+            other if other.starts_with('-') => return Err(format!("unknown option {other:?}\n\n{}", usage()).into()),
             other if db_path.is_none() => db_path = Some(other.to_owned()),
-            _ => return Err(USAGE.into()),
+            _ => return Err(usage().into()),
         }
     }
     if let Some(numbering) = numbering {
@@ -563,7 +579,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
     if ids_only && pgn.is_some() {
         return Err("--ids-only cannot be combined with --pgn".into());
     }
-    let db = Database::open_with_mode(db_path.ok_or(USAGE)?, read_mode)?;
+    let db = Database::open_with_mode(db_path.ok_or_else(usage)?, read_mode)?;
     let t0 = Instant::now();
     let query = query.compile(material_page)?;
     let context = cbvault::bridge::SearchContext::new(threads)?;

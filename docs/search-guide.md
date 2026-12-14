@@ -9,7 +9,7 @@ page by page. If you know where a box is in ChessBase, you can find its
   measurements are in [search.md](search.md).
 - What is done and what is planned: see [search-roadmap.md](search-roadmap.md).
 
-**0.6 documentation:** Game data, Position and Material are available in the 0.6 release source. The shared native Rust API also supports qualified stored-annotation predicates; the full ChessBase Annotations CLI/dialog page is not implemented. Use the matching release and capability discovery. Other pages remain roadmap items.
+**0.6 documentation:** Game data, Position and Material are available in the 0.6 release source. The shared native Rust API also supports qualified stored-annotation predicates, and `cbvault search` maps the Annotations page onto them (Unreleased). Use the matching release and capability discovery. Other pages remain roadmap items.
 
 ## Contents
 
@@ -17,6 +17,7 @@ page by page. If you know where a box is in ChessBase, you can find its
 - [Game data page](#game-data-page)
 - [Position page](#position-page)
 - [Material page](#material-page)
+- [Annotations page](#annotations-page)
 - [Combining pages](#combining-pages)
 - [Pages and boxes not available yet](#pages-and-boxes-not-available-yet)
 - [Differences from ChessBase you may notice](#differences-from-chessbase-you-may-notice)
@@ -211,6 +212,31 @@ cbvault search db.2cbh --white-material "Q0 R0 N0 B1" --black-material "Q0 R0 N0
   --material-flags opposite-bishops --white-pawns passed --material-length 10
 ```
 
+## Annotations page
+
+These options find games by what their stored commentary holds. Every filled
+option must hold; texts are searched everywhere (introduction, main line and
+variations), ignoring case and accents.
+
+```bash
+# A comment containing "dramatic" (also "dramatically").
+cbvault search db.2cbh --annotation-text dramatic
+
+# Either of two texts, as whole words only.
+cbvault search db.2cbh --annotation-text sacrifice --annotation-text exchange --whole-word
+
+# A brilliant move (!!) in a game with coloured squares or arrows.
+cbvault search db.2cbh --symbols '!!' --annotations colours
+
+# Training questions together with some text commentary.
+cbvault search db.2cbh --annotations training,any-text
+```
+
+`--annotations` takes `colours`, `training`, `multimedia`, `pawn-structure`,
+`piece-path`, `critical`, `any-text` and `any-symbols`. The full list is in
+`cbvault search --help annotations`. Critical positions by phase, Variations,
+Position, 960 and Deleted are refused.
+
 ## Combining pages
 
 All pages can be used together. Each page keeps its own move window, and all
@@ -230,7 +256,7 @@ cbvault search db.2cbh --year 2020- --elo 2700- --elo-mode both \
 
 | ChessBase | Status |
 |---|---|
-| **Annotations** page | Partial native Rust API; complete CLI page planned |
+| Annotations: critical position by phase, Variations, Position, 960, Deleted | Refused: the shared contract cannot express them |
 | **Medals** page | Planned |
 | **Manoeuvres** page | Planned |
 | **Strategy** page | Planned, partly (see the roadmap) |
@@ -258,5 +284,9 @@ guesses silently.
   in rook, pawn and signed-difference queries. Underpromotions explained all 66
   difference-query extras and every inspected sample of the other two queries;
   those samples do not establish every remaining case.
+- **Annotation text:** `cbvault` finds every game whose stored commentary
+  holds the text. ChessBase finds fewer (115 against 133 for "dramatic" as a
+  whole word on the Mega Database), and misses games whose comment it
+  displays. Colours also differs (39,383 against 49,209).
 
 Historical measurements are in [search.md](search.md); independent evidence and exact source/database identities are in [Material qualification](material-search-final-qualification.md).

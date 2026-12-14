@@ -5,6 +5,9 @@
 //!   [`FixtureCriteria`], and a query that sets every header field at once. The
 //!   first two compare the two scans on equal work; the third is the cost of a
 //!   full form.
+//! - The **annotation** benches count the "Annotations" page's expressions
+//!   (text, whole word, colours, two ticked boxes) over a generated set where
+//!   every game carries a text, a symbol and a coloured square or arrow.
 //! - The **report** times a set of queries over a whole database, on one
 //!   thread and ten. It is asked for with `CBVAULT_QUERY_REPORT=1` and needs
 //!   `CBVAULT_TEST_DB` (a `.cbh` or `.2cbh` path or base); without it, it says
@@ -62,6 +65,63 @@ fn fixture(criterion: &mut Criterion) {
         b.iter(|| std::hint::black_box(search(&database, &knight, 1).expect("a search").ids.len()))
     });
     group.finish();
+}
+
+/// The "Annotations" page: each box's expression, counted natively over
+/// [`GAMES`] annotated games on one thread.
+fn annotations(criterion: &mut Criterion) {
+    use cbvault::query::{NativeQuerySession, TextMatch, contracts as q};
+    use q::annotation::{Criterion as By, Kind, Predicate, Scope};
+    if std::env::var_os("CBVAULT_QUERY_REPORT").is_some() {
+        return;
+    }
+    let db = build_annotated();
+    let database = Database::open(db.base()).expect("the fixture set");
+    let session = NativeQuerySession::new(&database).expect("a session");
+    let atom = |by: By| q::Expr::atom(q::RecordAtom::Annotation(Predicate::new(Scope::Any, by)));
+    let kind = |k: Kind| atom(By::Kind(k));
+    let queries = [
+        ("text_contains", atom(By::Text { value: "dramatic".into(), mode: TextMatch::Contains })),
+        ("whole_word", atom(By::WholeWord("dramatic".into()))),
+        ("colours", kind(Kind::ColoredSquare).or(kind(Kind::ColoredArrow))),
+        ("text_and_symbols", kind(Kind::Text).and(kind(Kind::Symbol))),
+    ];
+    let mut group = criterion.benchmark_group("query_annotations");
+    group.throughput(Throughput::Elements(u64::from(GAMES)));
+    for (name, expr) in queries {
+        let query = q::Query::new(expr);
+        group.bench_function(format!("{name}_1_thread"), |b| {
+            b.iter(|| std::hint::black_box(session.count(&query, q::Cancellation::default()).expect("a count")))
+        });
+    }
+    group.finish();
+}
+
+/// [`GAMES`] games of 1.e4, each with an English text after the move (every
+/// third one says "dramatically", the others "a dramatic finish"), a `!` and a
+/// coloured square or, on odd games, an arrow.
+fn build_annotated() -> cbvault_fixtures::TempDb {
+    use cbvault_fixtures::classic::{self, Builder, Tok};
+    use gigachess::Board;
+
+    let record = classic::move_record(
+        0,
+        None,
+        None,
+        &classic::encode(&Board::startpos(), &[Tok::Mv("e2e4"), Tok::End], 0, false),
+    );
+    let mut b = Builder::new();
+    for i in 0..GAMES {
+        b.game(&record);
+        let text = if i % 3 == 0 { "Played dramatically" } else { "A dramatic finish" };
+        let colour =
+            if i % 2 == 0 { classic::squares_item(0, &[(2, 29)]) } else { classic::arrows_item(0, &[(4, 26, 28)]) };
+        b.annotations(&classic::annotation_items(
+            i + 1,
+            &[classic::text_item(0, false, 42, text), classic::symbols_item(0, 1, 0, 0), colour],
+        ));
+    }
+    b.write("query-bench-annotations")
 }
 
 /// A query with only the "Position" page: `look_for` on the dialog's defaults.
@@ -189,5 +249,5 @@ fn report(_criterion: &mut Criterion) {
     }
 }
 
-criterion_group!(benches, fixture, report);
+criterion_group!(benches, fixture, annotations, report);
 criterion_main!(benches);

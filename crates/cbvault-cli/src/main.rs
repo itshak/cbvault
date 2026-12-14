@@ -3,6 +3,7 @@
 //! Workflows:
 //! `info`, `verify`, `pgn`, `games`, `archive`, `book` and `search`, with stable `--json` output.
 
+mod annotations;
 mod book;
 mod search;
 
@@ -76,7 +77,13 @@ fn main() -> ExitCode {
         "search" => {
             let args: Vec<String> = args.collect();
             if args.iter().any(|a| a == "--help" || a == "-h") {
-                println!("{}", search::USAGE);
+                // `search --help` stays byte-identical to the 0.6 contract; the
+                // "Annotations" page has its own topic: `search --help annotations`.
+                if args.iter().any(|a| a == "annotations") {
+                    println!("{}", annotations::USAGE);
+                } else {
+                    println!("{}", search::USAGE);
+                }
                 return ExitCode::SUCCESS;
             }
             search::run(args.into_iter())

@@ -1,4 +1,4 @@
-# Searching a database: the "Game data", "Position" and "Material" pages
+# Searching a database: the "Game data", "Position", "Material" and "Annotations" pages
 
 This guide describes the dialog/CLI semantics and the canonical ChessDB 0.2 query API for the 0.5 candidate. Earlier library query forms are intentionally removed; no compatibility wrappers are shipped.
 
@@ -220,6 +220,72 @@ including underpromotion discrepancies and a substantial backward-pawn
 divergence (162,777 records in the ignore-colours symmetric difference). For *Blocked*, no reading came close: every pawn of one side
 facing an enemy pawn gave 100,366, of both sides 30,807, with no capture
 possible 99,027, by any man 170,849.
+
+## The "Annotations" page
+
+`cbvault search` builds the "Annotations" page from the shared ChessDB 0.4
+annotation atoms, `RecordAtom::Annotation(Predicate::new(Scope::Any, …))`; the
+library gains no new query type. A record matches when its stored annotations
+satisfy every filled box. Scope is `Any`: a text on the record (before the
+first move), after any main-line move or inside a variation all count.
+
+| Dialog box | `cbvault search` | Expression |
+|---|---|---|
+| Text1, Text2 | `--annotation-text TEXT` (at most twice) | `Text { value, Contains }`; two texts: either (`Any`) |
+| Whole word | `--whole-word` | `WholeWord(value)` for each text; needs a text |
+| Symbols | `--symbols SYMBOL` | `Symbol(nag)`: `!` `?` `!!` `??` `!?` `?!` `=` `∞` `+=` `=+` `+/-` `-/+` `+-` `-+`, or `$N` |
+| Colours | `--annotations colours` | `Kind(ColoredSquare)` or `Kind(ColoredArrow)` |
+| Training | `--annotations training` | `Kind(Training)` |
+| Multimedia | `--annotations multimedia` | `Kind(Multimedia)` |
+| Pawn structure | `--annotations pawn-structure` | `Kind(PawnStructure)` |
+| Piece path | `--annotations piece-path` | `Kind(PiecePath)` |
+| Critical position (any phase) | `--annotations critical` | `Kind(CriticalPosition)` |
+| Any text | `--annotations any-text` | `Kind(Text)` |
+| Any symbols | `--annotations any-symbols` | `Kind(Symbol)` |
+
+Several boxes, and this page with the other pages, combine with AND. Text
+matching uses the shared contract's case and accent folding. `--symbols`
+takes one symbol: how ChessBase combines several is not established. The
+options are listed by `cbvault search --help annotations`; `search --help`
+itself is unchanged.
+
+Refused as unsupported (exit 1), because the shared contract cannot express
+them: `critical-opening`, `critical-middlegame`, `critical-endgame` (the shared
+kind has no phase), `variations`, `position`, `960` (record facts, not
+annotations), `deleted` (the native session selects active records only) and
+a blank `--annotation-text` (ChessBase's "a lot of text" threshold is not
+published).
+
+### Contributor measurements (Mega Database 2026, `--records all`)
+
+The contributor ran five searches in the ChessBase 26 GUI on a licensed local
+Mega Database 2026 and recorded the totals; CBVault ran the same queries on
+the same snapshot.
+
+| Search | ChessBase | CBVault |
+|---|---|---|
+| Text1 `dramatic` | 190 | 215 |
+| Text1 `dramatic`, Whole word | 115 | 133 |
+| Text1 `dramatic`, Whole word, Include lines | 115 | 133 |
+| Colours | 39,383 | 49,209 |
+| Training and Any text | 2,156 | 2,162 |
+
+- CBVault matches more in every search; every inspected ChessBase match is in
+  the CBVault list. Two of the extras were opened in ChessBase, which
+  **displays** the matching comment but does not find the game: Ljubojevic –
+  Khalifman, Manila Interzonal 1990 (comment after 7.Bf1, "…before anything
+  too dramatic happens") and Stamatopoulos – Alexopoulos, Athens 1978 (comment
+  after 11…Be6, "…Alexopoulos' dramatic victory…"). CBVault reports what is
+  stored; ChessBase's exclusion rule is not known.
+- Excluding record-level texts (main line and variations only) gives 202 and
+  121: it does not explain the gap. The text's language and the 2CBH header
+  flags at 0x84 do not explain it either.
+- "Include lines in search" did not change ChessBase's total (115 both ways).
+- No Colours reading reproduces ChessBase: squares only 40,064, arrows only
+  42,324, both 33,179, either 49,209. CBVault uses "either", the dialog's
+  meaning of coloured squares and arrows.
+- Training and Any text differ by six records (0.3%), which supports AND for
+  ticked boxes.
 
 ## How it runs
 

@@ -15,7 +15,7 @@ The library API and the shared contract SHALL NOT change.
 
 #### Scenario: Two texts
 - **WHEN** two `--annotation-text` values are given
-- **THEN** a record is kept when its annotations contain either text, unless the recorded evidence establishes otherwise
+- **THEN** a record is kept when its annotations contain either text
 
 #### Scenario: Whole word
 - **WHEN** `--annotation-text dramatic --whole-word` is given
@@ -25,9 +25,22 @@ The library API and the shared contract SHALL NOT change.
 - **WHEN** `--symbols "!!"` is given
 - **THEN** exactly the records with the corresponding NAG on a move or position are kept
 
+#### Scenario: Colours
+- **WHEN** `--annotations colours` is given
+- **THEN** records with a coloured square or a coloured arrow are kept
+
 #### Scenario: Presence boxes
 - **WHEN** `--annotations training,pawn-structure` is given
 - **THEN** only records holding both a training annotation and a pawn-structure annotation are kept
+
+### Requirement: The 0.6 CLI contract is unchanged
+
+`search --help` and every existing option and output SHALL stay byte-identical;
+the new options SHALL be described by `search --help annotations`.
+
+#### Scenario: Help topics
+- **WHEN** `cbvault search --help` is run
+- **THEN** its output does not mention the Annotations options, and `cbvault search --help annotations` lists them
 
 ### Requirement: Unknown and corrupt annotation data are never absence
 
@@ -47,6 +60,14 @@ unsupported error, never guessed.
 #### Scenario: Critical position by phase
 - **WHEN** a critical position of a given phase is requested
 - **THEN** the search stops with an unsupported error naming the box
+
+#### Scenario: Deleted, Variations, Position, 960
+- **WHEN** `--annotations deleted`, `variations`, `position` or `960` is given
+- **THEN** the search stops with an unsupported error
+
+#### Scenario: Several symbols
+- **WHEN** `--symbols "!! ?"` is given
+- **THEN** the search stops with an invalid-argument error
 
 #### Scenario: Blank text
 - **WHEN** `--annotation-text " "` is given

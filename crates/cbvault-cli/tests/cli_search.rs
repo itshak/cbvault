@@ -202,3 +202,139 @@ fn material_options_reach_the_query() {
         assert!(!search(&temp, bad).0, "{bad:?}");
     }
 }
+
+/// The same four games in either format: (1) "A dramatic finish" after the
+/// first move, `!!` and a coloured square; (2) "dramatically" on the record
+/// and an arrow; (3) only a `?`; (4) no annotations.
+fn annotated_db(native: bool, name: &str) -> TempDb {
+    if native {
+        use cbvault_fixtures::twocbh;
+        fn absent_entities(h: &mut [u8; 192]) {
+            twocbh::set_entities(h, -1, -1, -1);
+            twocbh::set_annotator(h, -1);
+            twocbh::set_source(h, -1);
+            twocbh::set_teams(h, -1, -1);
+            h[0x50..0x58].copy_from_slice(&(-1i64).to_le_bytes());
+        }
+        let temp = TempDb::create(name);
+        let mut b = twocbh::Builder::new();
+        let moves = b.moves(1, &twocbh::words(&mut Board::startpos(), "e2e4"));
+        for blocks in [
+            vec![(
+                0,
+                vec![
+                    twocbh::text_annotation(false, 1, "A dramatic finish"),
+                    twocbh::symbols_annotation(3, 0, 0),
+                    twocbh::squares_annotation(&[(2, "e4")]),
+                ],
+            )],
+            vec![
+                (-1, vec![twocbh::text_annotation(false, 1, "Played dramatically")]),
+                (0, vec![twocbh::arrows_annotation(&[(4, "e2", "e4")])]),
+            ],
+            vec![(0, vec![twocbh::symbols_annotation(2, 0, 0)])],
+        ] {
+            let ann = b.annotations(&twocbh::annotations(&blocks));
+            absent_entities(b.annotated_game(moves, ann));
+        }
+        absent_entities(b.game(moves));
+        b.write_to(&temp);
+        temp
+    } else {
+        let record = classic::move_record(
+            0,
+            None,
+            None,
+            &classic::encode(&Board::startpos(), &[Tok::Mv("e2e4"), Tok::End], 0, false),
+        );
+        let mut b = Builder::new();
+        b.game(&record);
+        b.annotations(&classic::annotation_items(
+            1,
+            &[
+                classic::text_item(0, false, 42, "A dramatic finish"),
+                classic::symbols_item(0, 3, 0, 0),
+                classic::squares_item(0, &[(2, 29)]),
+            ],
+        ));
+        b.game(&record);
+        b.annotations(&classic::annotation_items(
+            2,
+            &[classic::text_item(-1, false, 42, "Played dramatically"), classic::arrows_item(0, &[(4, 26, 28)])],
+        ));
+        b.game(&record);
+        b.annotations(&classic::annotation_items(3, &[classic::symbols_item(0, 2, 0, 0)]));
+        b.game(&record);
+        b.write(name)
+    }
+}
+
+fn ids(temp: &TempDb, args: &[&str]) -> String {
+    let mut all = vec!["--ids-only", "--limit", "0"];
+    all.extend_from_slice(args);
+    let (ok, text) = search(temp, &all);
+    assert!(ok, "{args:?}");
+    text.split_whitespace().collect::<Vec<_>>().join(",")
+}
+
+#[test]
+fn annotation_options_reach_the_query() {
+    for native in [false, true] {
+        let temp = annotated_db(native, &format!("cli_search_annotations_{native}"));
+        let t = &temp;
+        assert_eq!(ids(t, &["--annotation-text", "dramatic"]), "1,2", "native={native}");
+        assert_eq!(ids(t, &["--annotation-text", "DRAMATIC", "--whole-word"]), "1");
+        assert_eq!(ids(t, &["--annotation-text", "finish", "--annotation-text", "dramatically"]), "1,2");
+        assert_eq!(ids(t, &["--annotation-text", "nowhere"]), "");
+        assert_eq!(ids(t, &["--symbols", "!!"]), "1");
+        assert_eq!(ids(t, &["--symbols", "$2"]), "3");
+        assert_eq!(ids(t, &["--annotations", "colours"]), "1,2");
+        assert_eq!(ids(t, &["--annotations", "any-symbols"]), "1,3");
+        assert_eq!(ids(t, &["--annotations", "any-text,any-symbols"]), "1");
+        assert_eq!(ids(t, &["--annotations", "colours", "--symbols", "!!"]), "1");
+        assert_eq!(ids(t, &["--annotations", "training"]), "");
+        for bad in [
+            &["--whole-word"][..],
+            &["--annotation-text", " "],
+            &["--annotation-text", "a", "--annotation-text", "b", "--annotation-text", "c"],
+            &["--symbols", "!!,?"],
+            &["--symbols", "$0"],
+            &["--annotations", "variations"],
+            &["--annotations", "critical-endgame"],
+            &["--annotations", "960"],
+            &["--annotations", "deleted"],
+            &["--annotations", "sideways"],
+        ] {
+            assert!(!search(t, bad).0, "native={native} {bad:?}");
+        }
+    }
+}
+
+#[test]
+fn corrupt_annotation_data_is_an_error_not_a_miss() {
+    let record = classic::move_record(
+        0,
+        None,
+        None,
+        &classic::encode(&Board::startpos(), &[Tok::Mv("e2e4"), Tok::End], 0, false),
+    );
+    let mut b = Builder::new();
+    b.game(&record);
+    b.annotations(&classic::annotation_items(1, &[classic::text_item(0, false, 42, "dramatic")]));
+    let h = b.game(&record);
+    h[5..9].copy_from_slice(&u32::MAX.to_be_bytes());
+    let temp = b.write("cli_search_annotations_corrupt");
+    assert!(!search(&temp, &["--annotation-text", "dramatic"]).0);
+    assert_eq!(ids(&temp, &["--white", "nobody-at-all"]), "", "header-only searches still run");
+}
+
+#[test]
+fn annotation_help_is_a_separate_topic() {
+    let help = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_cbvault")).args(args).output().expect("run cbvault");
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
+    };
+    let topic = help(&["search", "--help", "annotations"]);
+    assert!(topic.contains("--annotation-text") && topic.contains("--whole-word"), "{topic}");
+    assert!(!help(&["search", "--help"]).contains("--annotation-text"));
+}

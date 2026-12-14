@@ -14,7 +14,7 @@ This document tracks, page by page:
 - For users: [search-guide.md](search-guide.md).
 - Semantics, API and measurements of what is done: [search.md](search.md).
 
-**Status (0.6):** Game data, Position and Material have qualified native implementations. The shared ChessDB 0.4 typed contract and CBVault native annotation inventory, predicates and borrowed visitors are available in the 0.6 release source. The complete Annotations CLI/dialog and other pages remain future work. Use the [public contract](public-contract-0.6.md) and [migration guide](release-0.6.md); a roadmap proposal is not a supported API.
+**Status (0.6):** Game data, Position and Material have qualified native implementations. The shared ChessDB 0.4 typed contract and CBVault native annotation inventory, predicates and borrowed visitors are available in the 0.6 release source. The Annotations page is mapped in `cbvault search` (Unreleased, `search-annotations`); the other pages remain future work. Use the [public contract](public-contract-0.6.md) and [migration guide](release-0.6.md); a roadmap proposal is not a supported API.
 
 ## How we decide what a box means
 
@@ -97,31 +97,32 @@ ChessBase's own window quirks are deliberately not reproduced (ADR-009).
 | Blocked | ⛔ | No reading matched ChessBase's count |
 | Not blocked | ⛔ | The help's two descriptions disagree |
 
-### Annotations: partial native API; CLI page planned
+### Annotations: ✅ mapped (`search-annotations`), some boxes refused
 
 **What it is:** a search over **stored annotations**. It is deterministic,
 because the boxes only check what the annotation file holds.
 
-**Native decoder and qualified shared annotation search foundation exist.** The individual ChessBase UI boxes below still require explicit mappings and evidence:
+**Done in `search-annotations`:** each box below maps onto the shared ChessDB 0.4 annotation predicates; semantics and the Mega measurements are in [search.md](search.md#the-annotations-page). The native pieces it reuses:
 - the readers are `cbh/annotations.rs` and `twocbh/annotations.rs`;
 - the type table is `Kind` in `cbvault-format/src/game/annotations/mod.rs`;
 - the payload decoders are in `game/annotations/details.rs`.
 
 | Box | Plan | Data |
 |---|---|---|
-| Text1 / Text2, Whole word | 🔜 Reuse `Needle` and the existing folding. ❓ whether the two texts combine with OR or AND, and what a single blank means ("much text") | Types 02 / 82 |
-| Symbols | 🔜 Move and position NAGs | Type 03 |
-| Colours | 🔜 | Types 04 / 05 |
-| Training | 🔜 | Type 09 |
-| Multimedia | 🔜 | Types 0a, 0b, 20, 25 |
-| Pawn structure | 🔜 | Type 14 |
-| Piece path | 🔜 | Type 15 |
-| Variations | 🔜 The game has variations | Moves file |
-| Any text / Any symbols | 🔜 | Types 02 / 82 / 03 |
-| Critical opening / middlegame / endgame position | 🔜 | Type 18, value 1 / 2 / 3 |
-| Deleted | 🔜 ❓ the bit's position on 2CBH | Header |
-| Position | 🔜 The game starts from a given position | Header + start position |
-| 960 | 🔜 ❓ what 0 means | `Eco::Chess960(n)` |
+| Text1 / Text2, Whole word | ✅ Either text; whole word optional. A single blank ("much text") ⛔ threshold not published | Types 02 / 82 |
+| Symbols | ✅ One symbol per search; several ⛔ combination not established | Type 03 |
+| Colours | ✅ Squares or arrows | Types 04 / 05 |
+| Training | ✅ | Type 09 |
+| Multimedia | ✅ | Types 0a, 0b, 20, 25 |
+| Pawn structure | ✅ | Type 14 |
+| Piece path | ✅ | Type 15 |
+| Variations | ⛔ Not an annotation; needs a shared record atom | Moves file |
+| Any text / Any symbols | ✅ | Types 02 / 82 / 03 |
+| Critical position, any phase | ✅ | Type 18 |
+| Critical opening / middlegame / endgame position | ⛔ The shared kind has no phase | Type 18, value 1 / 2 / 3 |
+| Deleted | ⛔ The native session selects active records only | Header |
+| Position | ⛔ Not an annotation; needs a shared record atom | Header + start position |
+| 960 | ⛔ Not an annotation; needs a shared record atom | `Eco::Chess960(n)` |
 | Include lines in search (dialog footer) | ✅ Already `include_variations` | |
 
 ### Medals: 🔜 planned
