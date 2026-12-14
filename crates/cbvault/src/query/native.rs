@@ -2462,8 +2462,86 @@ fn replay_kernel(
     kernel: &chessdb_exec::query::MainlineKernel<'_>,
     cancel: q::Cancellation<'_>,
 ) -> Result<bool> {
+    if let chessdb_exec::query::MainlineKernel::Material(material) = kernel {
+        return replay_material_kernel(replay, h, material, cancel);
+    }
     let mut sink = KernelSink { kernel, state: None, cancel, ply: 0, done: false, overflow: false };
     replay.walk_with_start(h, &mut sink, KernelSink::start)?;
+    cancel.check()?;
+    if sink.overflow {
+        return Err(q::QueryError::ResourceLimit.into());
+    }
+    Ok(sink.state.ok_or(q::QueryError::Backend("native query execution"))?.found())
+}
+
+// Only the measured material variant uses typed callbacks. Other kernels retain
+// their original implementation and native validation behavior.
+struct MaterialKernelSink<'a, 'p, 'c> {
+    kernel: &'p chessdb_exec::query::MaterialExistence<'a>,
+    state: Option<chessdb_exec::query::MaterialExistenceState<'a>>,
+    cancel: q::Cancellation<'c>,
+    ply: u32,
+    done: bool,
+    overflow: bool,
+}
+impl MaterialKernelSink<'_, '_, '_> {
+    #[inline]
+    fn start(&mut self, b: &Board) -> bool {
+        let mut st = self.kernel.state(b);
+        st.observe_board(b, 0);
+        let done = st.done();
+        self.state = Some(st);
+        self.done = done;
+        done || self.cancel.check().is_err()
+    }
+}
+impl MoveSink for MaterialKernelSink<'_, '_, '_> {
+    #[inline]
+    fn play(&mut self, b: &Board, mv: u16, _: bool) {
+        if !self.done
+            && let Some(state) = &mut self.state
+        {
+            state.advance_move(b, mv);
+        }
+    }
+    #[inline]
+    fn played(&mut self, b: &Board) {
+        if self.done {
+            return;
+        }
+        if let Some(ply) = self.ply.checked_add(1) {
+            self.ply = ply;
+            if let Some(state) = &mut self.state {
+                state.observe_board(b, ply);
+                self.done = state.done();
+            }
+        } else {
+            self.overflow = true;
+        }
+    }
+    fn branch(&mut self) {}
+    fn resume(&mut self) {
+        self.done = true;
+    }
+    #[inline]
+    fn stopped(&self) -> bool {
+        self.done || self.overflow || self.cancel.check().is_err()
+    }
+    fn wants_checkers(&self) -> bool {
+        false
+    }
+    fn wants_variation_caches(&self) -> bool {
+        false
+    }
+}
+fn replay_material_kernel(
+    replay: &mut crate::bridge::search::SelectedReplay<'_>,
+    h: GameHeaderRef<'_>,
+    kernel: &chessdb_exec::query::MaterialExistence<'_>,
+    cancel: q::Cancellation<'_>,
+) -> Result<bool> {
+    let mut sink = MaterialKernelSink { kernel, state: None, cancel, ply: 0, done: false, overflow: false };
+    replay.walk_with_start(h, &mut sink, MaterialKernelSink::start)?;
     cancel.check()?;
     if sink.overflow {
         return Err(q::QueryError::ResourceLimit.into());
