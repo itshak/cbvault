@@ -2396,34 +2396,82 @@ impl MoveSink for ReplaySink<'_, '_, '_> {
     }
 }
 
-/// Zero-allocation stack-resident mainline ID-only kernel sink: observes boards
-/// in place without copying a 96-byte `Option<Board>` on every ply.
-struct KernelSink<'a, 'p, 'c> {
-    kernel: &'p chessdb_exec::query::MainlineKernel<'a>,
-    state: Option<chessdb_exec::query::MainlineKernelState<'a>>,
+// Dispatch once per record, not twice per decoded move. The typed kernel
+// remains shared ChessDB Exec logic; native traversal still validates moves.
+use chessdb_exec::query::{
+    CombinedFragmentMaterial, CombinedFragmentMaterialState, ExactExistence, ExactExistenceState, FragmentExistence,
+    FragmentExistenceState, MainlineKernel, MaterialExistence, MaterialExistenceState,
+};
+
+trait NativeKernel: Copy {
+    type State: NativeKernelState;
+    fn start(self, board: &Board) -> Self::State;
+}
+trait NativeKernelState {
+    fn observe(&mut self, board: &Board, ply: u32);
+    fn advance(&mut self, board: &Board, word: u16);
+    fn done(&self) -> bool;
+    fn found(&self) -> bool;
+}
+macro_rules! native_kernel {
+    ($kernel:ident, $state:ident, $advance:expr) => {
+        impl<'a> NativeKernel for $kernel<'a> {
+            type State = $state<'a>;
+            #[inline]
+            fn start(self, board: &Board) -> Self::State {
+                self.state(board)
+            }
+        }
+        impl NativeKernelState for $state<'_> {
+            #[inline]
+            fn observe(&mut self, board: &Board, ply: u32) {
+                self.observe_board(board, ply);
+            }
+            #[inline]
+            fn advance(&mut self, board: &Board, word: u16) {
+                ($advance)(self, board, word);
+            }
+            #[inline]
+            fn done(&self) -> bool {
+                $state::done(self)
+            }
+            #[inline]
+            fn found(&self) -> bool {
+                $state::found(self)
+            }
+        }
+    };
+}
+native_kernel!(MaterialExistence, MaterialExistenceState, MaterialExistenceState::advance_move);
+native_kernel!(ExactExistence, ExactExistenceState, ExactExistenceState::advance_move);
+native_kernel!(CombinedFragmentMaterial, CombinedFragmentMaterialState, CombinedFragmentMaterialState::advance_move);
+native_kernel!(FragmentExistence, FragmentExistenceState, |_: &mut FragmentExistenceState<'_>, _: &Board, _: u16| {});
+
+struct KernelSink<'c, K: NativeKernel> {
+    kernel: K,
+    state: Option<K::State>,
     cancel: q::Cancellation<'c>,
     ply: u32,
     done: bool,
     overflow: bool,
 }
-impl KernelSink<'_, '_, '_> {
+impl<K: NativeKernel> KernelSink<'_, K> {
     #[inline]
     fn start(&mut self, b: &Board) -> bool {
-        let mut st = self.kernel.state(b);
-        st.observe_board(b, 0);
-        let done = st.done();
+        let mut st = self.kernel.start(b);
+        st.observe(b, 0);
+        self.done = st.done();
         self.state = Some(st);
-        self.done = done;
-        done || self.cancel.check().is_err()
+        self.done || self.cancel.check().is_err()
     }
 }
-impl MoveSink for KernelSink<'_, '_, '_> {
+impl<K: NativeKernel> MoveSink for KernelSink<'_, K> {
     #[inline]
     fn play(&mut self, b: &Board, mv: u16, _: bool) {
         if !self.done
             && let Some(state) = &mut self.state
         {
-            state.advance_move(b, mv);
+            state.advance(b, mv);
         }
     }
     #[inline]
@@ -2434,7 +2482,7 @@ impl MoveSink for KernelSink<'_, '_, '_> {
         if let Some(ply) = self.ply.checked_add(1) {
             self.ply = ply;
             if let Some(state) = &mut self.state {
-                state.observe_board(b, ply);
+                state.observe(b, ply);
                 self.done = state.done();
             }
         } else {
@@ -2456,10 +2504,10 @@ impl MoveSink for KernelSink<'_, '_, '_> {
         false
     }
 }
-fn replay_kernel(
+fn replay_typed_kernel<K: NativeKernel>(
     replay: &mut crate::bridge::search::SelectedReplay<'_>,
     h: GameHeaderRef<'_>,
-    kernel: &chessdb_exec::query::MainlineKernel<'_>,
+    kernel: K,
     cancel: q::Cancellation<'_>,
 ) -> Result<bool> {
     let mut sink = KernelSink { kernel, state: None, cancel, ply: 0, done: false, overflow: false };
@@ -2469,6 +2517,19 @@ fn replay_kernel(
         return Err(q::QueryError::ResourceLimit.into());
     }
     Ok(sink.state.ok_or(q::QueryError::Backend("native query execution"))?.found())
+}
+fn replay_kernel(
+    replay: &mut crate::bridge::search::SelectedReplay<'_>,
+    h: GameHeaderRef<'_>,
+    kernel: &MainlineKernel<'_>,
+    cancel: q::Cancellation<'_>,
+) -> Result<bool> {
+    match *kernel {
+        MainlineKernel::Material(k) => replay_typed_kernel(replay, h, k, cancel),
+        MainlineKernel::Fragment(k) => replay_typed_kernel(replay, h, k, cancel),
+        MainlineKernel::Exact(k) => replay_typed_kernel(replay, h, k, cancel),
+        MainlineKernel::CombinedFragmentMaterial(k) => replay_typed_kernel(replay, h, k, cancel),
+    }
 }
 
 // ID-only mainline execution needs neither a variation stack nor saved
