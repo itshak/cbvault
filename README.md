@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/logo.webp" width="220" alt="CBVault logo — a chess rook, database and vault" />
+  <img src="./assets/logo.webp" width="220" alt="CBVault logo — a chess rook above database layers" />
 </p>
 
 <h1 align="center">cbvault</h1>
