@@ -1,7 +1,7 @@
 # Tasks
 
 ## 1. Evidence
-- [ ] 1.1 Build a small local ChessBase database with one controlled annotation per game; record which games each box matches (exact membership)
+- [ ] 1.1 Build a nine-game local ChessBase database with one controlled annotation per game; record which games five searches match (exact membership)
 - [ ] 1.2 Settle the open points listed in the proposal and record them in `docs/search.md`
 - [ ] 1.3 Confirm the deleted flag on classic and 2CBH, or keep `--deleted` unsupported
 

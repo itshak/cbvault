@@ -47,17 +47,18 @@ typed unsupported error, and is proposed to `forceply/chessdb` first if wanted:
 
 - Box meanings come from ChessBase's public help ("Search mask –
   Annotations", ChessBase 18) and the shared contract's definitions.
-- What the help leaves open is settled by exact membership, not totals: the
-  contributor builds a small database in ChessBase whose games each carry one
-  controlled annotation, runs each box in the ChessBase GUI, and records which
-  game numbers match. That database stays local; the same cases are rebuilt as
-  synthetic CBH/2CBH fixtures for the tests.
-- Open points to settle this way: whether multiple ticked boxes combine with
-  AND; Text1/Text2 combination (the help says either); case, accent and
-  whole-word boundaries; how several symbols combine and which NAG each typed
-  symbol means; whether annotations inside variations count (the help says
-  all variations are considered for text); whether "Colours" means squares,
-  arrows or either; the deleted flag on 2CBH.
+- The few points the help leaves open are settled by exact membership, not
+  totals: the contributor built a nine-game database in ChessBase, each game
+  carrying one controlled annotation, and recorded which games five searches
+  match. That database stays local; the same cases are rebuilt as synthetic
+  CBH/2CBH fixtures for the tests.
+- Settled this way: case and substring matching, whether annotations inside
+  variations count, the whole-word boundary, whether "Colours" means squares,
+  arrows or either, whether ticked boxes combine with AND, and the deleted
+  flag.
+- Defined from the help and the shared contract, and documented as such:
+  Text1/Text2 as OR (the help says "either"), accent folding as in the
+  existing text search, and the symbol-to-NAG table from the PGN standard.
 
 ## Non-goals
 
