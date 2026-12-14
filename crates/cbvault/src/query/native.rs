@@ -1458,14 +1458,24 @@ impl<'db> NativeQuerySession<'db> {
             if retain.is_some() { context.threads().saturating_mul(2) } else { context.threads().saturating_mul(16) };
         for wave in ranges.chunks(wave_len) {
             let remaining = retain.map(|limit| limit.saturating_sub(ids.len()));
-            let parts = context.collect_query_ranges(wave, |&(lo, hi)| run(lo, hi, remaining))?;
+            let mut parts = context.collect_query_ranges(wave, |&(lo, hi)| run(lo, hi, remaining))?;
+            // Reuse the first unbounded result buffer. The ordered wave already
+            // knows its exact retained size, so avoid repeated geometric growth.
+            if retain.is_none()
+                && ids.is_empty()
+                && let Some((part, _)) = parts.first_mut()
+            {
+                ids = std::mem::take(part);
+            }
+            let additional: usize = parts.iter().map(|(part, _)| part.len()).sum();
+            let additional = remaining.map_or(additional, |limit| additional.min(limit));
+            ids.reserve_exact(additional);
             for (mut part, d) in parts {
                 match retain {
                     Some(limit) => {
                         let remaining = limit.saturating_sub(ids.len());
                         ids.extend(part.into_iter().take(remaining));
                     }
-                    None if ids.is_empty() => ids = part,
                     None => ids.append(&mut part),
                 }
                 total.eligible_headers += d.eligible_headers;

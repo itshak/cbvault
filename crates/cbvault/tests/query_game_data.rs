@@ -1511,3 +1511,40 @@ fn classic_score_large_window_totals_cursors_and_unvisited_corruption() {
         }
     }
 }
+
+#[test]
+fn multi_wave_retained_ids_match_exact_membership() {
+    use cbvault::query::{MoveNumbering, parse_fragment};
+    let records = || (0..2400).flat_map(|_| games()).collect();
+    let fixtures = [classic_records("multi-wave-classic", records()), twocbh_records("multi-wave-modern", records())];
+    let all = q::Query::new(q::Expr::True);
+    let replay = q::Query::new(q::Expr::atom(q::RecordAtom::Exists(
+        q::PositionSearch::new(
+            q::Expr::atom(q::BoardAtom::Fragment(q::FragmentCondition::new(parse_fragment("Pe4").unwrap()))),
+            q::Window::new(1, 40, 1, MoveNumbering::Relative, q::VariationScope::Mainline).unwrap(),
+        )
+        .unwrap(),
+    )));
+    let dense: Vec<u32> = (1..=12000).collect();
+    let selective: Vec<u32> = dense.iter().copied().filter(|id| id % 5 != 0).collect();
+    for fixture in fixtures {
+        for mode in [cbvault::bridge::ReadMode::MappedPreferred, cbvault::bridge::ReadMode::Positioned] {
+            let db = Database::open_with_mode(fixture.base(), mode).unwrap();
+            let session = NativeQuerySession::new(&db).unwrap();
+            for threads in [1, 4] {
+                let ctx = SearchContext::new(threads).unwrap();
+                for (query, expected) in [(&all, &dense), (&replay, &selective)] {
+                    for retain in [Some(0), Some(1), Some(2049), Some(10000), None] {
+                        let (ids, d) = session
+                            .search_range_u32(query, &ctx, 1, 12000, retain, q::Cancellation::default())
+                            .unwrap();
+                        let count = retain.unwrap_or(expected.len()).min(expected.len());
+                        assert_eq!(ids, expected[..count]);
+                        assert_eq!(d.matches, expected.len() as u64);
+                        assert_eq!(d.eligible_headers, 12000);
+                    }
+                }
+            }
+        }
+    }
+}
