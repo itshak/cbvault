@@ -1,3 +1,11 @@
+## [0.7.0] — 2026-12-16 — ChessDB 0.5.0, GigaChess 0.6.0 and Annotations search
+
+### Breaking
+- Upgrade public foundation dependencies to published `chessdb 0.5.0`, `chessdb-exec 0.5.0`, `chessdb-conformance 0.5.0`, and `gigachess 0.6.0` (ADR-008 minor bump; single nominal `Board` and `chessdb` type identity).
+
+### Added
+- **Annotations page search (`cbvault search`)**: Map ChessBase's Annotations search page (text comments, symbols/NAGs, variations, coloured squares/arrows, training, multimedia, medals, and negation/composition) onto canonical shared `chessdb` predicates and shared `chessdb` annotation notation/conformance helpers (originating from Tulio Vianna's PR #22, with typed invalid-argument validation, active-record eligibility, and legacy CLI error preservation).
+
 ## [0.6.0] — 2026-12-14 — unified native database contracts
 
 - Adopt the ChessDB 0.4.0 contracts and GigaChess 0.5.1 with native execution.

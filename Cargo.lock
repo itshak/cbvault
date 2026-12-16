@@ -43,7 +43,7 @@ checksum = "37b2a672a2cb129a2e41c10b1224bb368f9f37a2b16b612598138befd7b37eb5"
 
 [[package]]
 name = "cbvault"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "cbvault-chess",
  "cbvault-fixtures",
@@ -60,7 +60,7 @@ dependencies = [
 
 [[package]]
 name = "cbvault-chess"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "cbvault-fixtures",
  "cbvault-format",
@@ -69,7 +69,7 @@ dependencies = [
 
 [[package]]
 name = "cbvault-cli"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "cbvault",
  "cbvault-chess",
@@ -80,7 +80,7 @@ dependencies = [
 
 [[package]]
 name = "cbvault-fixtures"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "cbvault-chess",
  "cbvault-format",
@@ -89,7 +89,7 @@ dependencies = [
 
 [[package]]
 name = "cbvault-format"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "cbvault-fixtures",
  "memmap2",
@@ -103,8 +103,9 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "chessdb"
-version = "0.4.0"
-source = "git+https://github.com/forceply/chessdb?rev=ef232632366015ea5b7051640f2d91eb446d2b6e#ef232632366015ea5b7051640f2d91eb446d2b6e"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "24e2f57de6b29ffaa7cb43b5bca9afb8718a28c8cc5dbad07f354d1e3bb84682"
 dependencies = [
  "gigachess",
  "serde",
@@ -113,16 +114,18 @@ dependencies = [
 
 [[package]]
 name = "chessdb-conformance"
-version = "0.4.0"
-source = "git+https://github.com/forceply/chessdb?rev=ef232632366015ea5b7051640f2d91eb446d2b6e#ef232632366015ea5b7051640f2d91eb446d2b6e"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ef69a871808918c4cbe0e649ad4010666a0bbf509579be7f9f5565f4b48362c"
 dependencies = [
  "chessdb",
 ]
 
 [[package]]
 name = "chessdb-exec"
-version = "0.4.0"
-source = "git+https://github.com/forceply/chessdb?rev=ef232632366015ea5b7051640f2d91eb446d2b6e#ef232632366015ea5b7051640f2d91eb446d2b6e"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7fd47a9470be60814ac747e17b1b5e9159c1db768ea7efa244cede871b01855a"
 dependencies = [
  "chessdb",
  "gigachess",
@@ -253,9 +256,9 @@ checksum = "252afb9ae5eaa683babdc6a068b3f5726eb19e05070c731f9b2a23a7c3e8ed34"
 
 [[package]]
 name = "gigachess"
-version = "0.5.1"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "22c969da2e614fc4d78290ac210ccd406aa9c7d739896bdca9e9d16819118c5c"
+checksum = "3b09ff077ebd66cddb3a28e73fc522fce514b41f7322c371d50dd74d60deca77"
 dependencies = [
  "arrayvec",
 ]
