@@ -200,6 +200,7 @@ jobs:
           cp target/package/*.crate "$RUNNER_TEMP/verified-packages/"
           python3 scripts/rehearse-release-packages.py \
             --archives target/package --version "${{ steps.version.outputs.VERSION }}" \
+            --gigachess 0.6.0 --chessdb 0.5.0 --chessdb-exec 0.5.0 \
             --revision "$(git rev-parse HEAD)" --report "$RUNNER_TEMP/package-qualification.json"
           jq -S '.packages|map({name,sha256})|sort_by(.name)' "$RUNNER_TEMP/approved/package-qualification.json" > "$RUNNER_TEMP/approved.sha.json"
           jq -S '.packages|map({name,sha256})|sort_by(.name)' "$RUNNER_TEMP/package-qualification.json" > "$RUNNER_TEMP/reproduced.sha.json"
