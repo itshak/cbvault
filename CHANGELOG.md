@@ -1,3 +1,8 @@
+## [Unreleased]
+
+### Added
+- **Mega Database 2027 (2CBH revision 6).** A `.2cbh` stating 208-byte records opens; the first 192 bytes of each record are the revision-5 record. Any other record size is still refused. `twocbh::Headers::mapped_records` borrows packed 192-byte records from the mapping and returns `None` for revision 6, and every batch header reader goes through it.
+
 ## [0.7.0] — 2026-12-16 — ChessDB 0.5.0, GigaChess 0.6.0 and Annotations search
 
 ### Breaking

@@ -306,6 +306,72 @@ fn a_base_name_containing_a_dot_is_not_truncated() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// Rewrites a revision-5 `.2cbh` as revision 6 (Mega Database 2027): every
+/// record grows to `stride` bytes, the same 192 followed by trailing bytes, and
+/// the file header states the new size at `0x0a` and revision 6 at `0x0d`.
+fn to_stride(stem: &Path, stride: u16) {
+    let path = twocbh::sibling(stem, ".2cbh");
+    let old = std::fs::read(&path).unwrap();
+    let mut new = Vec::new();
+    for (i, rec) in old.as_chunks::<192>().0.iter().enumerate() {
+        let mut rec = rec.to_vec();
+        if i == 0 {
+            rec[0x0a..0x0c].copy_from_slice(&stride.to_le_bytes());
+            rec[0x0d] = 6;
+        }
+        new.extend(rec);
+        new.extend((-1i64).to_le_bytes());
+        new.resize(new.len() + usize::from(stride) - 200, 0x58);
+    }
+    std::fs::write(&path, new).unwrap();
+}
+
+/// Enough distinct games that a batch crosses the unmapped reader's span of
+/// 64 revision-6 records twice, and ends inside a third.
+const REVISION_6_GAMES: u32 = 150;
+
+#[test]
+fn revision_6_records_are_208_bytes_with_the_same_first_192() {
+    use cbvault_format::file::ReadMode;
+    let all: Vec<_> = (0..u64::from(REVISION_6_GAMES)).map(|key| twocvh::game(key + 1, b"s", b"a")).collect();
+    let stem = write_set("rev6", &all, false);
+    let open = |mode| Headers::open_path_with_mode(twocbh::sibling(&stem, ".2cbh"), mode).unwrap();
+    let before: Vec<_> =
+        (1..=REVISION_6_GAMES).map(|id| open(ReadMode::Positioned).record(id).unwrap().bytes().to_vec()).collect();
+    to_stride(&stem, 208);
+    for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+        let headers = open(mode);
+        assert_eq!(headers.records(), REVISION_6_GAMES + 1);
+        assert_eq!(headers.games(), REVISION_6_GAMES);
+        assert_eq!(headers.file_header().unwrap().stated_record_size(), 208);
+        for (id, bytes) in (1..).zip(&before) {
+            assert_eq!(headers.record(id).unwrap().bytes(), &bytes[..], "record {id}");
+        }
+        // Every batch shape: the whole file, and windows that start and end
+        // off the span boundaries, including the short batch at the end.
+        for (first, count) in [(1, REVISION_6_GAMES), (2, 64), (60, 70), (140, 20)] {
+            let mut buf = vec![0u8; count as usize * 192];
+            let read = headers.read_records(first, count, &mut buf).unwrap();
+            assert_eq!(read, count.min(REVISION_6_GAMES - first + 1));
+            let want = before[first as usize - 1..][..read as usize].concat();
+            assert_eq!(buf[..want.len()], want[..], "{mode:?}, records {first}+{count}");
+        }
+        assert!(headers.record(REVISION_6_GAMES + 1).is_err());
+        let mapped = headers.mapped_records(1, REVISION_6_GAMES);
+        assert!(mapped.is_none(), "revision-6 records are not packed 192-byte records");
+    }
+    remove_set(&stem);
+}
+
+#[test]
+fn record_sizes_other_than_192_or_208_are_refused() {
+    with_set("rev6-bad", 1, false, |stem| {
+        to_stride(stem, 200);
+        let err = Headers::open(stem).expect_err("200-byte records");
+        assert!(err.to_string().contains("record size 200"), "{err}");
+    });
+}
+
 #[test]
 fn segment_rejects_overflowing_record_offsets() {
     with_set("overflow_offsets", 1, true, |stem| {

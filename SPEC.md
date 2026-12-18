@@ -289,6 +289,8 @@ See `docs/research/00-cbv-facts.md` (task 0.3) for the full evidence. In brief:
 15. `.cbtt`'s header middle (425 bytes in the Mega, 20 in the History sets) and the
     content of its records (no plain text in the Mega's) `[NB]`.
 16. `.cbe`'s 13 bytes after the 50-byte team name (year-like values observed) `[NB]`.
+17. The 16 bytes after the 192 of a revision-6 `.2cbh` record (Mega Database 2027;
+    observed as eight `ff` bytes and a 64-bit integer, usually 88).
 
 ## 9. What has been verified on real data (this change)
 
