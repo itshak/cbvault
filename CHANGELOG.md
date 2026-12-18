@@ -3,6 +3,9 @@
 ### Added
 - **Mega Database 2027 (2CBH revision 6).** A `.2cbh` stating 208-byte records opens; the first 192 bytes of each record are the revision-5 record. Any other record size is still refused. `twocbh::Headers::mapped_records` borrows packed 192-byte records from the mapping and returns `None` for revision 6, and every batch header reader goes through it.
 
+### Fixed
+- 2CBH quoted games with a source title, publisher or annotator (Mega Database 2027): the annotation walk and `Quotation::parse_v2` / `parse_v2_with_moves` read the three strings by their length and the ratings, result and rounds after them, instead of at fixed offsets that only hold when the strings are empty. Mega Database 2026 output is unchanged.
+
 ## [0.7.0] — 2026-12-16 — ChessDB 0.5.0, GigaChess 0.6.0 and Annotations search
 
 ### Breaking
