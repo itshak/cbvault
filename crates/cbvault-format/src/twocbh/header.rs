@@ -77,7 +77,9 @@ impl GameHeader {
         self.b[0x08]
     }
 
-    /// The record size the file header states; [`RECORD_SIZE`] in every set observed.
+    /// The record size the file header states: [`RECORD_SIZE`] up to revision 5,
+    /// 208 in revision 6 (Mega Database 2027), whose records keep the same first
+    /// 192 bytes.
     pub fn stated_record_size(&self) -> u16 {
         le_u16(&self.b, 0x0a)
     }

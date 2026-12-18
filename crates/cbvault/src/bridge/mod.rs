@@ -1014,13 +1014,19 @@ impl<'db> Headers<'db> {
     fn fill(&mut self) -> Result<()> {
         let count = LIST_BATCH.min(self.last - self.at + 1);
         let source = self.db.header_source();
-        let (file, stride) = match &source {
-            HeaderSource::Classic(h) => (h.db_file(), 46),
-            HeaderSource::TwoCbh(h) => (h.db_file(), cbvault_format::twocbh::RECORD_SIZE),
+        let stride = match &source {
+            HeaderSource::Classic(_) => 46,
+            HeaderSource::TwoCbh(_) => cbvault_format::twocbh::RECORD_SIZE,
         };
         let bytes = count as usize * stride;
         let at = u64::from(self.at) * stride as u64;
-        let batch = match file.slice_at(at, bytes) {
+        // A revision-6 `.2cbh` is not packed 192-byte records, so only
+        // `mapped_records` may borrow its mapping.
+        let mapped = match &source {
+            HeaderSource::Classic(h) => h.db_file().slice_at(at, bytes),
+            HeaderSource::TwoCbh(h) => h.mapped_records(self.at, count),
+        };
+        let batch = match mapped {
             Some(slice) => Records::Mapped(slice),
             None => {
                 let mut owned = match std::mem::take(&mut self.batch) {
@@ -1319,6 +1325,42 @@ impl Database {
         let game = cbvault_format::twocbh::moves::GameMoves::from_record(&self.members.moves, frame)?;
         buf.walk_v2(header.id(), header.moves_offset(), &game)?;
         walk::resolve_names_v2(header, &t.entities, buf)
+    }
+
+    /// Game `id`'s header and main line in `buf`, without resolving its names
+    /// or reading its annotations: [`Database::game`] for a caller that reads
+    /// many games and shows none of them, such as a position search. On a 2CBH
+    /// set the names are five `.2lid` lookups per game, which on a database
+    /// larger than the page cache cost more than the moves themselves. The
+    /// names in the returned [`GameRef`] are empty.
+    pub fn game_moves<'a>(&'a self, id: u32, buf: &'a mut GameBuf) -> Result<GameRef<'a>> {
+        let header = self.header_ref(id)?;
+        let at = self.move_offset(&header)?;
+        // Same scratch handling as `game_with_header`: restore the buffer on
+        // success and on ordinary error.
+        let mut record = std::mem::take(&mut buf.move_scratch);
+        let decoded = (|| -> Result<()> {
+            match &self.backend {
+                Backend::Classic(_) => {
+                    let bytes = convert::move_record(self.moves()?, at, &mut record)?;
+                    let game = GameMoves::parse(&self.members.moves, bytes)?;
+                    buf.walk(id, at, &game)
+                }
+                Backend::TwoCbh(_) => {
+                    let seg = self.moves_segment()?;
+                    let frame = match seg.mapped_record_view(at)? {
+                        Some(frame) => frame,
+                        None => seg.record_view_into(at, &mut record)?,
+                    };
+                    let game = cbvault_format::twocbh::moves::GameMoves::from_record(&self.members.moves, frame)?;
+                    buf.walk_v2(id, at, &game)
+                }
+            }
+        })();
+        buf.move_scratch = record;
+        decoded?;
+        walk::clear_names(buf);
+        buf.view(id, header, self, false)
     }
 
     /// Exports game `id` as a PGN string, using `buf`'s annotation preference.
@@ -1691,7 +1733,7 @@ impl Database {
         let len = (count as usize)
             .checked_mul(RECORD_SIZE)
             .ok_or_else(|| Error::corrupt(headers.path(), offset, "v2 header batch too large"))?;
-        let data = if let Some(mapped) = headers.db_file().slice_at(offset, len) {
+        let data = if let Some(mapped) = headers.mapped_records(first, count) {
             mapped
         } else {
             scratch.resize(len, 0);

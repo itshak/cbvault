@@ -1,0 +1,26 @@
+# Tasks
+
+## 1. Evidence
+- [x] 1.1 Inspect the Mega Database 2027 `.2cbh`, `.2cbg`, `.2cba` and `.2lid` headers against Mega Database 2026
+- [x] 1.2 Dump every quotation of both sets at the fixed and the annotator-relative offsets; cross-check the quoted games present in both (`design.md`)
+- [x] 1.3 Run the `main` and the new quotation decoders side by side over both whole sets: Mega Database 2026, 19,629 quotations, identical headers and moves; Mega Database 2027, 249,634 decoded by the new decoder, 20,324 by the old one
+
+## 2. Headers
+- [x] 2.1 Accept a stated record size of 192 or 208; refuse any other with a typed error
+- [x] 2.2 Read the first 192 bytes of each revision-6 record, singly and in batches (mapped: one copy; positioned: 64 records per read)
+- [x] 2.3 Add `Headers::mapped_records`; route the bridge header windows, the verifier and the parallel PGN export through it
+
+## 3. Quotations
+- [x] 3.1 Read the source title, publisher and annotator by length in the `.2cba` walk
+- [x] 3.2 Read the ratings, result and rounds after the annotator in `Quotation::parse_v2`, and skip the self-sized block by its length in `parse_v2_with_moves`
+
+## 4. Tests
+- [x] 4.1 Format: revision-6 records equal revision-5 records, mapped and positioned, across span boundaries and at the end of the file; other sizes refused
+- [x] 4.2 Bridge: list, count, game, verify and PGN export of the same set as revision 5 and 6 are equal, mapped and positioned
+- [x] 4.3 Quotations: empty and filled strings decode to the same header, board, moves and PGN text; a truncated quotation keeps its names
+- [x] 4.4 Each new test fails with its fix reverted (stride guard, span offset)
+
+## 5. Docs
+- [x] 5.1 `docs/format-spec-2cbh.md`, corrected quotation row in `docs/research/2cbh-after-mit-facts.md`, unknowns in `SPEC.md`
+- [x] 5.2 `docs/provenance.md`, `CHANGELOG.md`
+- [x] 5.3 `openspec validate read-2cbh-revision-6 --strict`

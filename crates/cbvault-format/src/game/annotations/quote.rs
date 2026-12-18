@@ -130,8 +130,35 @@ pub struct QuotedGame {
     pub moves: Vec<[u8; 5]>,
 }
 
-/// A 2CBH quotation's header and cursor position immediately after `event`.
-fn parse_v2_header_and_cursor(data: &[u8]) -> Option<(Quotation, usize)> {
+/// Bytes from the end of the event to the quoted game's source title. The
+/// date (4 bytes) and the event's type byte are the first of them.
+const V2_BEFORE_SOURCE: usize = 12;
+/// Bytes between the publisher and the annotator.
+const V2_BEFORE_ANNOTATOR: usize = 10;
+/// Fixed bytes after the annotator, before the self-sized block: the ratings
+/// at 0 and 2, the result at 6, the round at 15 and the subround at 16.
+const V2_AFTER_ANNOTATOR: usize = 25;
+
+/// One of a 2CBH quotation's strings at `*i`: a length byte, then that many
+/// bytes, the last usually a NUL, which is dropped.
+fn v2_string<'a>(data: &'a [u8], i: &mut usize) -> Option<&'a [u8]> {
+    let len = usize::from(*data.get(*i)?);
+    let s = data.get(*i + 1..(*i + 1).checked_add(len)?)?;
+    *i += 1 + len;
+    Some(s.strip_suffix(b"\0").unwrap_or(s))
+}
+
+/// A 2CBH quotation's header and the offset of its self-sized block, `None`
+/// when the quotation ends before its annotator.
+///
+/// After the event come the date, the event type and further fixed bytes, then
+/// the quoted game's source title and publisher, ten bytes, and its annotator:
+/// three strings with a one-byte length that counts the NUL. Mega Database
+/// 2026 leaves all three empty (`01 00`), so its ratings, result and rounds sit
+/// at a fixed distance from the event; Mega Database 2027 fills them
+/// (`CBM 059`, `ChessBase`, `Kasparov,Garry`), and those fields follow the
+/// annotator instead. The source title, publisher and annotator are skipped.
+fn parse_v2_header_and_cursor(data: &[u8]) -> Option<(Quotation, Option<usize>)> {
     // Real 2CBH quotations start `[1, 1]` or `[1, 2]`; ordinary metadata
     // shares the `[1, 1]` prefix but carries no player names (games
     // 773687, 831403), so the names decide.
@@ -139,31 +166,38 @@ fn parse_v2_header_and_cursor(data: &[u8]) -> Option<(Quotation, usize)> {
         return None;
     }
     let mut i = 10; // skip 10-byte prefix
-    let mut get_str = |b: &[u8]| -> Option<String> {
-        let l = *b.get(i)? as usize;
-        i += 1;
-        let s = b.get(i..i + l)?;
-        i += l;
-        let trimmed = s.strip_suffix(b"\0").unwrap_or(s);
-        Some(decode(trimmed))
-    };
-    let white_last = get_str(data)?;
-    let white_first = get_str(data)?;
-    let black_last = get_str(data)?;
-    let black_first = get_str(data)?;
+    let mut get_str = || v2_string(data, &mut i).map(decode);
+    let white_last = get_str()?;
+    let white_first = get_str()?;
+    let black_last = get_str()?;
+    let black_first = get_str()?;
     if white_last.is_empty() && black_last.is_empty() {
         return None;
     }
-    let site = get_str(data)?;
-    let event = get_str(data)?;
+    let site = get_str()?;
+    let event = get_str()?;
     let date_bytes: [u8; 4] = data.get(i..i + 4)?.try_into().ok()?;
     let date = i32::from_le_bytes(date_bytes);
     let kind = *data.get(i + 4).unwrap_or(&0);
-    let white_elo = data.get(i + 28..i + 30).and_then(|b| b.try_into().ok()).map(u16::from_le_bytes).unwrap_or(0);
-    let black_elo = data.get(i + 30..i + 32).and_then(|b| b.try_into().ok()).map(u16::from_le_bytes).unwrap_or(0);
-    let result_byte = *data.get(i + 34).unwrap_or(&3);
-    let round = *data.get(i + 43).unwrap_or(&0);
-    let subround = *data.get(i + 44).unwrap_or(&0) as i8;
+    // A quotation cut short before its annotator keeps the fields it has
+    // (names, event, date) and reports the rest as unknown, as before.
+    let after_annotator = (|| {
+        let mut j = i.checked_add(V2_BEFORE_SOURCE)?;
+        v2_string(data, &mut j)?;
+        v2_string(data, &mut j)?;
+        j = j.checked_add(V2_BEFORE_ANNOTATOR)?;
+        v2_string(data, &mut j)?;
+        Some(j)
+    })();
+    let at = |offset: usize| after_annotator?.checked_add(offset);
+    let u16_at =
+        |offset| at(offset).and_then(|o| data.get(o..o.checked_add(2)?)).map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let u8_at = |offset| at(offset).and_then(|o| data.get(o).copied());
+    let white_elo = u16_at(0).unwrap_or(0);
+    let black_elo = u16_at(2).unwrap_or(0);
+    let result_byte = u8_at(6).unwrap_or(3);
+    let round = u8_at(15).unwrap_or(0);
+    let subround = u8_at(16).unwrap_or(0) as i8;
     let result = match result_byte {
         0 => 0, // 0-1
         1 => 1, // draw (1/2-1/2)
@@ -183,7 +217,7 @@ fn parse_v2_header_and_cursor(data: &[u8]) -> Option<(Quotation, usize)> {
             result,
             eco: Eco::None,
         },
-        i,
+        at(V2_AFTER_ANNOTATOR),
     ))
 }
 
@@ -196,18 +230,15 @@ impl Quotation {
     /// Parses a native 2CBH `0x13` quotation together with its optional 64-byte
     /// setup board and 5-byte quoted move records.
     pub fn parse_v2_with_moves(data: &[u8]) -> Option<QuotedGame> {
-        let (header, after_event) = parse_v2_header_and_cursor(data)?;
-        let mut p = after_event.checked_add(53 + 8 + 18 + 5)?;
+        let (header, block) = parse_v2_header_and_cursor(data)?;
         let len_i32 = |pos: usize| -> Option<usize> {
             let b: [u8; 4] = data.get(pos..pos.checked_add(4)?)?.try_into().ok()?;
             usize::try_from(i32::from_le_bytes(b)).ok()
         };
-        let l1 = len_i32(p)?;
-        p = p.checked_add(4)?.checked_add(l1)?.checked_add(5)?;
-        let l2 = len_i32(p)?;
-        p = p.checked_add(4)?.checked_add(l2)?.checked_add(18)?;
-        let sl = len_i32(p)?;
-        p = p.checked_add(4)?.checked_add(sl)?;
+        // A block that states its own length (teams, ratings and more; its
+        // inner layout differs between Mega Database 2026 and 2027).
+        let block = block?;
+        let mut p = block.checked_add(4)?.checked_add(len_i32(block)?)?;
         let flag = *data.get(p)?;
         p += 1;
         let (setup_board, setup_state) = match flag {
@@ -459,23 +490,36 @@ mod tests {
         assert!(Quotation::parse_classic(&[]).is_none());
     }
 
-    #[test]
-    fn v2_quotation_with_setup_board_and_moves_decodes() {
+    /// A 2CBH quotation in the shape real records use: the names, event and
+    /// site, the date and type byte, the quoted game's source title,
+    /// publisher and annotator (empty in Mega Database 2026, filled in 2027),
+    /// the ratings, result and rounds, a self-sized block, and a set-up board
+    /// with two quoted moves.
+    fn v2(source: &str, publisher: &str, annotator: &str) -> Vec<u8> {
+        let string = |d: &mut Vec<u8>, s: &str| {
+            d.push(s.len() as u8 + 1);
+            d.extend_from_slice(s.as_bytes());
+            d.push(0);
+        };
         let mut d = vec![1, 2, 0, 0, 0, 0, 0, 0, 0, 0];
         for s in ["Kasparov", "Garry", "Sveshnikov", "Evgeny", "Podolsk", "Match"] {
-            d.push(s.len() as u8);
-            d.extend_from_slice(s.as_bytes());
+            string(&mut d, s);
         }
         d.extend_from_slice(&(1996i32 << 9).to_le_bytes());
-        d.extend_from_slice(&[0u8; 49]); // rest of 53-byte fixed block
-        d.extend_from_slice(&[0u8; 8 + 18 + 5]);
-        d.extend_from_slice(&4i32.to_le_bytes());
-        d.extend_from_slice(b"FIDE");
-        d.extend_from_slice(&[0u8; 5]);
-        d.extend_from_slice(&4i32.to_le_bytes());
-        d.extend_from_slice(b"FIDE");
-        d.extend_from_slice(&[0u8; 18]);
-        d.extend_from_slice(&0i32.to_le_bytes()); // sl
+        d.extend_from_slice(&[0x05, 0, 0, 0, 0, 0, 0, 0]); // type byte, then unknown
+        string(&mut d, source);
+        string(&mut d, publisher);
+        d.extend_from_slice(&[0u8; 10]);
+        string(&mut d, annotator);
+        let mut fields = [0u8; 25];
+        fields[0..2].copy_from_slice(&2785u16.to_le_bytes()); // white's rating
+        fields[2..4].copy_from_slice(&2560u16.to_le_bytes()); // black's rating
+        fields[6] = 2; // 1-0
+        fields[15] = 3; // round
+        fields[16] = 1; // subround
+        d.extend_from_slice(&fields);
+        d.extend_from_slice(&6i32.to_le_bytes());
+        d.extend_from_slice(b"FIDE\0\0");
         d.push(0x00); // setup board flag
         let mut board = [0u8; 64];
         board[0] = 0x05;
@@ -484,12 +528,40 @@ mod tests {
         d.extend_from_slice(&[0x0f; 13]);
         d.extend_from_slice(&2i32.to_le_bytes());
         d.extend_from_slice(&[0x21, 0x23, 0, 0, 0, 0x16, 0x14, 0, 0, 0]);
+        d
+    }
 
-        let qg = Quotation::parse_v2_with_moves(&d).expect("quoted game with setup");
-        assert_eq!(qg.header.white.last, "Kasparov");
-        assert_eq!(qg.setup_board.unwrap()[0], 0x05);
-        assert_eq!(qg.setup_state.unwrap(), [0x0f; 13]);
-        assert_eq!(qg.moves.len(), 2);
-        assert_eq!(qg.moves[0], [0x21, 0x23, 0, 0, 0]);
+    #[test]
+    fn v2_quotation_with_setup_board_and_moves_decodes() {
+        for (source, publisher, annotator) in [("", "", ""), ("CBM 059", "ChessBase", "Kasparov,Garry")] {
+            let qg = Quotation::parse_v2_with_moves(&v2(source, publisher, annotator)).expect(annotator);
+            let q = &qg.header;
+            assert_eq!((q.white.last.as_str(), q.black.last.as_str()), ("Kasparov", "Sveshnikov"), "{annotator:?}");
+            assert_eq!(
+                (q.white.elo, q.black.elo, q.result, q.round, q.subround),
+                (2785, 2560, 2, 3, 1),
+                "{annotator:?}"
+            );
+            assert_eq!((q.date.year(), q.kind), (1996, 0x05));
+            assert_eq!(qg.setup_board.unwrap()[0], 0x05);
+            assert_eq!(qg.setup_state.unwrap(), [0x0f; 13]);
+            assert_eq!(qg.moves, [[0x21, 0x23, 0, 0, 0], [0x16, 0x14, 0, 0, 0]]);
+            assert_eq!(Quotation::parse_v2(&v2(source, publisher, annotator)).as_ref(), Some(q));
+            // The PGN text does not depend on the source, publisher or annotator.
+            assert_eq!(q.chessbase_text(), "1-0 Kasparov,G (2785)-Sveshnikov,E (2560) Match Podolsk 1996 (3.1)");
+        }
+    }
+
+    #[test]
+    fn v2_quotation_cut_short_keeps_its_names() {
+        let full = v2("CBM 059", "ChessBase", "Kasparov,Garry");
+        // Cut inside the annotator (the 127 bytes after it, plus three): the
+        // names and date stay, the fields after the annotator are unknown, and
+        // there are no moves to read.
+        let cut = &full[..full.len() - 130];
+        let q = Quotation::parse_v2(cut).expect("names and date");
+        assert_eq!((q.white.last.as_str(), q.date.year()), ("Kasparov", 1996));
+        assert_eq!((q.white.elo, q.result, q.round), (0, 3, 0));
+        assert!(Quotation::parse_v2_with_moves(cut).is_none());
     }
 }

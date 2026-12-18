@@ -157,7 +157,7 @@ All `.2cba` records carry outer framing tag `0x2000`. Content holds contiguous a
 | `0x04` | Colored Squares | `u32 LE` count $N$, then $N/2$ pairs of `(u8 color, u8 square)` | Display metadata / GUI shapes |
 | `0x05` | Colored Arrows | `u32 LE` count $N$, then $N/3$ triples of `(u8 color, u8 from, u8 to)` | Display metadata / GUI shapes |
 | `0x07` | Time Spent | 4 bytes reserved, then `[u8 sec, u8 min, u8 hr]` | Move clock timing |
-| `0x13` | Game Quotation | 6 length-prefixed strings, 35-byte binary block, 2 rating strings, 29-byte start block, 5-byte moves stream | Formatted comment: `Result White - Black (Elo) Event` |
+| `0x13` | Game Quotation | 6 length-prefixed strings, 35-byte binary block, 2 rating strings, 29-byte start block, 5-byte moves stream. **Corrected** (`read-2cbh-revision-6`): after the six strings, 12 fixed bytes, the source title, publisher, 10 bytes and annotator (one-byte-length strings, empty in Mega Database 2026), 25 fixed bytes with the ratings, result and rounds, a self-sized block, the set-up flag and the moves; see `docs/format-spec-2cbh.md` | Formatted comment: `Result White - Black (Elo) Event` |
 | `0x16` | White Clock | `u32 LE` centiseconds | Position clock tag |
 | `0x17` | Black Clock | `u32 LE` centiseconds | Position clock tag |
 | `0x21` | Engine Evaluation | 3 signed `i16 LE` words: `[score, kind, depth]` | Engine evaluation comment |

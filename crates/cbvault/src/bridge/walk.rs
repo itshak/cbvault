@@ -725,6 +725,17 @@ pub fn resolve_names(header: &GameHeaderRef<'_>, entities: &Entities, buf: &mut 
     Ok(())
 }
 
+/// Empties the names a previous read left in `buf`, for a read that does not
+/// resolve them ([`super::Database::game_moves`]).
+pub(crate) fn clear_names(buf: &mut GameBuf) {
+    buf.white.clear();
+    buf.black.clear();
+    buf.event.clear();
+    buf.site.clear();
+    buf.annotator.clear();
+    buf.source.clear();
+}
+
 /// Resolves 2CBH entity names from `.2lid` into `buf`.
 pub fn resolve_names_v2(
     header: &cbvault_format::twocbh::GameHeader,

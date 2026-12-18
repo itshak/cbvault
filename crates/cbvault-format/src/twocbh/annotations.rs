@@ -292,6 +292,12 @@ impl<'a> ContentReader<'a> {
         Ok(i32::from_le_bytes(b.try_into().unwrap()))
     }
 
+    /// A string with a one-byte length in front (the length counts its NUL).
+    fn short_string(&mut self) -> Result<&'a [u8]> {
+        let n = self.take(1)?[0] as usize;
+        self.take(n)
+    }
+
     fn len_val(&mut self) -> Result<usize> {
         let v = self.i32_val()?;
         usize::try_from(v).map_err(|_| self.bad("negative length in annotation"))
@@ -376,22 +382,27 @@ fn parse_annotation<'a>(content: &'a [u8], offset: &mut usize, t: u16) -> Result
             let start = r.offset;
             if r.content.get(r.offset) == Some(&1) {
                 r.take(10)?;
+                // White and black (last name, first name), place and event:
+                // six strings with a one-byte length that counts the NUL.
                 for _ in 0..6 {
-                    let sl = r.take(1)?[0] as usize;
-                    r.take(sl)?;
+                    r.short_string()?;
                 }
-                r.take(53)?;
-                r.take(8)?;
-                r.take(18)?;
-                r.take(5)?;
-                let l1 = r.len_val()?;
-                r.take(l1)?;
-                r.take(5)?;
-                let l2 = r.len_val()?;
-                r.take(l2)?;
-                r.take(18)?;
-                let sl = r.len_val()?;
-                r.take(sl)?;
+                r.take(12)?;
+                // The quoted game's source title and publisher, and after ten
+                // fixed bytes its annotator: one-byte-length strings again.
+                // Mega Database 2026 leaves all three empty (`01 00`), which is
+                // where the fixed 53 bytes this block used to be read as came
+                // from; Mega Database 2027 fills them (`CBM 059`, `ChessBase`,
+                // `Kasparov,Garry`).
+                r.short_string()?;
+                r.short_string()?;
+                r.take(10)?;
+                r.short_string()?;
+                r.take(25)?;
+                // A block that states its own length (teams, ratings and more;
+                // its inner layout differs between the two revisions).
+                let block = r.len_val()?;
+                r.take(block)?;
                 match r.take(1)?[0] {
                     0x01 => {
                         r.take(2)?;
@@ -399,10 +410,7 @@ fn parse_annotation<'a>(content: &'a [u8], offset: &mut usize, t: u16) -> Result
                     0x00 => {
                         r.take(64 + 13)?;
                     }
-                    other => {
-                        let _ = other;
-                        return Err(r.bad("unsupported 2CBA quoted-game position flag"));
-                    }
+                    _ => return Err(r.bad("unsupported 2CBA quoted-game position flag")),
                 }
                 let move_count = r.len_val()?;
                 let bytes = move_count.checked_mul(5).ok_or_else(|| r.bad("quoted-game move count overflow"))?;
@@ -678,5 +686,54 @@ mod tests {
         assert_eq!(items[0].annotation.kind(), crate::game::annotations::Kind::TimeSpent);
         assert_eq!(items[1].annotation.kind(), crate::game::annotations::Kind::Evaluations);
         assert_eq!(items[2].annotation.kind(), crate::game::annotations::Kind::Quotation);
+    }
+
+    /// A quoted game in the shape real 2CBA records use (marker byte 1),
+    /// with the source title, publisher and annotator given as one-byte-length
+    /// strings: empty in Mega Database 2026, filled in Mega Database 2027.
+    fn quotation(source: &str, publisher: &str, annotator: &str) -> Vec<u8> {
+        let short = |v: &mut Vec<u8>, s: &str| {
+            v.push(s.len() as u8 + 1);
+            v.extend_from_slice(s.as_bytes());
+            v.push(0);
+        };
+        let mut v = 0x13u16.to_le_bytes().to_vec();
+        v.extend([1, 1, 0, 0, 0, 1, 0, 0, 0, 0]);
+        for s in ["Rosanes", "Jacob", "Anderssen", "Adolf", "Breslau", "Breslau"] {
+            short(&mut v, s);
+        }
+        v.extend([0x00, 0x8c, 0x0e, 0x00, 0x01, 0x00, 0x35, 0x00, 0x00, 0x00, 0x01, 0x00]);
+        short(&mut v, source);
+        short(&mut v, publisher);
+        v.extend([0x01, 0x9b, 0x0f, 0x00, 0x01, 0x9b, 0x0f, 0x00, 0x01, 0x01]);
+        short(&mut v, annotator);
+        v.extend([0u8; 25]);
+        // The self-sized block, the position flag and its two bytes, no moves,
+        // and the four zero bytes that may close the item.
+        v.extend(66i32.to_le_bytes());
+        v.extend([0x5au8; 66]);
+        v.extend([1, 0, 0]);
+        v.extend(0i32.to_le_bytes());
+        v.extend([0u8; 4]);
+        v
+    }
+
+    #[test]
+    fn quotations_with_empty_or_filled_source_and_annotator() {
+        for (source, publisher, annotator) in [("", "", ""), ("CBM 059", "ChessBase", "Kasparov,Garry")] {
+            let mut body = Vec::new();
+            body.extend(5i32.to_le_bytes());
+            body.extend(2i32.to_le_bytes());
+            body.extend(quotation(source, publisher, annotator));
+            body.extend(0x03u16.to_le_bytes());
+            body.extend([1u8, 0, 0]);
+            body.extend(END_MARKER.to_le_bytes());
+            let raw = record_with_tag(ANNOTATION_TAG, body.len() as u32, 0, &body);
+            let ann = Annotations::parse(Path::new("quotation.2cba"), &raw).unwrap();
+            let items: Vec<_> = ann.iter_items().collect::<Result<_>>().expect(annotator);
+            assert_eq!(items.len(), 2, "{annotator:?}");
+            assert_eq!(items[0].annotation.kind(), crate::game::annotations::Kind::Quotation);
+            assert_eq!(items[1].annotation.kind(), crate::game::annotations::Kind::Symbols);
+        }
     }
 }

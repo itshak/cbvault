@@ -124,6 +124,7 @@ State: `planned` until the porting task lands; then `ported`/`ported (chess swap
 | `.cbv`/`.cbz` container layout, DES-CBZ scheme | File inspection of the local archive + `uncbv` outputs | `docs/research/00-cbv-facts.md` (0.3) |
 | Real-database behaviours (holes, `.ini`, dual-format pairs) | Our own measurements on local assets | `docs/research/01-real-database-report.md` (0.4, 0.8) |
 | Byte-order/codepage behaviours of old databases | Public discussions, our measurements | `SPEC.md` (2.4) |
+| 2CBH revision 6 (208-byte `.2cbh` records) and quoted games' source title, publisher and annotator | Our own byte inspection of the local Mega Database 2026 and 2027; quotation fields cross-checked between the two editions. No third-party reader consulted | `docs/format-spec-2cbh.md`, `openspec/changes/read-2cbh-revision-6/design.md` |
 
 ### Oracle-only tooling
 
