@@ -3,7 +3,7 @@
 ## 1. Evidence
 - [x] 1.1 Inspect the Mega Database 2027 `.2cbh`, `.2cbg`, `.2cba` and `.2lid` headers against Mega Database 2026
 - [x] 1.2 Dump every quotation of both sets at the fixed and the annotator-relative offsets; cross-check the quoted games present in both (`design.md`)
-- [x] 1.3 Run the `main` and the new quotation decoders side by side over both whole sets: Mega Database 2026, 19,629 quotations, identical headers and moves; Mega Database 2027, 249,634 decoded by the new decoder, 20,324 by the old one
+- [x] 1.3 Run the `main` and revised quotation decoders on the same payloads in both sets and distinguish all walked `0x13` items, marker `1`, recognized headers, and decoded move payloads ([counts and limits](design.md#quotation-counts))
 
 ## 2. Headers
 - [x] 2.1 Accept a stated record size of 192 or 208; refuse any other with a typed error

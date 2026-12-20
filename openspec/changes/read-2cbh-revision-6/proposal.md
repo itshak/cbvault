@@ -37,8 +37,9 @@ None.
 
 ## Impact
 
-Revision-5 sets read exactly as before: every Mega Database 2026 quotation has
-the three strings empty, so the new reads land on the same bytes. Additive
-public item: `twocbh::Headers::mapped_records`. The error text for an
+For the Mega Database 2026 quotations observed in the contributor run,
+the three strings are empty and the revised decoder reads the same fields as
+before (see [counts and limits](design.md#quotation-counts)). Additive public
+item: `twocbh::Headers::mapped_records`. The error text for an
 unsupported record size changes. The trailing 16 bytes of a revision-6 record
 and the inner layout of the quotation's self-sized block stay uninterpreted.

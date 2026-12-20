@@ -9,27 +9,44 @@ committed; the tests use generated fixtures.
   offset; the remaining 16 were observed as eight `ff` bytes and a
   little-endian 64-bit integer, usually 88. `.2cbg` states version 6 with
   unchanged framing; `.2cba` and `.2lid` open unchanged.
-- Quotations (`0x13`, every one with a `1` marker): after the event come 12
-  bytes (the date and the event type first), the source title, the publisher,
-  10 bytes, the annotator, and 25 bytes holding the ratings (0, 2), the result
-  (6), the round (15) and the subround (16). The three strings have a one-byte
-  length that counts the NUL. A block that states its own length follows, then
-  the set-up flag.
-- All 19,725 quotations in Mega Database 2026 have the three strings empty
-  (`01 00`), which puts the ratings 28 bytes after the event, where the
-  existing decoder reads them, and the block length 53 bytes after it, where
-  the fixed reads summed to.
-- In Mega Database 2027, 229,457 of 249,793 quotations fill at least one string.
-  Read at the old fixed offsets, none has a plausible rating pair and result;
-  read after the annotator, 229,449 do (the other eight carry ratings such as
-  100 or 221). Of 2,706 quoted games with filled strings that also appear in
-  Mega Database 2026 (same players, date and event type), 2,273 agree on every
-  field with the 2026 copy at the new offsets and none at the old ones; the
-  rest differ in round or result only (several games of a match share the
-  key) or in a corrected rating.
-- Over both whole sets the old and new `parse_v2_with_moves` agree on every
-  2026 quotation, and the new one decodes the 2027 quotations the old one
-  could not: see the counts in `tasks.md`.
+- Quotations (`0x13`): after the event come 12 bytes (the date and event
+  type first), the source title, the publisher, 10 bytes, the annotator, and
+  25 bytes holding the ratings (0, 2), result (6), round (15) and subround
+  (16). The three strings have a one-byte length that counts the NUL. A
+  block that states its own length follows, then the set-up flag. Empty
+  strings (`01 00`) put the ratings and block length at the old fixed offsets
+  (28 and 53 bytes after the event); filled strings shift both.
+- A contributor run of whole-set `cbvault verify` on the licensed Mega
+  Database 2027 (Linux x86-64, December 18, 2026, revision-6 reader at
+  `209c623`) reported 12,605,522 records, 12,603,309 games and zero failures.
+  In this check `verify` validates headers and move replay; it does not verify
+  quotation output or PGN parity against ChessBase.
+- CBVault's PGN writer uses `Quotation::parse_v2` for the quotation's text
+  label. `parse_v2_with_moves` also decodes the embedded moves and optional
+  setup position, but the PGN writer does not emit that move stream. Comparing
+  exports of the same licensed games would require an independent reference
+  export, such as one made with
+  [ChessBase's PGN export](https://help.chessbase.com/CBase/18/Eng/saving_games_in_pgn.htm).
+
+### Quotation counts
+
+One contributor run on the licensed sets (Linux x86-64, Rust 1.100.1,
+December 20, 2026, reader `ccf451b` compared with the `39bddee` decoder)
+walked game-referenced `.2cba` frames and fed the same `0x13` payloads to both
+versions of `parse_v2_with_moves`.
+
+| Set | Walked `0x13` items | With marker `1` | Marker `1` with ≥1 filled string | Recognized quotation header (either decoder) | `parse_v2_with_moves` old | `parse_v2_with_moves` new |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mega Database 2026 | 19,725 | 19,725 | 0 | 19,629 | 19,629 | 19,629 |
+| Mega Database 2027 | 249,793 | 249,793 | 229,457 | 249,634 | 20,324 | 249,634 |
+
+The marker is not sufficient to identify a quotation: the `0x13` item can
+also hold ordinary metadata. The decoders expect `[1, 1]` or `[1, 2]` and at
+least one player surname. All 19,629 recognized 2026 quotations returned the
+same header, setup and moves in both decoders. The 2027 walker stopped early
+in one annotation frame after an item error; all referenced frames opened.
+The table counts items the walker actually yielded, not annotations after an
+error. These are decoder counts, not PGN parity measurements.
 
 ## Decisions
 
