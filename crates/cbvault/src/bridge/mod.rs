@@ -1327,42 +1327,6 @@ impl Database {
         walk::resolve_names_v2(header, &t.entities, buf)
     }
 
-    /// Game `id`'s header and main line in `buf`, without resolving its names
-    /// or reading its annotations: [`Database::game`] for a caller that reads
-    /// many games and shows none of them, such as a position search. On a 2CBH
-    /// set the names are five `.2lid` lookups per game, which on a database
-    /// larger than the page cache cost more than the moves themselves. The
-    /// names in the returned [`GameRef`] are empty.
-    pub fn game_moves<'a>(&'a self, id: u32, buf: &'a mut GameBuf) -> Result<GameRef<'a>> {
-        let header = self.header_ref(id)?;
-        let at = self.move_offset(&header)?;
-        // Same scratch handling as `game_with_header`: restore the buffer on
-        // success and on ordinary error.
-        let mut record = std::mem::take(&mut buf.move_scratch);
-        let decoded = (|| -> Result<()> {
-            match &self.backend {
-                Backend::Classic(_) => {
-                    let bytes = convert::move_record(self.moves()?, at, &mut record)?;
-                    let game = GameMoves::parse(&self.members.moves, bytes)?;
-                    buf.walk(id, at, &game)
-                }
-                Backend::TwoCbh(_) => {
-                    let seg = self.moves_segment()?;
-                    let frame = match seg.mapped_record_view(at)? {
-                        Some(frame) => frame,
-                        None => seg.record_view_into(at, &mut record)?,
-                    };
-                    let game = cbvault_format::twocbh::moves::GameMoves::from_record(&self.members.moves, frame)?;
-                    buf.walk_v2(id, at, &game)
-                }
-            }
-        })();
-        buf.move_scratch = record;
-        decoded?;
-        walk::clear_names(buf);
-        buf.view(id, header, self, false)
-    }
-
     /// Exports game `id` as a PGN string, using `buf`'s annotation preference.
     pub fn game_pgn(&self, id: u32, buf: &mut GameBuf) -> Result<String> {
         self.game_pgn_with(id, buf, buf.wants_annotations())
