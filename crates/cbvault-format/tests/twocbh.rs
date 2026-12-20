@@ -364,6 +364,61 @@ fn revision_6_records_are_208_bytes_with_the_same_first_192() {
 }
 
 #[test]
+fn batch_ranges_return_only_game_records() {
+    use cbvault_format::{Error, file::ReadMode};
+    use twocbh::RECORD_SIZE;
+
+    with_set("batch-ranges", 2, false, |stem| {
+        for stride in [192, 208] {
+            if stride != 192 {
+                to_stride(stem, stride);
+            }
+            for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+                let headers = Headers::open_path_with_mode(stem.with_extension("2cbh"), mode).unwrap();
+                let first = headers.record(1).unwrap();
+                let last = headers.record(2).unwrap();
+                let mut buf = [0; RECORD_SIZE];
+                assert_eq!(headers.read_records(0, 1, &mut buf).unwrap(), 1);
+                assert_eq!(&buf, first.bytes());
+                assert_eq!(headers.read_records(2, u32::MAX, &mut buf).unwrap(), 1);
+                assert_eq!(&buf, last.bytes());
+                assert!(matches!(headers.read_records(1, 2, &mut buf), Err(Error::Corrupt { .. })));
+
+                for (id, count) in [(0, 0), (1, 0), (3, 1), (u32::MAX, u32::MAX)] {
+                    assert_eq!(headers.read_records(id, count, &mut []).unwrap(), 0, "{stride}, {mode:?}");
+                }
+                for (id, count) in [(0, 1), (1, 0), (2, 2), (3, 0), (3, 1), (2, u32::MAX)] {
+                    assert!(headers.mapped_records(id, count).is_none(), "{stride}, {mode:?}, {id}+{count}");
+                }
+                if stride == 192 && mode == ReadMode::MappedPreferred && cfg!(feature = "mmap") {
+                    assert_eq!(headers.mapped_records(2, 1), Some(last.bytes()));
+                } else {
+                    assert!(headers.mapped_records(2, 1).is_none());
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn a_truncated_revision_6_header_file_is_rejected_on_open() {
+    use cbvault_format::{Error, file::ReadMode};
+
+    with_set("rev6-truncated", 2, false, |stem| {
+        to_stride(stem, 208);
+        let path = stem.with_extension("2cbh");
+        let bytes = std::fs::read(&path).unwrap();
+        for (missing, expected_offset) in [(1, (bytes.len() - 1) as u64), (208, 0x10)] {
+            std::fs::write(&path, &bytes[..bytes.len() - missing]).unwrap();
+            for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+                assert!(matches!(Headers::open_path_with_mode(path.clone(), mode),
+                    Err(Error::Corrupt { offset, .. }) if offset == expected_offset));
+            }
+        }
+    });
+}
+
+#[test]
 fn record_sizes_other_than_192_or_208_are_refused() {
     with_set("rev6-bad", 1, false, |stem| {
         to_stride(stem, 200);
