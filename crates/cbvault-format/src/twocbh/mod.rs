@@ -8,8 +8,9 @@
 //! [`crate::game::Head`], a [`GameMoves`] and an [`Annotations`] — so a
 //! consumer above this crate does not learn which generation it was fed.
 //!
-//! **What is established, and what is not.** `.2cbh` has fixed 192-byte
-//! headers, and `.2cbg`/`.2cba` records use validated length-framed data.
+//! **What is established, and what is not.** `.2cbh` has fixed-stride
+//! headers (192 bytes in revision 5, 208 in revision 6), and `.2cbg`/`.2cba`
+//! records use validated length-framed data.
 //! [`GameMoves`] exposes the native move words and variation tokens through
 //! [`GameMoves::tokens`], with `is_decoded()` returning `true`.
 //! The higher-level `cbvault` bridge performs legal replay, game-tree
@@ -238,7 +239,9 @@ impl Headers {
         &self.path
     }
 
-    /// Reference to the underlying [`DbFile`].
+    /// Reference to the raw [`DbFile`], which is not necessarily packed into
+    /// 192-byte records (revision 6 uses 208 on disk). To read packed game
+    /// records, use [`Headers::read_records`] or [`Headers::mapped_records`].
     pub fn db_file(&self) -> &DbFile {
         &self.file
     }
@@ -256,15 +259,15 @@ impl Headers {
         self.records.saturating_sub(1)
     }
 
-    /// The `count` records from `first`, borrowed from the mapping: `None` when
-    /// the file is not mapped, the range is out of bounds, or the records are
-    /// not packed 192-byte records (revision 6). Callers fall back to
-    /// [`Headers::read_records`], which packs the first 192 bytes of each.
+    /// Borrows exactly `count` packed game records starting at the 1-based
+    /// `first`. Returns `None` for an empty or out-of-range request (including
+    /// ID 0), arithmetic overflow, an unmapped file, or a revision-6 file.
+    /// [`Headers::read_records`] can copy and pack records instead.
     pub fn mapped_records(&self, first: u32, count: u32) -> Option<&[u8]> {
-        if self.stride != RECORD_SIZE {
+        if self.stride != RECORD_SIZE || first == 0 || first.checked_add(count.checked_sub(1)?)? > self.games() {
             return None;
         }
-        let len = (count as usize).checked_mul(RECORD_SIZE)?;
+        let len = usize::try_from(count).ok()?.checked_mul(RECORD_SIZE)?;
         self.file.slice_at(u64::from(first) * RECORD_SIZE as u64, len)
     }
 
@@ -293,21 +296,29 @@ impl Headers {
         Ok(GameHeader::from_bytes(id, &b))
     }
 
-    /// The 192-byte records of `count` records from the 1-based `first` into
-    /// `buf`, which must hold `count * RECORD_SIZE` bytes; how many records
-    /// the file held, which is fewer than `count` only at the end of the file.
+    /// Copies up to `count` packed 192-byte game records starting at the
+    /// 1-based `first` into `buf`, and returns the number copied. For backward
+    /// compatibility, `first == 0` means game 1. Empty requests or a start
+    /// past the last game return `Ok(0)` without reading; overlapping requests
+    /// stop at the last game. The buffer only needs to hold the records copied.
     pub fn read_records(&self, first: u32, count: u32, buf: &mut [u8]) -> Result<u32> {
         let games = self.games();
         let first = first.max(1);
-        let count = if first > games { 0 } else { count.min(games - first + 1) };
-        let bytes = count as usize * RECORD_SIZE;
+        if count == 0 || first > games {
+            return Ok(0);
+        }
+        let count = count.min(games - first + 1);
+        let at = u64::from(first) * self.stride as u64;
+        let overflow = || Error::corrupt(&self.path, at, "header batch length or offset overflow");
+        let records = usize::try_from(count).map_err(|_| overflow())?;
+        let bytes = records.checked_mul(RECORD_SIZE).ok_or_else(overflow)?;
+        let raw_bytes = records.checked_mul(self.stride).ok_or_else(overflow)?;
         let out = buf
             .get_mut(..bytes)
             .ok_or_else(|| Error::corrupt(&self.path, 0, "the buffer is smaller than the records asked for"))?;
-        let at = u64::from(first) * self.stride as u64;
         if self.stride == RECORD_SIZE {
             self.file.read_into(at, out)?;
-        } else if let Some(mapped) = self.file.slice_at(at, count as usize * self.stride) {
+        } else if let Some(mapped) = self.file.slice_at(at, raw_bytes) {
             // Revision 6: the first 192 bytes of each record, packed into `buf`.
             pack_records(mapped, out, self.stride);
         } else {
@@ -315,7 +326,9 @@ impl Headers {
             let mut span = [0u8; REVISION_6_SPAN * REVISION_6_RECORD_SIZE];
             for (i, chunk) in out.chunks_mut(REVISION_6_SPAN * RECORD_SIZE).enumerate() {
                 let raw = &mut span[..chunk.len() / RECORD_SIZE * self.stride];
-                self.file.read_into(at + (i * REVISION_6_SPAN * self.stride) as u64, raw)?;
+                let offset =
+                    at.checked_add(i as u64 * REVISION_6_SPAN as u64 * self.stride as u64).ok_or_else(overflow)?;
+                self.file.read_into(offset, raw)?;
                 pack_records(raw, chunk, self.stride);
             }
         }
