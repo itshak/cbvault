@@ -691,7 +691,7 @@ mod tests {
     /// A quoted game in the shape real 2CBA records use (marker byte 1),
     /// with the source title, publisher and annotator given as one-byte-length
     /// strings: empty in Mega Database 2026, filled in Mega Database 2027.
-    fn quotation(source: &str, publisher: &str, annotator: &str) -> Vec<u8> {
+    fn quotation(source: &str, publisher: &str, annotator: &str, block_length: i32) -> Vec<u8> {
         let short = |v: &mut Vec<u8>, s: &str| {
             v.push(s.len() as u8 + 1);
             v.extend_from_slice(s.as_bytes());
@@ -710,7 +710,7 @@ mod tests {
         v.extend([0u8; 25]);
         // The self-sized block, the position flag and its two bytes, no moves,
         // and the four zero bytes that may close the item.
-        v.extend(66i32.to_le_bytes());
+        v.extend(block_length.to_le_bytes());
         v.extend([0x5au8; 66]);
         v.extend([1, 0, 0]);
         v.extend(0i32.to_le_bytes());
@@ -724,7 +724,7 @@ mod tests {
             let mut body = Vec::new();
             body.extend(5i32.to_le_bytes());
             body.extend(2i32.to_le_bytes());
-            body.extend(quotation(source, publisher, annotator));
+            body.extend(quotation(source, publisher, annotator, 66));
             body.extend(0x03u16.to_le_bytes());
             body.extend([1u8, 0, 0]);
             body.extend(END_MARKER.to_le_bytes());
@@ -734,6 +734,20 @@ mod tests {
             assert_eq!(items.len(), 2, "{annotator:?}");
             assert_eq!(items[0].annotation.kind(), crate::game::annotations::Kind::Quotation);
             assert_eq!(items[1].annotation.kind(), crate::game::annotations::Kind::Symbols);
+        }
+    }
+
+    #[test]
+    fn quotation_with_invalid_self_sized_block_is_corrupt() {
+        for declared in [-1, i32::MAX] {
+            let mut body = Vec::new();
+            body.extend(5i32.to_le_bytes());
+            body.extend(1i32.to_le_bytes());
+            body.extend(quotation("Example source", "Publisher", "Annotator", declared));
+            body.extend(END_MARKER.to_le_bytes());
+            let raw = record_with_tag(ANNOTATION_TAG, body.len() as u32, 0, &body);
+            let ann = Annotations::parse(Path::new("quotation.2cba"), &raw).unwrap();
+            assert!(matches!(ann.iter_items().next(), Some(Err(crate::Error::Corrupt { .. }))));
         }
     }
 }

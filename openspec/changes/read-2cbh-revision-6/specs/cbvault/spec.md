@@ -13,9 +13,13 @@ as packed 192-byte records.
 - **WHEN** a caller lists, counts, retrieves, verifies and exports the games, mapped or positioned, singly or in batches
 - **THEN** both sets give the same records, games, counts and PGN bytes
 
-#### Scenario: Unsupported record size
-- **WHEN** the file header states a record size other than 192 or 208
-- **THEN** opening fails with a typed error naming the stated size
+#### Scenario: Empty, zero-based or out-of-range batch requests
+- **WHEN** the requested game range is empty, starts at ID 0, or extends beyond the last game
+- **THEN** `mapped_records` returns `None`; `read_records` treats ID 0 as game 1, copies only the available records, and returns `Ok(0)` without reading if there are none
+
+#### Scenario: Unsupported record size or truncated file
+- **WHEN** the file header states a record size other than 192 or 208, or the file length does not match the declared record size and count
+- **THEN** opening fails with a typed corruption error
 
 ### Requirement: 2CBH quoted-game source, publisher and annotator
 
@@ -28,6 +32,14 @@ the following block by its stated length.
 - **GIVEN** the same quoted game stored with the three strings empty (Mega Database 2026) and filled (Mega Database 2027)
 - **WHEN** the annotations are iterated and the quotation is decoded
 - **THEN** both give the same players, event, date, ratings, result, rounds, set-up board and moves, and the same PGN text
+
+#### Scenario: A filled quotation is followed by another annotation
+- **WHEN** a filled quotation is immediately followed by text on the same move
+- **THEN** sequential and parallel PGN export retain both the quotation text and the following annotation, and native text search finds that annotation in either read mode
+
+#### Scenario: Invalid quotation block length
+- **WHEN** a quotation's declared block length is negative or exceeds the available bytes
+- **THEN** the 2CBA walker reports a typed corruption error and `Quotation::parse_v2_with_moves` returns `None`
 
 #### Scenario: Truncated quotation
 - **WHEN** a quotation ends before its annotator

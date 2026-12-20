@@ -258,6 +258,71 @@ pub fn annotations(blocks: &[(i32, Vec<Vec<u8>>)]) -> Vec<u8> {
     v
 }
 
+/// Main-line text immediately after the quotation in [`quotation_batch_fixture`].
+pub const QUOTATION_FOLLOWUP: &str = "The quoted line was a useful comparison.";
+/// The annotation is in a later batch (batch size 2), not the first game.
+pub const QUOTATION_GAME_ID: u32 = 4;
+/// Enough games for four batches of two and three workers.
+pub const QUOTATION_BATCH_GAMES: u32 = 8;
+
+/// The same games as revision 5 or 6, with a filled quotation followed by a
+/// text annotation at the same move. Names and game data are synthetic.
+pub fn quotation_batch_fixture(name: &str, revision6: bool) -> TempDb {
+    let db = TempDb::create(name);
+    let mut builder = Builder::new();
+    let event = builder.tournament("Practice match", "Test City", 19960210);
+    let white = builder.player("White", "Sample");
+    let black = builder.player("Black", "Sample");
+
+    fn short(bytes: &mut Vec<u8>, text: &str) {
+        bytes.push(u8::try_from(text.len() + 1).unwrap());
+        bytes.extend_from_slice(text.as_bytes());
+        bytes.push(0);
+    }
+    let mut quote = 0x13u16.to_le_bytes().to_vec();
+    quote.extend([1, 1, 0, 0, 0, 1, 0, 0, 0, 0]);
+    for text in ["QuotedWhite", "A", "QuotedBlack", "B", "Test City", "Practice match"] {
+        short(&mut quote, text);
+    }
+    quote.extend((1995i32 << 9).to_le_bytes());
+    quote.extend([0; 8]);
+    short(&mut quote, "Example source");
+    short(&mut quote, "Example publisher");
+    quote.extend([0; 10]);
+    short(&mut quote, "Example annotator");
+    let mut fields = [0; 25];
+    fields[6] = 2; // 1-0
+    quote.extend(fields);
+    quote.extend(6i32.to_le_bytes());
+    quote.extend([0x5a; 6]);
+    quote.extend([1, 0, 0]); // standard position
+    quote.extend(0i32.to_le_bytes()); // no quoted moves
+    quote.extend([0; 4]); // end of quotation item
+    let notes = builder.annotations(&annotations(&[(0, vec![quote, text_annotation(false, 0, QUOTATION_FOLLOWUP)])]));
+
+    let lines = ["a2a3", "b2b3", "c2c3", "e2e4 c7c5 c2c3", "d2d4", "f2f3", "g2g3", "h2h3"];
+    for (id, line) in (1..=QUOTATION_BATCH_GAMES).zip(lines) {
+        let moves = builder.moves(1, &words(&mut Board::startpos(), line));
+        let record = if id == QUOTATION_GAME_ID { builder.annotated_game(moves, notes) } else { builder.game(moves) };
+        let (first, second) = if id % 2 == 1 { (white, black) } else { (black, white) };
+        set_entities(record, first, second, event);
+    }
+    builder.write_to(&db);
+    if revision6 {
+        let mut headers = std::fs::read(db.path(".2cbh")).unwrap();
+        headers[0x0a..0x0c].copy_from_slice(&208u16.to_le_bytes());
+        headers[0x0d] = 6;
+        let mut expanded = Vec::new();
+        for record in headers.as_chunks::<192>().0 {
+            expanded.extend_from_slice(record);
+            expanded.extend((-1i64).to_le_bytes());
+            expanded.extend(88u64.to_le_bytes());
+        }
+        db.write(".2cbh", &expanded);
+    }
+    db
+}
+
 /// A text annotation: after the move, or before it; `language` as 0 = neutral, 1 = English.
 pub fn text_annotation(before: bool, language: u16, text: &str) -> Vec<u8> {
     let mut v = (if before { 0x82u16 } else { 0x02 }).to_le_bytes().to_vec();

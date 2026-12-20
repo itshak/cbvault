@@ -495,7 +495,7 @@ mod tests {
     /// publisher and annotator (empty in Mega Database 2026, filled in 2027),
     /// the ratings, result and rounds, a self-sized block, and a set-up board
     /// with two quoted moves.
-    fn v2(source: &str, publisher: &str, annotator: &str) -> Vec<u8> {
+    fn v2(source: &str, publisher: &str, annotator: &str, block_length: i32) -> Vec<u8> {
         let string = |d: &mut Vec<u8>, s: &str| {
             d.push(s.len() as u8 + 1);
             d.extend_from_slice(s.as_bytes());
@@ -518,7 +518,7 @@ mod tests {
         fields[15] = 3; // round
         fields[16] = 1; // subround
         d.extend_from_slice(&fields);
-        d.extend_from_slice(&6i32.to_le_bytes());
+        d.extend_from_slice(&block_length.to_le_bytes());
         d.extend_from_slice(b"FIDE\0\0");
         d.push(0x00); // setup board flag
         let mut board = [0u8; 64];
@@ -534,7 +534,8 @@ mod tests {
     #[test]
     fn v2_quotation_with_setup_board_and_moves_decodes() {
         for (source, publisher, annotator) in [("", "", ""), ("CBM 059", "ChessBase", "Kasparov,Garry")] {
-            let qg = Quotation::parse_v2_with_moves(&v2(source, publisher, annotator)).expect(annotator);
+            let data = v2(source, publisher, annotator, 6);
+            let qg = Quotation::parse_v2_with_moves(&data).expect(annotator);
             let q = &qg.header;
             assert_eq!((q.white.last.as_str(), q.black.last.as_str()), ("Kasparov", "Sveshnikov"), "{annotator:?}");
             assert_eq!(
@@ -546,15 +547,24 @@ mod tests {
             assert_eq!(qg.setup_board.unwrap()[0], 0x05);
             assert_eq!(qg.setup_state.unwrap(), [0x0f; 13]);
             assert_eq!(qg.moves, [[0x21, 0x23, 0, 0, 0], [0x16, 0x14, 0, 0, 0]]);
-            assert_eq!(Quotation::parse_v2(&v2(source, publisher, annotator)).as_ref(), Some(q));
+            assert_eq!(Quotation::parse_v2(&data).as_ref(), Some(q));
             // The PGN text does not depend on the source, publisher or annotator.
             assert_eq!(q.chessbase_text(), "1-0 Kasparov,G (2785)-Sveshnikov,E (2560) Match Podolsk 1996 (3.1)");
         }
     }
 
     #[test]
+    fn v2_quotation_with_invalid_self_sized_block_has_no_decodable_moves() {
+        for declared in [-1, i32::MAX] {
+            let invalid = v2("Example source", "Publisher", "Annotator", declared);
+            assert!(Quotation::parse_v2(&invalid).is_some(), "the quotation header is intact");
+            assert!(Quotation::parse_v2_with_moves(&invalid).is_none(), "length {declared}");
+        }
+    }
+
+    #[test]
     fn v2_quotation_cut_short_keeps_its_names() {
-        let full = v2("CBM 059", "ChessBase", "Kasparov,Garry");
+        let full = v2("CBM 059", "ChessBase", "Kasparov,Garry", 6);
         // Cut inside the annotator (the 127 bytes after it, plus three): the
         // names and date stay, the fields after the annotator are unknown, and
         // there are no moves to read.
