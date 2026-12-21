@@ -1335,6 +1335,40 @@ impl Database {
         self.game_pgn_with_options(id, buf, want_annotations, crate::pgn::PgnOptions::default())
     }
 
+    /// Exports game `id` as a complete PGN string under an explicit [`crate::pgn::PgnExportConfig`]
+    /// (`ChessBase` default or opt-in `Canonical` powered directly by `pgnvault-driver`).
+    pub fn game_pgn_with_profile(
+        &self,
+        id: u32,
+        buf: &mut GameBuf,
+        want_annotations: bool,
+        config: crate::pgn::PgnExportConfig,
+    ) -> Result<String> {
+        config.validate().map_err(|msg| Error::corrupt(self.base(), u64::from(id), msg))?;
+        match config.profile {
+            crate::pgn::PgnExportProfile::ChessBase => self.game_pgn_with_options(
+                id,
+                buf,
+                want_annotations,
+                crate::pgn::PgnOptions { gui_tags: config.gui_tags },
+            ),
+            crate::pgn::PgnExportProfile::Canonical => {
+                let native = self
+                    .playable_record(chessdb::GameId::from(id), &chessdb::record::Cancel::default())
+                    .map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))?;
+                let bytes = crate::pgn::format_native_record_canonical(
+                    &native,
+                    want_annotations,
+                    config.strict_canonical,
+                    pgnvault_core::writer::CanonicalWriterConfig::default(),
+                )
+                .map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))?;
+                String::from_utf8(bytes)
+                    .map_err(|e| Error::corrupt(self.base(), u64::from(id), format!("canonical UTF-8: {e}")))
+            }
+        }
+    }
+
     /// Exports game `id` as a complete PGN string with explicit [`crate::pgn::PgnOptions`].
     pub fn game_pgn_with_options(
         &self,

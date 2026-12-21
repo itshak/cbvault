@@ -163,3 +163,44 @@ fn cli_info_pgn_meta_and_text_subcommands_work() {
     let pgn_text = String::from_utf8_lossy(&pgn_out.stdout);
     assert!(pgn_text.contains("[PlyCount \"2\"]"), "expected PlyCount tag: {pgn_text}");
 }
+
+#[test]
+fn cli_pgn_explicit_profiles_preserve_default_and_expose_canonical() {
+    use cbvault_fixtures::classic::{self, Builder, Tok};
+    let board = gigachess::Board::startpos();
+    let stream = classic::encode(&board, &[Tok::Mv("e2e4"), Tok::Mv("e7e5"), Tok::End], 0, false);
+    let rec = classic::move_record(0, None, None, &stream);
+    let mut b = Builder::new();
+    b.game(&rec);
+    b.annotations(&classic::annotation_items(1, &[classic::text_item(0, false, 0, "Center pawn")]));
+    let db = b.write("cli_pgn_profiles");
+
+    let def_out = Command::new(env!("CARGO_BIN_EXE_cbvault"))
+        .args(["pgn", db.base().to_str().unwrap()])
+        .output()
+        .expect("run default cbvault pgn");
+    assert!(def_out.status.success());
+
+    let cb_out = Command::new(env!("CARGO_BIN_EXE_cbvault"))
+        .args(["pgn", db.base().to_str().unwrap(), "--profile", "chessbase"])
+        .output()
+        .expect("run chessbase cbvault pgn");
+    assert!(cb_out.status.success());
+    assert_eq!(def_out.stdout, cb_out.stdout, "default profile must match --profile chessbase byte-for-byte");
+
+    let can_out = Command::new(env!("CARGO_BIN_EXE_cbvault"))
+        .args(["pgn", db.base().to_str().unwrap(), "--profile", "canonical", "--strict-canonical"])
+        .output()
+        .expect("run canonical cbvault pgn");
+    assert!(can_out.status.success(), "stderr={}", String::from_utf8_lossy(&can_out.stderr));
+    let can_text = String::from_utf8_lossy(&can_out.stdout);
+    assert!(can_text.contains("{Center pawn}"), "{can_text}");
+    assert!(can_text.contains("1. e4"), "{can_text}");
+
+    // Incompatible --gui-tags + --profile canonical must fail explicitly
+    let bad = Command::new(env!("CARGO_BIN_EXE_cbvault"))
+        .args(["pgn", db.base().to_str().unwrap(), "--profile", "canonical", "--gui-tags"])
+        .output()
+        .expect("run invalid flag combo");
+    assert!(!bad.status.success());
+}

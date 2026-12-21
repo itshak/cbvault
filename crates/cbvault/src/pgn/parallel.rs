@@ -610,3 +610,184 @@ fn export_span_report_v2(
     sink.flush().map_err(|source| cbvault_format::error::Error::Io { path: base.to_path_buf(), source })?;
     Ok((stats, failures.finish()))
 }
+
+/// Export records `first..=last` in deterministic record order under an explicit
+/// [`super::PgnExportConfig`] (`ChessBase` default or opt-in `Canonical` via `pgnvault-driver`).
+///
+/// - [`super::PgnExportProfile::ChessBase`] delegates unchanged to
+///   [`export_span_report_with_options`].
+/// - [`super::PgnExportProfile::Canonical`] decodes each record via
+///   [`crate::logical::NativeRecordReader`] and formats it directly through
+///   [`super::format_native_record_canonical`] with zero intermediate PGN text conversion,
+///   yielding byte-identical deterministic output across `1`, `2`, `4`, and `8` workers.
+#[allow(clippy::too_many_arguments)]
+pub fn export_span_report_with_profile(
+    base: &Path,
+    out: &mut impl Write,
+    threads: usize,
+    batch_size: u32,
+    failure_limit: usize,
+    first: u32,
+    last: u32,
+    config: super::PgnExportConfig,
+) -> Result<(ExportStats, Vec<String>)> {
+    config.validate().map_err(|msg| cbvault_format::error::Error::corrupt(base, 0, msg))?;
+    match config.profile {
+        super::PgnExportProfile::ChessBase => export_span_report_with_options(
+            base,
+            out,
+            threads,
+            batch_size,
+            failure_limit,
+            first,
+            last,
+            super::PgnOptions { gui_tags: config.gui_tags },
+        ),
+        super::PgnExportProfile::Canonical => export_span_report_canonical(
+            base,
+            out,
+            threads,
+            batch_size,
+            failure_limit,
+            first,
+            last,
+            config.strict_canonical,
+        ),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn export_span_report_canonical(
+    base: &Path,
+    out: &mut impl Write,
+    threads: usize,
+    batch_size: u32,
+    failure_limit: usize,
+    first: u32,
+    last: u32,
+    strict: bool,
+) -> Result<(ExportStats, Vec<String>)> {
+    use chessdb::GameId;
+    use chessdb::record::Cancel;
+    use pgnvault_core::writer::CanonicalWriterConfig;
+
+    let db = crate::bridge::Database::open(base)?;
+    let total = db.records();
+    let batch = if batch_size == 0 { DEFAULT_BATCH } else { batch_size };
+    let first = first.max(1);
+    let last = if last == 0 { total } else { last.min(total) };
+    let mut chunks: Vec<(u32, u32)> = Vec::new();
+    let mut id = first;
+    while id <= last {
+        let end = id.saturating_add(batch - 1).min(last);
+        chunks.push((id, end));
+        if end == last {
+            break;
+        }
+        id = end + 1;
+    }
+
+    let failures = crate::failures::FailureLog::new(failure_limit);
+    let writer_cfg = CanonicalWriterConfig::default();
+
+    let render_chunk = |(start_id, end_id): (u32, u32)| -> (Vec<u8>, ExportStats) {
+        let mut local_stats = ExportStats::default();
+        let mut bytes = Vec::new();
+        let mut reader = crate::logical::NativeRecordReader::new(&db);
+        let cancel = Cancel::default();
+        let mut peak = 0usize;
+
+        for rec_id in start_id..=end_id {
+            local_stats.records += 1;
+            let header = match db.header_ref(rec_id) {
+                Ok(h) => h,
+                Err(e) => {
+                    failures.record(rec_id, 0, || format!("game {rec_id}: {e}"));
+                    local_stats.failures += 1;
+                    continue;
+                }
+            };
+            if header.is_deleted() {
+                continue;
+            }
+            match header.kind() {
+                RecordKind::Game | RecordKind::Analysis => {}
+                RecordKind::Text => {
+                    local_stats.texts += 1;
+                    continue;
+                }
+                _ => continue,
+            }
+            let native = match reader.read(GameId::from(rec_id), &cancel) {
+                Ok(n) => n,
+                Err(e) => {
+                    failures.record(rec_id, 1, || format!("game {rec_id}: {e}"));
+                    local_stats.failures += 1;
+                    continue;
+                }
+            };
+            match super::format_native_record_canonical(&native, true, strict, writer_cfg) {
+                Ok(rec_bytes) => {
+                    peak = peak.max(rec_bytes.len());
+                    if local_stats.games > 0 {
+                        bytes.push(b'\n');
+                    }
+                    bytes.extend_from_slice(&rec_bytes);
+                    local_stats.games += 1;
+                }
+                Err(e) => {
+                    failures.record(rec_id, 2, || format!("game {rec_id}: {e}"));
+                    local_stats.failures += 1;
+                }
+            }
+        }
+        local_stats.bytes = bytes.len() as u64;
+        local_stats.peak_writer = peak as u64;
+        (bytes, local_stats)
+    };
+
+    let mut stats = ExportStats::default();
+    let mut emitted_any = false;
+    let mut emit_chunk = |bytes: Vec<u8>, s: ExportStats, stats: &mut ExportStats| -> Result<()> {
+        if !bytes.is_empty() {
+            if emitted_any {
+                out.write_all(b"\n")
+                    .map_err(|source| cbvault_format::error::Error::Io { path: base.to_path_buf(), source })?;
+                stats.bytes += 1;
+            }
+            out.write_all(&bytes)
+                .map_err(|source| cbvault_format::error::Error::Io { path: base.to_path_buf(), source })?;
+            emitted_any = true;
+        }
+        stats.records += s.records;
+        stats.games += s.games;
+        stats.texts += s.texts;
+        stats.bytes += s.bytes;
+        stats.failures += s.failures;
+        stats.peak_writer = stats.peak_writer.max(s.peak_writer);
+        Ok(())
+    };
+
+    if threads <= 1 {
+        for chunk in chunks {
+            let (bytes, s) = render_chunk(chunk);
+            emit_chunk(bytes, s, &mut stats)?;
+        }
+    } else {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .map_err(|e| cbvault_format::error::Error::corrupt(base, 0, format!("thread pool creation failed: {e}")))?;
+        let wave_size = threads * 2;
+        for wave in chunks.chunks(wave_size) {
+            let rendered: Vec<(Vec<u8>, ExportStats)> =
+                pool.install(|| wave.par_iter().copied().map(render_chunk).collect());
+            for (bytes, s) in rendered {
+                emit_chunk(bytes, s, &mut stats)?;
+            }
+        }
+    }
+
+    out.flush().map_err(|source| cbvault_format::error::Error::Io { path: base.to_path_buf(), source })?;
+    Ok((stats, failures.finish()))
+}

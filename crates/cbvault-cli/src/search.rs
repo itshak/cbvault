@@ -415,6 +415,8 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
     let mut threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let mut limit = 50usize;
     let mut pgn: Option<String> = None;
+    let mut profile = cbvault::pgn::PgnExportProfile::ChessBase;
+    let mut strict_canonical = false;
     let mut json = false;
     let mut ids_only = false;
     let mut read_mode = ReadMode::from_environment();
@@ -545,6 +547,8 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             "--threads" => threads = value("--threads")?.parse()?,
             "--limit" => limit = value("--limit")?.parse()?,
             "--pgn" => pgn = Some(value("--pgn")?),
+            "--profile" => profile = cbvault::pgn::PgnExportProfile::parse(&value("--profile")?)?,
+            "--strict-canonical" => strict_canonical = true,
             "--json" => json = true,
             "--ids-only" => ids_only = true,
             "--no-mmap" => read_mode = ReadMode::Positioned,
@@ -589,15 +593,22 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
     let seconds = t0.elapsed().as_secs_f64();
 
     let mut export_ok = true;
+    let export_cfg = cbvault::pgn::PgnExportConfig { profile, gui_tags: false, strict_canonical };
+    export_cfg.validate()?;
     if let Some(path) = &pgn {
         // Never truncate an existing file, including a database member or symlink.
         let mut out = std::io::BufWriter::new(std::fs::OpenOptions::new().write(true).create_new(true).open(path)?);
         let mut buf = GameBuf::new();
-        for &id in &ids {
-            match db.game_pgn_with(id, &mut buf, true) {
+        for (idx, &id) in ids.iter().enumerate() {
+            match db.game_pgn_with_profile(id, &mut buf, true, export_cfg) {
                 Ok(text) => {
+                    if profile == cbvault::pgn::PgnExportProfile::Canonical && idx > 0 {
+                        out.write_all(b"\n")?;
+                    }
                     out.write_all(text.as_bytes())?;
-                    out.write_all(b"\n")?;
+                    if profile == cbvault::pgn::PgnExportProfile::ChessBase {
+                        out.write_all(b"\n")?;
+                    }
                 }
                 Err(e) => {
                     export_ok = false;

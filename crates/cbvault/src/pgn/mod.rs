@@ -33,11 +33,21 @@ mod comments;
 pub mod split;
 pub use split::{split_game_ranges, split_games};
 
+/// Explicit PGN export profiles and direct zero-intermediate-text canonical export
+/// powered by `pgnvault-driver`.
+pub mod canonical;
+pub use canonical::{PgnExportConfig, PgnExportProfile, format_native_record_canonical};
+
+/// Persisted PGN ingestion parity harness comparing CBVault's legacy splitter
+/// against `pgnvault-core`/`pgnvault-driver` into the same writable workspace target.
+pub mod ingest;
+pub use ingest::{PgnIngestEngine, PgnIngestReport, ingest_pgn_bulk_to_workspace, ingest_pgn_to_workspace};
+
 /// The parallel export pipeline (Rayon, record-ordered output).
 pub mod parallel;
 pub use parallel::{
     DEFAULT_BATCH, ExportStats, export_parallel, export_range, export_range_from, export_span, export_span_report,
-    export_span_report_with_options, export_span_with_options,
+    export_span_report_with_options, export_span_report_with_profile, export_span_with_options,
 };
 
 use std::io::{self, Write};

@@ -34,7 +34,7 @@ fn apply_mem_flags(no_mmap: bool, no_wide: bool) {
 const USAGE: &str = "usage:
   cbvault info   <db> [--games N] [--json]
   cbvault verify <db> [--threads N] [--batch-size N] [--limit-failures N] [--json] [--no-mmap] [--no-wide]
-  cbvault pgn    <db> [out] [--from ID] [--to ID] [--gui-tags] [--threads N] [--batch-size N] [--json] [--no-mmap] [--no-wide]
+  cbvault pgn    <db> [out] [--profile chessbase|canonical] [--strict-canonical] [--from ID] [--to ID] [--gui-tags] [--threads N] [--batch-size N] [--json] [--no-mmap] [--no-wide]
   cbvault meta   <db> <id> [--json] [--no-mmap] [--no-wide]
   cbvault text   <db> <id> [--json] [--no-mmap] [--no-wide]
   cbvault archive list <archive> [--json] [--password P]
@@ -527,6 +527,8 @@ fn run_pgn(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::
     // rather than something only the library can reach.
     let mut first: u32 = 1;
     let mut last: u32 = 0; // 0 means the whole database
+    let mut profile = cbvault::pgn::PgnExportProfile::ChessBase;
+    let mut strict_canonical = false;
     let mut gui_tags = false;
     let mut json = false;
     let mut no_mmap = false;
@@ -554,6 +556,11 @@ fn run_pgn(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::
                 let v = args.next().ok_or("--to requires a record id")?;
                 last = v.parse()?;
             }
+            "--profile" => {
+                let v = args.next().ok_or("--profile requires `chessbase` or `canonical`")?;
+                profile = cbvault::pgn::PgnExportProfile::parse(&v)?;
+            }
+            "--strict-canonical" => strict_canonical = true,
             "--gui-tags" => gui_tags = true,
             "--json" => json = true,
             "--no-mmap" => no_mmap = true,
@@ -580,12 +587,13 @@ fn run_pgn(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::
     }
 
     let t0 = Instant::now();
-    let options = cbvault::pgn::PgnOptions { gui_tags };
+    let config = cbvault::pgn::PgnExportConfig { profile, gui_tags, strict_canonical };
+    config.validate()?;
     let (stats, failures) = match &out_path {
         Some(path) => {
             let file = std::fs::File::create(path)?;
             let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
-            let s = cbvault::pgn::parallel::export_span_report_with_options(
+            let s = cbvault::pgn::parallel::export_span_report_with_profile(
                 base,
                 &mut w,
                 threads,
@@ -593,7 +601,7 @@ fn run_pgn(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::
                 failure_limit,
                 first,
                 last,
-                options,
+                config,
             )?;
             w.flush()?;
             s
@@ -601,7 +609,7 @@ fn run_pgn(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::
         None => {
             let stdout = std::io::stdout();
             let mut w = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
-            let s = cbvault::pgn::parallel::export_span_report_with_options(
+            let s = cbvault::pgn::parallel::export_span_report_with_profile(
                 base,
                 &mut w,
                 threads,
@@ -609,7 +617,7 @@ fn run_pgn(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::
                 failure_limit,
                 first,
                 last,
-                options,
+                config,
             )?;
             w.flush()?;
             s

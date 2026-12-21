@@ -6,7 +6,7 @@ members = ["crates/*"]
 version = "0.7.0"
 edition = "2024"
 license = "MIT"
-rust-version = "1.88"
+rust-version = "1.89"
 repository = "https://github.com/itshak/cbvault"
 documentation = "https://docs.rs/cbvault"
 homepage = "https://github.com/itshak/cbvault"
@@ -17,6 +17,8 @@ readme = "README.md"
 
 [workspace.dependencies]
 gigachess = "=0.6.0"
+pgnvault-core = { git = "https://github.com/forceply/pgnvault", rev = "ddcb9a3597d656b920ba8bae92ea0f112b0f6358" }
+pgnvault-driver = { git = "https://github.com/forceply/pgnvault", rev = "ddcb9a3597d656b920ba8bae92ea0f112b0f6358" }
 cbvault-format = { version = "=0.7.0", path = "crates/cbvault-format" }
 cbvault-chess = { version = "=0.7.0", path = "crates/cbvault-chess" }
 cbvault = { version = "=0.7.0", path = "crates/cbvault" }
