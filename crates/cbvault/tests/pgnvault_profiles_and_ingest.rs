@@ -630,3 +630,119 @@ fn persisted_pgn_ingest_parity_legacy_split_vs_pgnvault_native() {
         let _ = std::fs::remove_dir_all(d);
     }
 }
+
+#[test]
+fn ingest_legacy_split_and_native_agree_on_edge_cases_and_nul_policy() {
+    let cancel = Cancel::default();
+
+    // All 5 reviewer synthetic two-game cases where naive brace splitting previously dropped Game 2
+    // or failed on a leading UTF-8 BOM: both engines MUST commit exactly 2 games with 0 rejections
+    // in BOTH Strict and Tolerant modes, with byte-identical reopened records.
+    let two_game_cases: [(&str, &[u8]); 7] = [
+        (
+            "brace-in-event-tag",
+            b"[Event \"Open {2026\"]\n[Site \"Lab\"]\n[Date \"2026.12.22\"]\n[Round \"1\"]\n[White \"W1\"]\n[Black \"B1\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n\n[Event \"Second\"]\n[Site \"Lab\"]\n[Date \"2026.12.22\"]\n[Round \"2\"]\n[White \"W2\"]\n[Black \"B2\"]\n[Result \"0-1\"]\n\n1. d4 d5 0-1\n",
+        ),
+        (
+            "brace-in-semicolon-comment",
+            b"[Event \"Semi\"]\n[Site \"Lab\"]\n[Date \"2026.12.22\"]\n[Round \"1\"]\n[White \"W1\"]\n[Black \"B1\"]\n[Result \"1-0\"]\n\n1. e4 e5 ; comment with {\n1-0\n\n[Event \"Second\"]\n[Site \"Lab\"]\n[Date \"2026.12.22\"]\n[Round \"2\"]\n[White \"W2\"]\n[Black \"B2\"]\n[Result \"0-1\"]\n\n1. d4 d5 0-1\n",
+        ),
+        (
+            "percent-escape-with-brace",
+            b"% leading escape with {\n[Event \"Pct\"]\n[Site \"Lab\"]\n[Date \"2026.12.22\"]\n[Round \"1\"]\n[White \"W1\"]\n[Black \"B1\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n\n[Event \"Second\"]\n[Site \"Lab\"]\n[Date \"2026.12.22\"]\n[Round \"2\"]\n[White \"W2\"]\n[Black \"B2\"]\n[Result \"0-1\"]\n\n1. d4 d5 0-1\n",
+        ),
+        (
+            "adjacent-no-blank-line",
+            b"[Event \"Adj1\"]\n[Site \"Lab\"]\n[Date \"2026.12.22\"]\n[Round \"1\"]\n[White \"W1\"]\n[Black \"B1\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n[Event \"Adj2\"]\n[Site \"Lab\"]\n[Date \"2026.12.22\"]\n[Round \"2\"]\n[White \"W2\"]\n[Black \"B2\"]\n[Result \"0-1\"]\n\n1. d4 d5 0-1\n",
+        ),
+        (
+            "leading-utf8-bom",
+            b"\xef\xbb\xbf[Event \"Bom1\"]\n[Site \"Lab\"]\n[Date \"2026.12.22\"]\n[Round \"1\"]\n[White \"W1\"]\n[Black \"B1\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n\n[Event \"Bom2\"]\n[Site \"Lab\"]\n[Date \"2026.12.22\"]\n[Round \"2\"]\n[White \"W2\"]\n[Black \"B2\"]\n[Result \"0-1\"]\n\n1. d4 d5 0-1\n",
+        ),
+        (
+            "single-line-tag-plus-movetext",
+            b"[Event \"Inline1\"] [Result \"1-0\"] 1. e4 e5 1-0\n[Event \"Inline2\"] [Result \"0-1\"] 1. d4 d5 0-1\n",
+        ),
+        (
+            "mid-stream-percent-with-brace",
+            b"[Event \"G1\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n% mid-file escape {\n[Event \"G2\"]\n[Result \"0-1\"]\n\n1. d4 d5 0-1\n",
+        ),
+    ];
+
+    for (name, pgn) in two_game_cases {
+        for mode in [ParseMode::Strict, ParseMode::Tolerant] {
+            let mut cfg = DriverIngestConfig::compact();
+            cfg.replay.parse_options.parse_mode = mode;
+
+            let d_leg = temp_dir(&format!("edge-{name}-{mode:?}-leg"));
+            let d_nat = temp_dir(&format!("edge-{name}-{mode:?}-nat"));
+
+            let r_leg = ingest_pgn_bulk_to_workspace(pgn, &d_leg, PgnIngestEngine::LegacySplit, cfg.clone(), &cancel)
+                .unwrap_or_else(|e| panic!("{name} ({mode:?}) LegacySplit failed: {e:?}"));
+            let r_nat = ingest_pgn_bulk_to_workspace(pgn, &d_nat, PgnIngestEngine::PgnVaultNative, cfg, &cancel)
+                .unwrap_or_else(|e| panic!("{name} ({mode:?}) PgnVaultNative failed: {e:?}"));
+
+            assert_eq!(r_leg.games_committed, 2, "{name} ({mode:?}) LegacySplit dropped a game!");
+            assert_eq!(r_nat.games_committed, 2, "{name} ({mode:?}) PgnVaultNative count mismatch");
+            assert_eq!(r_leg.rejected_records, 0, "{name} ({mode:?}) LegacySplit unexpected rejection");
+            assert_eq!(r_nat.rejected_records, 0, "{name} ({mode:?}) PgnVaultNative unexpected rejection");
+
+            let db_leg = PgnDatabase::open_with_workspace(
+                d_leg.join("base.pgn"),
+                d_leg.join("workspace"),
+                DriverIngestConfig::compact(),
+            )
+            .unwrap();
+            let db_nat = PgnDatabase::open_with_workspace(
+                d_nat.join("base.pgn"),
+                d_nat.join("workspace"),
+                DriverIngestConfig::compact(),
+            )
+            .unwrap();
+            assert_eq!(db_leg.len(), 2);
+            assert_eq!(db_nat.len(), 2);
+            for i in 0..2u64 {
+                let a = db_leg.read(&cancel, |s| Ok(s.read_record(GameId(i), &mut ())?.record)).unwrap();
+                let b = db_nat.read(&cancel, |s| Ok(s.read_record(GameId(i), &mut ())?.record)).unwrap();
+                assert_eq!(a, b, "{name} ({mode:?}) reopened GameId({i}) diverged");
+            }
+            let _ = std::fs::remove_dir_all(&d_leg);
+            let _ = std::fs::remove_dir_all(&d_nat);
+        }
+    }
+
+    // Reviewer Finding B: Valid game followed by a game containing a NUL byte inside a tag.
+    // Both LegacySplit and PgnVaultNative MUST enforce the exact same fail-closed Corrupt policy
+    // in BOTH Strict and Tolerant modes, leaving preexisting workspaces untouched and never
+    // reporting 0 rejections on a dropped NUL record.
+    let valid_seed = b"[Event \"Seed\"]\n[Site \"Lab\"]\n[Date \"2026.12.22\"]\n[Round \"1\"]\n[White \"W\"]\n[Black \"B\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n";
+    let nul_in_tag = b"[Event \"Good\"]\n[Site \"Lab\"]\n[Date \"2026.12.22\"]\n[Round \"1\"]\n[White \"W1\"]\n[Black \"B1\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n\n[Event \"Bad\0Tag\"]\n[Site \"Lab\"]\n[Date \"2026.12.22\"]\n[Round \"2\"]\n[White \"W2\"]\n[Black \"B2\"]\n[Result \"0-1\"]\n\n1. d4 d5 0-1\n";
+
+    for engine in [PgnIngestEngine::LegacySplit, PgnIngestEngine::PgnVaultNative] {
+        for mode in [ParseMode::Strict, ParseMode::Tolerant] {
+            let d = temp_dir(&format!("nul-policy-{engine:?}-{mode:?}"));
+            let seed_rep =
+                ingest_pgn_bulk_to_workspace(valid_seed, &d, engine, DriverIngestConfig::compact(), &cancel).unwrap();
+            assert_eq!(seed_rep.total_games, 1);
+
+            let mut cfg = DriverIngestConfig::compact();
+            cfg.replay.parse_options.parse_mode = mode;
+            let res = ingest_pgn_bulk_to_workspace(nul_in_tag, &d, engine, cfg, &cancel);
+            assert!(
+                matches!(res, Err(RecordError::Corrupt(_))),
+                "{engine:?} ({mode:?}) must fail closed with Corrupt on NUL byte, got {res:?}"
+            );
+
+            // Preexisting workspace remains intact and readable with exact 1 seed game
+            let db = PgnDatabase::open_with_workspace(
+                d.join("base.pgn"),
+                d.join("workspace"),
+                DriverIngestConfig::compact(),
+            )
+            .unwrap();
+            assert_eq!(db.len(), 1);
+            assert_eq!(db.snapshot(), seed_rep.snapshot);
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+}

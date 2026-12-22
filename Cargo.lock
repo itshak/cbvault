@@ -388,7 +388,7 @@ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 [[package]]
 name = "pgnvault-core"
 version = "0.1.0"
-source = "git+https://github.com/forceply/pgnvault?rev=9d2f881c139fd673c459e9183c58fc074567a839#9d2f881c139fd673c459e9183c58fc074567a839"
+source = "git+https://github.com/forceply/pgnvault?rev=beb1ea004eb0c8b4127e5da26cdaa798bcfffe2b#beb1ea004eb0c8b4127e5da26cdaa798bcfffe2b"
 dependencies = [
  "flate2",
  "gigachess",
@@ -398,7 +398,7 @@ dependencies = [
 [[package]]
 name = "pgnvault-driver"
 version = "0.1.0"
-source = "git+https://github.com/forceply/pgnvault?rev=9d2f881c139fd673c459e9183c58fc074567a839#9d2f881c139fd673c459e9183c58fc074567a839"
+source = "git+https://github.com/forceply/pgnvault?rev=beb1ea004eb0c8b4127e5da26cdaa798bcfffe2b#beb1ea004eb0c8b4127e5da26cdaa798bcfffe2b"
 dependencies = [
  "chessdb",
  "chessdb-exec",

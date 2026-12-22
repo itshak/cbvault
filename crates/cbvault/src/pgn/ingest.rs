@@ -112,12 +112,18 @@ fn collect_candidate_slices<'a>(
                 if rep.cancelled {
                     return Err(RecordError::Cancelled);
                 }
+                if rep.diagnostics.iter().any(|d| matches!(d.kind, DiagnosticKind::NulByte)) {
+                    // Per PgnVault Erratum C4(c) / G09, NUL (0x00) aborts scanning in both Strict
+                    // and Tolerant modes; fail closed identically to LegacySplit rather than
+                    // silently committing a prefix with zero reported rejections.
+                    return Err(RecordError::Corrupt("NUL byte (0x00) is forbidden in PGN input".into()));
+                }
                 if rep.diagnostics.iter().any(|d| matches!(d.kind, DiagnosticKind::BudgetExceeded(_))) {
                     return Err(RecordError::ResourceLimit);
                 }
-                if ingest.replay.parse_options.parse_mode == ParseMode::Strict {
-                    return Err(RecordError::Corrupt(format!("PGN scan failed: {:?}", rep.diagnostics)));
-                }
+                // Any other fatal scanner stop left unconsumed input past the failure point;
+                // fail closed instead of dropping trailing records silently.
+                return Err(RecordError::Corrupt(format!("PGN scan failed: {:?}", rep.diagnostics)));
             }
             let mut out = Vec::with_capacity(part.records.len());
             for (idx, span) in part.records.into_iter().enumerate() {

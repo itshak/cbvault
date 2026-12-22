@@ -231,3 +231,96 @@ fn cli_pgn_explicit_profiles_preserve_default_and_expose_canonical() {
         assert!(err.contains("pgnvault"), "expected explicit feature-gate message: {err}");
     }
 }
+
+#[cfg(feature = "pgnvault")]
+#[test]
+fn cli_search_pgn_canonical_json_emits_structured_canonical_loss() {
+    use cbvault_fixtures::classic::{self, Builder, Tok};
+    let board = gigachess::Board::startpos();
+    let stream = classic::encode(&board, &[Tok::Mv("e2e4"), Tok::Mv("e7e5"), Tok::End], 0, false);
+    let rec = classic::move_record(0, None, None, &stream);
+    let mut b = Builder::new();
+    let w = b.player("Carlsen", "Magnus");
+    let h = b.game(&rec);
+    let wb = w.to_be_bytes();
+    h[0x09..0x0c].copy_from_slice(&wb[1..4]);
+    let items = vec![
+        classic::squares_item(0, &[(2, 28)]),
+        classic::arrows_item(1, &[(4, 12, 28)]),
+        classic::text_item(1, false, 0, "Keep text"),
+    ];
+    b.annotations(&classic::annotation_items(1, &items));
+    let db = b.write("cli_search_canonical_loss_json");
+
+    let out1 = db.dir().join("search_can.pgn");
+    let res1 = Command::new(env!("CARGO_BIN_EXE_cbvault"))
+        .args([
+            "search",
+            db.base().to_str().unwrap(),
+            "--white",
+            "Carlsen",
+            "--pgn",
+            out1.to_str().unwrap(),
+            "--profile",
+            "canonical",
+            "--json",
+        ])
+        .output()
+        .expect("run search --pgn --profile canonical --json");
+    assert!(res1.status.success(), "stderr={}", String::from_utf8_lossy(&res1.stderr));
+    let stdout1 = String::from_utf8_lossy(&res1.stdout);
+    assert!(
+        stdout1.contains(
+            "\"profile\":\"canonical\",\"canonical_loss\":{\"affected_games\":1,\"unrepresented_items\":2,\"unresolved_attachments\":0}"
+        ),
+        "normal search --json must include structured canonical_loss: {stdout1}"
+    );
+
+    // Default chessbase --json must stay unchanged (no canonical_loss field)
+    let out2 = db.dir().join("search_cb.pgn");
+    let res2 = Command::new(env!("CARGO_BIN_EXE_cbvault"))
+        .args(["search", db.base().to_str().unwrap(), "--white", "Carlsen", "--pgn", out2.to_str().unwrap(), "--json"])
+        .output()
+        .expect("run search --pgn --json");
+    assert!(res2.status.success(), "stderr={}", String::from_utf8_lossy(&res2.stderr));
+    let stdout2 = String::from_utf8_lossy(&res2.stdout);
+    assert!(!stdout2.contains("canonical_loss"), "default search --json must stay unchanged: {stdout2}");
+
+    // Human-readable (non-JSON) canonical export still emits stderr omission summary
+    let out3 = db.dir().join("search_can_text.pgn");
+    let res3 = Command::new(env!("CARGO_BIN_EXE_cbvault"))
+        .args([
+            "search",
+            db.base().to_str().unwrap(),
+            "--white",
+            "Carlsen",
+            "--pgn",
+            out3.to_str().unwrap(),
+            "--profile",
+            "canonical",
+        ])
+        .output()
+        .expect("run search --pgn --profile canonical");
+    assert!(res3.status.success(), "stderr={}", String::from_utf8_lossy(&res3.stderr));
+    let stderr3 = String::from_utf8_lossy(&res3.stderr);
+    assert!(stderr3.contains("canonical annotation omissions: 1 games affected, 2 ChessBase-only"), "{stderr3}");
+
+    // Strict canonical rejects CB-only graphics explicitly with nonzero exit
+    let out4 = db.dir().join("search_can_strict.pgn");
+    let res4 = Command::new(env!("CARGO_BIN_EXE_cbvault"))
+        .args([
+            "search",
+            db.base().to_str().unwrap(),
+            "--white",
+            "Carlsen",
+            "--pgn",
+            out4.to_str().unwrap(),
+            "--profile",
+            "canonical",
+            "--strict-canonical",
+            "--json",
+        ])
+        .output()
+        .expect("run search --pgn --profile canonical --strict-canonical --json");
+    assert!(!res4.status.success(), "strict canonical must fail on CB-only graphics");
+}

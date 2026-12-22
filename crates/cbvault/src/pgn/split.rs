@@ -1,10 +1,13 @@
-//! PGN text splitting: one rule for where a game starts.
+//! PGN text splitting: PGN-aware game boundary detection.
 //!
-//! Provides canonical game boundary detection for multi-game PGN streams:
-//! a boundary is defined as a blank line **outside** a comment whose next
-//! non-blank line is a tag pair. This rule ensures consistent splitting across
-//! sequential and streaming pipelines without false splits inside commentary.
-//!
+//! Splits multi-game PGN streams into per-game byte ranges without false splits
+//! inside `{ … }` comments and without merging adjacent games when:
+//! - a quoted tag value contains `{` or `}`,
+//! - a semicolon (`;`) rest-of-line comment contains `{`,
+//! - a column-0 `%` escape line contains `{`,
+//! - two games are adjacent without a separating blank line, or
+//! - the stream begins with a leading UTF-8 BOM (`0xEF 0xBB 0xBF`).
+
 use std::ops::Range;
 
 /// Splits `bytes` into games, as owned strings.
@@ -28,7 +31,8 @@ pub fn split_game_ranges(bytes: &[u8]) -> Vec<Range<usize>> {
     let mut open: Option<usize> = None;
     // Where the game before a candidate boundary ended.
     let mut closed_at: Option<Range<usize>> = None;
-    let mut comment_depth = 0i32;
+    // Edwards 1994 brace comments (`{ ... }`) do not nest.
+    let mut in_brace = false;
 
     let close = |open: &mut Option<usize>, closed: &mut Option<Range<usize>>, end: usize| {
         if let Some(start) = open.take() {
@@ -36,22 +40,28 @@ pub fn split_game_ranges(bytes: &[u8]) -> Vec<Range<usize>> {
         }
     };
 
-    for (start, end, text) in Lines::new(bytes) {
-        comment_depth += comment_depth_of(text);
+    // Strip optional leading UTF-8 BOM at byte 0 so record 0 begins cleanly at its first token.
+    let bom_end = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) { 3 } else { 0 };
+
+    for (start, end, text) in Lines::new_from(bytes, bom_end) {
+        let was_in_brace = in_brace;
+        let is_percent = !was_in_brace && text.first() == Some(&b'%');
         let trimmed = trim(text);
-        let is_tag = trimmed.first() == Some(&b'[');
-        let is_blank = trimmed.is_empty();
+        let is_blank = !was_in_brace && trimmed.is_empty();
+        let is_tag = !was_in_brace && !is_percent && trimmed.first() == Some(&b'[');
+
+        let line_has_movetext_after_tags = advance_comment_state(text, is_tag, is_percent, &mut in_brace);
 
         match mode {
             Mode::Looking => {
-                if is_blank {
+                if is_blank || is_percent {
                     continue;
                 }
                 // The first content line after a boundary. A tag pair means the
                 // game that was open has really ended; anything else — a movetext
                 // line, a stray `}` — means the blank line was *inside* it.
                 if let Some(previous) = closed_at.take() {
-                    if is_tag && comment_depth <= 0 {
+                    if is_tag {
                         ranges.push(previous);
                     } else {
                         // Not a boundary after all: the game reopens where it began.
@@ -61,20 +71,27 @@ pub fn split_game_ranges(bytes: &[u8]) -> Vec<Range<usize>> {
                 if open.is_none() {
                     open = Some(start);
                 }
-                mode = if is_tag && comment_depth <= 0 { Mode::Headers } else { Mode::Movetext };
+                mode = if is_tag && !line_has_movetext_after_tags { Mode::Headers } else { Mode::Movetext };
             }
             Mode::Headers => {
-                if !is_tag {
+                if (!is_tag && !is_percent) || line_has_movetext_after_tags {
                     mode = Mode::Movetext;
                 }
             }
             Mode::Movetext => {
-                // A blank line outside a comment *may* end the game; whether it
-                // does is decided by the next non-blank line, which is why the
-                // close is deferred rather than taken here.
-                if is_blank && comment_depth <= 0 {
+                if is_blank {
+                    // A blank line outside a comment *may* end the game; whether it
+                    // does is decided by the next non-blank line.
                     mode = Mode::Looking;
                     close(&mut open, &mut closed_at, end);
+                } else if is_tag {
+                    // A tag pair starting directly after movetext (no separating blank
+                    // line) closes the previous game and begins the next game immediately.
+                    if let Some(prev_start) = open.take() {
+                        ranges.push(prev_start..end_of_game(bytes, prev_start, start));
+                    }
+                    open = Some(start);
+                    mode = if line_has_movetext_after_tags { Mode::Movetext } else { Mode::Headers };
                 }
             }
         }
@@ -86,7 +103,7 @@ pub fn split_game_ranges(bytes: &[u8]) -> Vec<Range<usize>> {
     } else if let Some(previous) = closed_at {
         ranges.push(previous);
     }
-    ranges.retain(|r| r.start < r.end || bytes[r.start..r.end].iter().any(|b| !b.is_ascii_whitespace()));
+    ranges.retain(|r| r.start < r.end && bytes[r.start..r.end].iter().any(|b| !b.is_ascii_whitespace()));
     ranges.sort_by_key(|r| r.start);
     ranges
 }
@@ -108,21 +125,65 @@ enum Mode {
     Movetext,
 }
 
-/// The net `{`/`}` depth contributed by one line.
-///
-/// A `}` without a `{` goes negative, which is why the boundary test is
-/// `<= 0` rather than `== 0`: a file whose comment never opens must not be
-/// treated as being permanently inside one.
-fn comment_depth_of(line: &[u8]) -> i32 {
-    let mut depth = 0i32;
-    for byte in line {
-        match byte {
-            b'{' => depth += 1,
-            b'}' => depth -= 1,
-            _ => {}
+/// Advance PGN brace-comment state across one physical line, respecting:
+/// - column-0 `%` escape lines (ignored completely when outside a brace comment),
+/// - quoted strings (`"..."` with `\"`/`\\` escapes) on tag lines (braces inside quotes are literal),
+/// - `;` rest-of-line comments outside quotes and brace comments (trailing `{` is ignored).
+fn advance_comment_state(line: &[u8], is_tag: bool, is_percent: bool, in_brace: &mut bool) -> bool {
+    if is_percent {
+        return false;
+    }
+    let mut i = 0usize;
+    let mut in_quote = false;
+    let mut in_bracket = false;
+    let mut saw_movetext_after_tags = false;
+    while i < line.len() {
+        let b = line[i];
+        if *in_brace {
+            if b == b'}' {
+                *in_brace = false;
+            }
+            i += 1;
+            continue;
+        }
+        if in_quote {
+            if b == b'\\' && i + 1 < line.len() {
+                i += 2;
+                continue;
+            }
+            if b == b'"' {
+                in_quote = false;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'[' if is_tag && !in_bracket && !saw_movetext_after_tags => {
+                in_bracket = true;
+                i += 1;
+            }
+            b']' if in_bracket => {
+                in_bracket = false;
+                i += 1;
+            }
+            b'"' if in_bracket => {
+                in_quote = true;
+                i += 1;
+            }
+            b';' => break,
+            b'{' => {
+                *in_brace = true;
+                i += 1;
+            }
+            _ => {
+                if is_tag && !in_bracket && !b.is_ascii_whitespace() {
+                    saw_movetext_after_tags = true;
+                }
+                i += 1;
+            }
         }
     }
-    depth
+    saw_movetext_after_tags
 }
 
 fn trim(line: &[u8]) -> &[u8] {
@@ -138,8 +199,8 @@ struct Lines<'a> {
 }
 
 impl<'a> Lines<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, cursor: 0 }
+    fn new_from(bytes: &'a [u8], cursor: usize) -> Self {
+        Self { bytes, cursor }
     }
 }
 
@@ -153,11 +214,10 @@ impl<'a> Iterator for Lines<'a> {
         }
         let start = self.cursor;
         let rel_end = self.bytes[start..].iter().position(|b| *b == b'\n').unwrap_or(self.bytes.len() - start);
-        let mut end = start + rel_end + 1;
+        let end = (start + rel_end + 1).min(self.bytes.len());
         let mut text_end = start + rel_end;
-        if text_end > start && self.bytes[text_end - 1] == 13 {
+        if text_end > start && self.bytes[text_end - 1] == b'\r' {
             text_end -= 1;
-            end -= 1;
         }
         self.cursor = end;
         Some((start, end, &self.bytes[start..text_end]))
@@ -172,8 +232,6 @@ mod tests {
         split_games(text.as_bytes())
     }
 
-    /// Two games separated by a blank line: the ordinary case, and the one that
-    /// has to keep working after every edge case below is handled.
     #[test]
     fn two_games_split_at_the_blank_line_between_them() {
         let text = "[Event \"A\"]\n[White \"W\"]\n\n1. e4 e5 1-0\n\n[Event \"B\"]\n[White \"X\"]\n\n1. d4 d5 0-1\n";
@@ -183,19 +241,12 @@ mod tests {
         assert!(games[1].contains("1. d4 d5"));
     }
 
-    /// **The edge case named in the task.** A blank line inside a `{ … }` note is
-    /// not a game boundary, and a movetext line beginning `[` inside such a note
-    /// is not a header either.
-    ///
-    /// Two of the four historical implementations got this wrong in opposite
-    /// directions — one split on the blank line and produced three games, the
-    /// other split on the `[` and produced two — so this is the assertion that
-    /// makes "migrate all 7 call sites" mean anything.
     #[test]
     fn a_blank_line_and_a_bracket_inside_a_comment_are_not_a_boundary() {
         let text = concat!(
             "[Event \"A\"]\n[White \"W\"]\n\n",
             "1. e4 {a long note,\n\n",
+            "[Not a tag]\n",
             "\ncontinuing here} e5 1-0\n",
             "\n[Event \"B\"]\n[White \"X\"]\n\n",
             "1. d4 d5 0-1\n"
@@ -206,8 +257,6 @@ mod tests {
         assert!(games[1].contains("1. d4 d5"));
     }
 
-    /// A movetext line that *starts* with `[` outside a comment is still not a
-    /// header. This is the RAV shape the repertoire stream handles.
     #[test]
     fn a_rav_line_does_not_start_a_new_game() {
         let text = concat!("[Event \"A\"]\n\n", "1. e4 (1. d4 d5) e5\n", "\n[Event \"B\"]\n\n1. c4 e5\n");
@@ -215,9 +264,6 @@ mod tests {
         assert_eq!(games.len(), 2, "{games:?}");
     }
 
-    /// A 1 MiB-chunked import, which is what the streaming reader's chunk size
-    /// is and therefore where a boundary that lands exactly on a chunk edge
-    /// would show up. A game boundary here is at a byte offset well past 1 MiB.
     #[test]
     fn a_game_boundary_past_the_one_mebibyte_chunk_parses_identically() {
         let filler = "x".repeat(1024 * 1024 + 4096);
@@ -227,8 +273,6 @@ mod tests {
         assert!(games[1].contains("1. d4 d5"));
     }
 
-    /// Windows line endings and a document with no trailing newline, which two
-    /// of the copies handled and one of them did not.
     #[test]
     fn crlf_and_a_missing_final_newline_are_handled() {
         let text = "[Event \"A\"]\r\n\r\n1. e4 e5 1-0\r\n\r\n[Event \"B\"]\r\n\r\n1. d4 d5 0-1";
@@ -237,8 +281,6 @@ mod tests {
         assert!(!games[1].contains('\r'), "and the line endings are normalized for the parser");
     }
 
-    /// An empty document and a document with no `[Event` at all are both one
-    /// game, which is what "a document without a tag is one game" means.
     #[test]
     fn an_empty_or_untagged_document_is_one_game_or_none() {
         assert!(ranges("").is_empty());
@@ -246,11 +288,36 @@ mod tests {
         assert_eq!(ranges(untagged).len(), 1);
     }
 
-    /// The count and the split agree, because callers use them for different
-    /// purposes and a disagreement between them is a silent data loss.
     #[test]
     fn counting_and_splitting_agree() {
         let text = "[Event \"A\"]\n\n1. e4 e5 1-0\n\n[Event \"B\"]\n\n1. d4 d5 0-1\n\n[Event \"C\"]\n\n1. c4 e5 1-0\n";
         assert_eq!(split_game_ranges(text.as_bytes()).len(), 3);
+    }
+
+    #[test]
+    fn quoted_braces_semicolon_percent_adjacent_games_and_utf8_bom_do_not_drop_games() {
+        // 1. Literal `{` inside quoted Event tag
+        let quoted = "[Event \"Open {2026\"]\n\n1. e4 e5 1-0\n\n[Event \"B\"]\n\n1. d4 d5 0-1\n";
+        assert_eq!(ranges(quoted).len(), 2);
+
+        // 2. Literal `{` inside semicolon rest-of-line comment
+        let semi = "[Event \"A\"]\n\n1. e4 e5 ; note with {\n1-0\n\n[Event \"B\"]\n\n1. d4 d5 0-1\n";
+        assert_eq!(ranges(semi).len(), 2);
+
+        // 3. Leading percent escape line containing `{`
+        let pct = "% header comment with {\n[Event \"A\"]\n\n1. e4 e5 1-0\n\n[Event \"B\"]\n\n1. d4 d5 0-1\n";
+        let pct_games = ranges(pct);
+        assert_eq!(pct_games.len(), 2);
+        assert!(pct_games[0].starts_with("[Event \"A\"]"));
+
+        // 4. Two games without a blank separator
+        let adjacent = "[Event \"A\"]\n\n1. e4 e5 1-0\n[Event \"B\"]\n\n1. d4 d5 0-1\n";
+        assert_eq!(ranges(adjacent).len(), 2);
+
+        // 5. Leading UTF-8 BOM before first game
+        let bom = "\u{feff}[Event \"A\"]\n\n1. e4 e5 1-0\n\n[Event \"B\"]\n\n1. d4 d5 0-1\n";
+        let bom_games = ranges(bom);
+        assert_eq!(bom_games.len(), 2);
+        assert!(bom_games[0].starts_with("[Event \"A\"]"), "BOM must be stripped from game 0: {:?}", bom_games[0]);
     }
 }

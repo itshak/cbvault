@@ -595,6 +595,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
     let mut export_ok = true;
     let export_cfg = cbvault::pgn::PgnExportConfig { profile, gui_tags: false, strict_canonical };
     export_cfg.validate()?;
+    let mut canonical_loss_report: Option<cbvault::pgn::CanonicalLossReport> = None;
     if let Some(path) = &pgn {
         // Never truncate an existing file, including a database member or symlink.
         let mut out = std::io::BufWriter::new(std::fs::OpenOptions::new().write(true).create_new(true).open(path)?);
@@ -619,13 +620,24 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             }
         }
         out.flush()?;
-        if profile == cbvault::pgn::PgnExportProfile::Canonical && !loss_total.is_lossless() {
-            eprintln!(
-                "canonical annotation omissions: {} games affected, {} ChessBase-only non-PGN items omitted, {} unresolved attachments (use --strict-canonical to reject)",
-                loss_total.affected_games, loss_total.unrepresented_items, loss_total.unresolved_attachments
-            );
+        if profile == cbvault::pgn::PgnExportProfile::Canonical {
+            canonical_loss_report = Some(loss_total);
+            if !json && !loss_total.is_lossless() {
+                eprintln!(
+                    "canonical annotation omissions: {} games affected, {} ChessBase-only non-PGN items omitted, {} unresolved attachments (use --strict-canonical to reject)",
+                    loss_total.affected_games, loss_total.unrepresented_items, loss_total.unresolved_attachments
+                );
+            }
         }
     }
+
+    let loss_json_suffix = match canonical_loss_report {
+        Some(loss) => format!(
+            ",\"profile\":\"canonical\",\"canonical_loss\":{{\"affected_games\":{},\"unrepresented_items\":{},\"unresolved_attachments\":{}}}",
+            loss.affected_games, loss.unrepresented_items, loss.unresolved_attachments
+        ),
+        None => String::new(),
+    };
 
     let shown = if limit == 0 { ids.len() } else { limit.min(ids.len()) };
     if ids_only {
@@ -635,7 +647,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
         );
         let mut out = std::io::BufWriter::new(std::io::stdout().lock());
         if json {
-            write!(out, "{},\"ids\":[", &stats[..stats.len() - 1])?;
+            write!(out, "{}{loss_json_suffix},\"ids\":[", &stats[..stats.len() - 1])?;
             for (i, id) in ids[..shown].iter().enumerate() {
                 if i != 0 {
                     write!(out, ",")?;
@@ -650,7 +662,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             eprintln!("{stats}");
         }
         out.flush()?;
-        return Ok(true);
+        return Ok(export_ok);
     }
     let rows: Vec<Row> = ids[..shown]
         .iter()
@@ -659,7 +671,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
     if json {
         let items: Vec<String> = rows.iter().map(Row::json).collect();
         println!(
-            "{{\"matches\":{},\"records\":{},\"replayed\":{},\"failed\":0,\"complete\":true,\"seconds\":{seconds:.3},\"games\":[{}]}}",
+            "{{\"matches\":{},\"records\":{},\"replayed\":{},\"failed\":0,\"complete\":true,\"seconds\":{seconds:.3}{loss_json_suffix},\"games\":[{}]}}",
             count,
             records,
             replayed,
