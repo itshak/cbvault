@@ -20,6 +20,11 @@ keywords = ["chess", "chessbase", "pgn", "2cbh", "ctg"]
 # on `cbvault-cli` alone rather than inherited by the libraries.
 categories = ["games", "parser-implementations"]
 
+[features]
+default = []
+# Opt-in PgnVault canonical export & persisted PGN ingest adapter (requires Rust 1.89+).
+pgnvault = ["dep:pgnvault-core", "dep:pgnvault-driver"]
+
 [dependencies]
 chessdb = { version = "=0.5.0", features = ["serde"] }
 chessdb-exec = "=0.5.0"
@@ -27,8 +32,8 @@ serde = { version = "1", features = ["derive"] }
 cbvault-format.workspace = true
 cbvault-chess.workspace = true
 gigachess.workspace = true
-pgnvault-core.workspace = true
-pgnvault-driver.workspace = true
+pgnvault-core = { workspace = true, optional = true }
+pgnvault-driver = { workspace = true, optional = true }
 rayon.workspace = true
 unicode-normalization = "0.1.26"
 

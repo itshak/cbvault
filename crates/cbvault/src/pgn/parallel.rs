@@ -46,6 +46,10 @@ pub struct ExportStats {
     pub peak_writer: u64,
     /// The records a worker could not write.
     pub failures: u64,
+    /// Omitted ChessBase-only non-PGN annotation counts during non-strict
+    /// [`super::PgnExportProfile::Canonical`] export (always zero for ChessBase profile
+    /// or strict canonical export).
+    pub canonical_loss: super::CanonicalLossReport,
 }
 
 /// Writes the database's PGN to `out` across `threads` workers, in record
@@ -656,6 +660,26 @@ pub fn export_span_report_with_profile(
     }
 }
 
+#[cfg(not(feature = "pgnvault"))]
+#[allow(clippy::too_many_arguments)]
+fn export_span_report_canonical(
+    base: &Path,
+    _out: &mut impl Write,
+    _threads: usize,
+    _batch_size: u32,
+    _failure_limit: usize,
+    _first: u32,
+    _last: u32,
+    _strict: bool,
+) -> Result<(ExportStats, Vec<String>)> {
+    Err(cbvault_format::error::Error::corrupt(
+        base,
+        0,
+        "canonical PGN export requires building `cbvault` with the opt-in `pgnvault` feature (MSRV 1.89)",
+    ))
+}
+
+#[cfg(feature = "pgnvault")]
 #[allow(clippy::too_many_arguments)]
 fn export_span_report_canonical(
     base: &Path,
@@ -726,14 +750,15 @@ fn export_span_report_canonical(
                     continue;
                 }
             };
-            match super::format_native_record_canonical(&native, true, strict, writer_cfg) {
-                Ok(rec_bytes) => {
+            match super::format_native_record_canonical_with_report(&native, true, strict, writer_cfg) {
+                Ok((rec_bytes, loss)) => {
                     peak = peak.max(rec_bytes.len());
                     if local_stats.games > 0 {
                         bytes.push(b'\n');
                     }
                     bytes.extend_from_slice(&rec_bytes);
                     local_stats.games += 1;
+                    local_stats.canonical_loss.merge(loss);
                 }
                 Err(e) => {
                     failures.record(rec_id, 2, || format!("game {rec_id}: {e}"));
@@ -765,6 +790,7 @@ fn export_span_report_canonical(
         stats.bytes += s.bytes;
         stats.failures += s.failures;
         stats.peak_writer = stats.peak_writer.max(s.peak_writer);
+        stats.canonical_loss.merge(s.canonical_loss);
         Ok(())
     };
 

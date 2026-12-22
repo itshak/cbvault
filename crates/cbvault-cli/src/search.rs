@@ -599,9 +599,10 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
         // Never truncate an existing file, including a database member or symlink.
         let mut out = std::io::BufWriter::new(std::fs::OpenOptions::new().write(true).create_new(true).open(path)?);
         let mut buf = GameBuf::new();
+        let mut loss_total = cbvault::pgn::CanonicalLossReport::default();
         for (idx, &id) in ids.iter().enumerate() {
-            match db.game_pgn_with_profile(id, &mut buf, true, export_cfg) {
-                Ok(text) => {
+            match db.game_pgn_with_profile_report(id, &mut buf, true, export_cfg) {
+                Ok((text, loss)) => {
                     if profile == cbvault::pgn::PgnExportProfile::Canonical && idx > 0 {
                         out.write_all(b"\n")?;
                     }
@@ -609,6 +610,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
                     if profile == cbvault::pgn::PgnExportProfile::ChessBase {
                         out.write_all(b"\n")?;
                     }
+                    loss_total.merge(loss);
                 }
                 Err(e) => {
                     export_ok = false;
@@ -617,6 +619,12 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             }
         }
         out.flush()?;
+        if profile == cbvault::pgn::PgnExportProfile::Canonical && !loss_total.is_lossless() {
+            eprintln!(
+                "canonical annotation omissions: {} games affected, {} ChessBase-only non-PGN items omitted, {} unresolved attachments (use --strict-canonical to reject)",
+                loss_total.affected_games, loss_total.unrepresented_items, loss_total.unresolved_attachments
+            );
+        }
     }
 
     let shown = if limit == 0 { ids.len() } else { limit.min(ids.len()) };

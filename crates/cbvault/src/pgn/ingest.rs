@@ -1,23 +1,26 @@
-//! Persisted PGN ingestion parity harness comparing CBVault's legacy
+//! Transactional persisted PGN ingestion parity harness comparing CBVault's legacy
 //! [`crate::pgn::split_game_ranges`] path against [`pgnvault_core`] / [`pgnvault_driver`]
 //! into the exact same writable [`pgnvault_driver::PgnDatabase`] workspace target.
 //!
 //! CBVault remains a read-only ChessBase (`.cbh`/`.2cbh`) reader; this module never
-//! writes ChessBase binary files. Instead, both engines ingest identical PGN bytes under
-//! identical [`pgnvault_core::replay::ReplayConfig`], [`pgnvault_core::policy::ParseMode`],
-//! and [`chessdb::record::Cancel`] policies into the same file-backed durable
-//! [`pgnvault_driver::PgnDatabase`] target so persisted readback, game order, `GameId`s,
-//! full annotations, rejects/diagnostics, cancellation, and reopen recovery are compared
-//! directly before any timing comparison.
+//! writes ChessBase binary files. Both [`PgnIngestEngine::LegacySplit`] and
+//! [`PgnIngestEngine::PgnVaultNative`] validate every candidate record under identical
+//! [`pgnvault_core::replay::ReplayConfig`], [`pgnvault_core::policy::ParseMode`], and
+//! [`chessdb::record::Cancel`] policies BEFORE publishing a single durable generation
+//! through [`pgnvault_driver::PgnDatabase`]'s lock-coordinated two-phase manifest commit
+//! (`commit_batch` / `commit_bulk_batch` / `commit_bulk_idempotent`).
+//!
+//! Consequently, invalid input, cancellation, or pre-commit failures leave any
+//! preexisting destination workspace intact and readable, and invalid records are never
+//! written or counted as committed.
 
 use std::fs::{self, File};
-use std::io::Write;
 use std::path::Path;
 
 use chessdb::query::Snapshot;
 use chessdb::record::{Cancel, Error as RecordError};
-use chessdb::write::{DurableBatchWriter, Mutation};
-use pgnvault_core::policy::{ByteSpan, CoverageLevel, ParseMode, RecordId, RecordStatus};
+use chessdb::write::{DurableBatchWriter, Mutation, MutationKey};
+use pgnvault_core::policy::{ByteSpan, CoverageLevel, DiagnosticKind, ParseMode, RecordId, RecordStatus};
 use pgnvault_core::scan::{RecordSpan, scan_partition};
 use pgnvault_driver::record_map::build_indexed_record;
 use pgnvault_driver::{DriverIngestConfig, PgnDatabase};
@@ -33,18 +36,24 @@ pub enum PgnIngestEngine {
     PgnVaultNative,
 }
 
-/// Summary receipt returned by [`ingest_pgn_to_workspace`] and [`ingest_pgn_bulk_to_workspace`].
+/// Summary receipt returned by [`ingest_pgn_to_workspace`],
+/// [`ingest_pgn_bulk_to_workspace`], and [`ingest_pgn_idempotent_to_workspace`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PgnIngestReport {
     /// Engine that executed the ingest.
     pub engine: PgnIngestEngine,
-    /// Number of valid games durably persisted in the target workspace.
+    /// Number of valid games newly committed by this ingest call (never includes
+    /// rejected/invalid rows or preexisting records).
     pub games_committed: usize,
-    /// Number of records rejected (in `Tolerant` mode; in `Strict` mode the call fails closed).
+    /// Cumulative number of active games durably persisted in the target workspace
+    /// after this call completes.
+    pub total_games: usize,
+    /// Number of candidate records rejected (non-zero in `Tolerant` mode; `Strict` mode
+    /// fails closed with `Err` and leaves the destination unchanged).
     pub rejected_records: usize,
-    /// Structured diagnostic messages recorded during ingest.
+    /// Structured diagnostic messages recorded during scanning and record validation.
     pub diagnostics: Vec<String>,
-    /// Final committed snapshot identity of the reopened/persisted workspace.
+    /// Final committed snapshot identity of the target workspace.
     pub snapshot: Snapshot,
     /// Total disk bytes stored in the target workspace directory.
     pub workspace_bytes: u64,
@@ -85,8 +94,10 @@ fn collect_candidate_slices<'a>(
             }
             let ranges = crate::pgn::split_game_ranges(input_pgn);
             let mut out = Vec::with_capacity(ranges.len());
-            for r in ranges {
-                cancel.check()?;
+            for (idx, r) in ranges.into_iter().enumerate() {
+                if idx & 255 == 0 {
+                    cancel.check()?;
+                }
                 out.push((r.start as u64, r.end as u64, &input_pgn[r.start..r.end]));
             }
             Ok(out)
@@ -101,11 +112,7 @@ fn collect_candidate_slices<'a>(
                 if rep.cancelled {
                     return Err(RecordError::Cancelled);
                 }
-                if rep
-                    .diagnostics
-                    .iter()
-                    .any(|d| matches!(d.kind, pgnvault_core::policy::DiagnosticKind::BudgetExceeded(_)))
-                {
+                if rep.diagnostics.iter().any(|d| matches!(d.kind, DiagnosticKind::BudgetExceeded(_))) {
                     return Err(RecordError::ResourceLimit);
                 }
                 if ingest.replay.parse_options.parse_mode == ParseMode::Strict {
@@ -113,8 +120,10 @@ fn collect_candidate_slices<'a>(
                 }
             }
             let mut out = Vec::with_capacity(part.records.len());
-            for span in part.records {
-                cancel.check()?;
+            for (idx, span) in part.records.into_iter().enumerate() {
+                if idx & 255 == 0 {
+                    cancel.check()?;
+                }
                 let s = span.trimmed_range.start as usize;
                 let e = span.trimmed_range.end as usize;
                 out.push((span.trimmed_range.start, span.trimmed_range.end, &input_pgn[s..e]));
@@ -124,40 +133,49 @@ fn collect_candidate_slices<'a>(
     }
 }
 
-/// Ingest `input_pgn` through `engine` into a durable file-backed
-/// [`pgnvault_driver::PgnDatabase`] workspace using [`DurableBatchWriter::commit_batch`]
-/// (chunked at `<= 10,000` records per batch).
-///
-/// The target directory is initialized with an empty immutable `base.pgn` and a
-/// `<target_dir>/workspace/` holding `manifest.v1` + `gen-<G>.pgn`, so reopening via
-/// `PgnDatabase::open_with_workspace(target_dir.join("base.pgn"), target_dir.join("workspace"), ingest)`
-/// recovers the exact committed games, `GameId`s, annotations, and snapshot identity.
-pub fn ingest_pgn_to_workspace(
+fn ingest_pgn_transactional_inner(
     input_pgn: &[u8],
     target_dir: &Path,
     engine: PgnIngestEngine,
     ingest: DriverIngestConfig,
+    idempotency: Option<(Snapshot, MutationKey)>,
+    use_bulk_commit: bool,
     cancel: &Cancel,
 ) -> Result<PgnIngestReport, RecordError> {
     cancel.check()?;
     fs::create_dir_all(target_dir).map_err(|e| RecordError::Io(format!("create target dir: {e}")))?;
     let base_pgn = target_dir.join("base.pgn");
     let ws_dir = target_dir.join("workspace");
+
+    // Validate the destination workspace before parsing or writing anything so a corrupt
+    // or locked destination fails early, and an existing valid workspace is opened cleanly.
     if !base_pgn.exists() {
         File::create(&base_pgn)
             .and_then(|f| f.sync_all())
             .map_err(|e| RecordError::Io(format!("create base.pgn: {e}")))?;
     }
+    let mut db_ingest = ingest.clone();
+    db_ingest.replay.parse_options.parse_mode = ParseMode::Strict;
+    let db = PgnDatabase::open_with_workspace(&base_pgn, &ws_dir, db_ingest)?;
+    let expected = idempotency.map_or_else(|| db.snapshot(), |(snap, _)| snap);
 
     let mut diagnostics = Vec::new();
     let slices = collect_candidate_slices(input_pgn, engine, &ingest, cancel, &mut diagnostics)?;
 
     let strict = ingest.replay.parse_options.parse_mode == ParseMode::Strict;
+    // Always validate each individual candidate record strictly so an illegal move or
+    // malformed annotation is rejected rather than silently truncated into a 0-ply game.
+    // `Strict` mode fails closed on the first bad record (leaving preexisting state intact);
+    // `Tolerant` mode skips bad records, increments `rejected_records`, and commits only valid ones.
+    let mut per_record_replay = ingest.replay.clone();
+    per_record_replay.parse_options.parse_mode = ParseMode::Strict;
     let mut mutations: Vec<Mutation> = Vec::with_capacity(slices.len());
     let mut rejected = 0usize;
 
     for (idx, (start, end, slice)) in slices.into_iter().enumerate() {
-        cancel.check()?;
+        if idx & 63 == 0 {
+            cancel.check()?;
+        }
         let span = RecordSpan {
             id: RecordId(idx as u64),
             preceding_gap: ByteSpan::new(start, start),
@@ -165,12 +183,13 @@ pub fn ingest_pgn_to_workspace(
             status: RecordStatus::Incomplete,
             coverage: CoverageLevel::StructuralOnly,
         };
-        match build_indexed_record(slice, span, &ingest.replay) {
+        match build_indexed_record(slice, span, &per_record_replay) {
             Ok(rec) => mutations.push(Mutation::InsertRecord(rec.playable)),
             Err(err) => {
                 diagnostics.push(format!("record {idx}: {err}"));
                 rejected += 1;
                 if strict {
+                    // Fail closed before publishing anything: preexisting generation stays intact.
                     return Err(err);
                 }
             }
@@ -178,21 +197,30 @@ pub fn ingest_pgn_to_workspace(
     }
 
     cancel.check()?;
-    let db = PgnDatabase::open_with_workspace(&base_pgn, &ws_dir, ingest)?;
-    let mut snap = db.snapshot();
-    let max_batch = db.max_batch_size().map_or(10_000, |n| n.get());
 
-    for chunk in mutations.chunks(max_batch) {
-        cancel.check()?;
-        let receipt = db.commit_batch(snap, chunk.to_vec(), cancel)?;
-        snap = receipt.snapshot;
-    }
+    let prev_len = db.len();
+    let snap = if let Some((exp, key)) = idempotency {
+        let receipt = db.commit_bulk_idempotent(exp, key, mutations, cancel)?;
+        receipt.snapshot
+    } else if mutations.is_empty() {
+        expected
+    } else if use_bulk_commit || mutations.len() > db.max_batch_size().map_or(10_000, |n| n.get()) {
+        // Single atomic durable generation (`gen-<G+1>.pgn` + atomic `manifest.v1` publish):
+        // guarantees all-or-nothing persistence and avoids O(N^2) multi-batch rewrites.
+        let receipt = db.commit_bulk_batch(expected, mutations, cancel)?;
+        receipt.snapshot
+    } else {
+        let receipt = db.commit_batch(expected, mutations, cancel)?;
+        receipt.snapshot
+    };
 
-    let games_committed = db.len();
+    let total_games = db.len();
+    let newly_committed = total_games.saturating_sub(prev_len);
     let workspace_bytes = dir_size_bytes(target_dir);
     Ok(PgnIngestReport {
         engine,
-        games_committed,
+        games_committed: newly_committed,
+        total_games,
         rejected_records: rejected,
         diagnostics,
         snapshot: snap,
@@ -200,13 +228,33 @@ pub fn ingest_pgn_to_workspace(
     })
 }
 
-/// High-scale (e.g. 1,000,000-game) persisted PGN ingestion into a file-backed
-/// [`pgnvault_driver::PgnDatabase`] target without `O(N^2)` batch rewrites.
+/// Ingest `input_pgn` through `engine` into a durable file-backed
+/// [`pgnvault_driver::PgnDatabase`] workspace in a single atomic durable transaction.
 ///
-/// Both [`PgnIngestEngine::LegacySplit`] and [`PgnIngestEngine::PgnVaultNative`] slice
-/// and validate `input_pgn` under identical `ingest` and `cancel` policies, write the
-/// validated PGN atomically (`tmp` + `sync_all` + rename) to `<target_dir>/ingested.pgn`,
-/// and open/verify it as a durable [`PgnDatabase`] workspace (`<target_dir>/workspace`).
+/// The target directory holds an immutable `base.pgn` and `<target_dir>/workspace/`
+/// (`manifest.v1` + `gen-<G>.pgn`), so reopening via
+/// `PgnDatabase::open_with_workspace(target_dir.join("base.pgn"), target_dir.join("workspace"), ingest)`
+/// recovers the exact committed games, `GameId`s, annotations, and snapshot identity.
+/// On invalid input (in `Strict` mode), cancellation, or pre-commit failure, any
+/// preexisting destination generation remains intact and readable.
+pub fn ingest_pgn_to_workspace(
+    input_pgn: &[u8],
+    target_dir: &Path,
+    engine: PgnIngestEngine,
+    ingest: DriverIngestConfig,
+    cancel: &Cancel,
+) -> Result<PgnIngestReport, RecordError> {
+    ingest_pgn_transactional_inner(input_pgn, target_dir, engine, ingest, None, false, cancel)
+}
+
+/// High-scale transactional persisted PGN ingestion into a file-backed
+/// [`pgnvault_driver::PgnDatabase`] workspace using PgnVault's single atomic durable
+/// two-phase manifest transaction (`commit_bulk_batch`).
+///
+/// Unlike an unvalidated raw file overwrite, every candidate record is validated under
+/// `ingest` and `cancel` BEFORE `manifest.v1` is published: preexisting workspaces remain
+/// readable on `Strict` errors or cancellation, and `Tolerant` mode commits only valid
+/// records while reporting exact `rejected_records` and `diagnostics`.
 pub fn ingest_pgn_bulk_to_workspace(
     input_pgn: &[u8],
     target_dir: &Path,
@@ -214,43 +262,23 @@ pub fn ingest_pgn_bulk_to_workspace(
     ingest: DriverIngestConfig,
     cancel: &Cancel,
 ) -> Result<PgnIngestReport, RecordError> {
-    cancel.check()?;
-    fs::create_dir_all(target_dir).map_err(|e| RecordError::Io(format!("create target dir: {e}")))?;
+    ingest_pgn_transactional_inner(input_pgn, target_dir, engine, ingest, None, true, cancel)
+}
 
-    let mut diagnostics = Vec::new();
-    let slices = collect_candidate_slices(input_pgn, engine, &ingest, cancel, &mut diagnostics)?;
-
-    let out_tmp = target_dir.join(format!("ingested.pgn.tmp.{}", std::process::id()));
-    let out_final = target_dir.join("ingested.pgn");
-    let ws_dir = target_dir.join("workspace");
-
-    {
-        let file = File::create(&out_tmp).map_err(|e| RecordError::Io(format!("create bulk ingest tmp: {e}")))?;
-        let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
-        for (idx, (_, _, slice)) in slices.iter().enumerate() {
-            if idx % 4096 == 0 {
-                cancel.check()?;
-            }
-            if idx > 0 {
-                w.write_all(b"\n\n").map_err(|e| RecordError::Io(format!("write separator: {e}")))?;
-            }
-            w.write_all(slice).map_err(|e| RecordError::Io(format!("write record: {e}")))?;
-        }
-        if !slices.is_empty() {
-            w.write_all(b"\n").map_err(|e| RecordError::Io(format!("write trailing newline: {e}")))?;
-        }
-        w.flush().map_err(|e| RecordError::Io(format!("flush bulk ingest tmp: {e}")))?;
-        w.into_inner()
-            .map_err(|e| RecordError::Io(format!("unwrap bulk writer: {e}")))?
-            .sync_all()
-            .map_err(|e| RecordError::Io(format!("sync bulk ingest tmp: {e}")))?;
-    }
-    fs::rename(&out_tmp, &out_final).map_err(|e| RecordError::Io(format!("rename bulk ingested.pgn: {e}")))?;
-
-    let db = PgnDatabase::open_with_workspace(&out_final, &ws_dir, ingest)?;
-    let games_committed = db.len();
-    let snap = db.snapshot();
-    let workspace_bytes = dir_size_bytes(target_dir);
-
-    Ok(PgnIngestReport { engine, games_committed, rejected_records: 0, diagnostics, snapshot: snap, workspace_bytes })
+/// Idempotent transactional persisted PGN ingestion into a file-backed
+/// [`pgnvault_driver::PgnDatabase`] workspace via `commit_bulk_idempotent`.
+///
+/// Replaying the same `key` with the same validated records returns the prior committed
+/// snapshot without duplicating games; reusing `key` with different records fails with
+/// [`RecordError::Conflict`].
+pub fn ingest_pgn_idempotent_to_workspace(
+    input_pgn: &[u8],
+    target_dir: &Path,
+    engine: PgnIngestEngine,
+    ingest: DriverIngestConfig,
+    expected: Snapshot,
+    key: MutationKey,
+    cancel: &Cancel,
+) -> Result<PgnIngestReport, RecordError> {
+    ingest_pgn_transactional_inner(input_pgn, target_dir, engine, ingest, Some((expected, key)), true, cancel)
 }

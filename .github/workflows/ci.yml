@@ -12,10 +12,15 @@ env:
 
 jobs:
   msrv-and-docs:
-    name: MSRV 1.89 and strict documentation
+    name: MSRV 1.88 default + 1.89 pgnvault feature and strict documentation
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.88'
+      - run: cargo +1.88 check --locked --workspace --all-targets
+      - run: cargo +1.88 test --locked --workspace
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.89'

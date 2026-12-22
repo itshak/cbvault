@@ -636,11 +636,30 @@ fn run_pgn(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::
     // nobody can check.
     if json {
         let items = failures.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",");
-        eprintln!(
-            "{{\"records\":{},\"games\":{},\"guiding_texts\":{},\"bytes\":{},\"seconds\":{secs:.2},\
-             \"failures\":{},\"peak_writer_bytes\":{},\"threads\":{threads},\"failure_items\":[{items}]}}",
-            stats.records, stats.games, stats.texts, stats.bytes, stats.failures, stats.peak_writer
-        );
+        if profile == cbvault::pgn::PgnExportProfile::Canonical {
+            let loss = stats.canonical_loss;
+            eprintln!(
+                "{{\"records\":{},\"games\":{},\"guiding_texts\":{},\"bytes\":{},\"seconds\":{secs:.2},\
+                 \"failures\":{},\"peak_writer_bytes\":{},\"threads\":{threads},\"profile\":\"canonical\",\
+                 \"canonical_loss\":{{\"affected_games\":{},\"unrepresented_items\":{},\"unresolved_attachments\":{}}},\
+                 \"failure_items\":[{items}]}}",
+                stats.records,
+                stats.games,
+                stats.texts,
+                stats.bytes,
+                stats.failures,
+                stats.peak_writer,
+                loss.affected_games,
+                loss.unrepresented_items,
+                loss.unresolved_attachments
+            );
+        } else {
+            eprintln!(
+                "{{\"records\":{},\"games\":{},\"guiding_texts\":{},\"bytes\":{},\"seconds\":{secs:.2},\
+                 \"failures\":{},\"peak_writer_bytes\":{},\"threads\":{threads},\"failure_items\":[{items}]}}",
+                stats.records, stats.games, stats.texts, stats.bytes, stats.failures, stats.peak_writer
+            );
+        }
     } else {
         eprintln!(
             "exported {} games ({} records, {} bytes) in {secs:.1} s, {} failures, \
@@ -651,6 +670,13 @@ fn run_pgn(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dyn std::
             stats.failures,
             stats.peak_writer / (1 << 20)
         );
+        if profile == cbvault::pgn::PgnExportProfile::Canonical && !stats.canonical_loss.is_lossless() {
+            let loss = stats.canonical_loss;
+            eprintln!(
+                "canonical annotation omissions: {} games affected, {} ChessBase-only non-PGN items omitted, {} unresolved attachments (use --strict-canonical to reject)",
+                loss.affected_games, loss.unrepresented_items, loss.unresolved_attachments
+            );
+        }
         for f in &failures {
             eprintln!("  {f}");
         }

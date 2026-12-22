@@ -1,20 +1,24 @@
 //! Integration tests for explicit CBVault PGN export profiles (`ChessBase` default vs
-//! opt-in `Canonical` via `pgnvault-driver`) and persisted PGN ingest parity
-//! (`LegacySplit` vs `PgnVaultNative` into the same writable `PgnDatabase` workspace).
+//! opt-in `Canonical` via `pgnvault-driver`), truthful `CanonicalLossReport` diagnostics,
+//! edge-case representability, and transactional persisted PGN ingest parity
+//! (`LegacySplit` vs `PgnVaultNative` over `PgnDatabase`'s single durable manifest commit).
+#![cfg(feature = "pgnvault")]
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use cbvault::bridge::{Database, GameBuf};
 use cbvault::pgn::{
-    PgnExportConfig, PgnExportProfile, PgnIngestEngine, PgnOptions, export_span_report_with_options,
-    export_span_report_with_profile, ingest_pgn_bulk_to_workspace, ingest_pgn_to_workspace,
+    CanonicalLossReport, PgnExportConfig, PgnExportProfile, PgnIngestEngine, PgnOptions,
+    export_span_report_with_options, export_span_report_with_profile, ingest_pgn_bulk_to_workspace,
+    ingest_pgn_idempotent_to_workspace, ingest_pgn_to_workspace,
 };
 use cbvault_fixtures::classic::{self, Builder as ClassicBuilder, Tok};
 use cbvault_fixtures::twocbh::{self, Builder as TwoCbhBuilder};
 use chessdb::GameId;
 use chessdb::read::{Database as ChessDbTrait, RecordRead};
 use chessdb::record::{Cancel, Error as RecordError};
+use chessdb::write::MutationKey;
 use gigachess::Board;
 use pgnvault_core::policy::ParseMode;
 use pgnvault_driver::{DriverIngestConfig, PgnDatabase};
@@ -146,6 +150,7 @@ fn chessbase_default_profile_is_byte_identical_and_canonical_is_opt_in_determini
     assert_eq!(default_out, legacy_out);
     assert_eq!(default_stats, legacy_stats);
     assert_eq!(default_fail, legacy_fail);
+    assert!(default_stats.canonical_loss.is_lossless());
 
     // 2. Opt-in Canonical profile across 1, 2, 4, 8 workers MUST be byte-identical in monotonic ID order
     let mut canon_ref = Vec::new();
@@ -155,6 +160,7 @@ fn chessbase_default_profile_is_byte_identical_and_canonical_is_opt_in_determini
     assert_eq!(canon_stats.games, 128, "failures: {canon_fail:?}");
     assert_eq!(canon_stats.failures, 0);
     assert!(canon_fail.is_empty());
+    assert!(canon_stats.canonical_loss.is_lossless());
 
     for workers in [2usize, 4, 8] {
         let mut canon_par = Vec::new();
@@ -189,11 +195,12 @@ fn chessbase_default_profile_is_byte_identical_and_canonical_is_opt_in_determini
         let expected_uid = format!("UID={:04} intro", i + 1);
         assert!(g_can.header.white.name.as_deref().unwrap().contains(&expected_w));
         assert!(g_can.line.initial_comments.iter().any(|c| c.contains(&expected_uid)));
-        // Exact move tree, variations, comments, NAGs, and result match between ChessBase and Canonical!
         assert_eq!(g_can.header.event.name, g_cb.header.event.name);
         assert_eq!(g_can.header.site.name, g_cb.header.site.name);
         assert_eq!(g_can.header.white.name, g_cb.header.white.name);
         assert_eq!(g_can.header.black.name, g_cb.header.black.name);
+        assert_eq!(g_can.header.date, g_cb.header.date);
+        assert_eq!(g_can.header.round, g_cb.header.round);
         assert_eq!(g_can.header.result, g_cb.header.result);
         assert_eq!(g_can.header.white_elo, g_cb.header.white_elo);
         assert_eq!(g_can.header.black_elo, g_cb.header.black_elo);
@@ -202,17 +209,17 @@ fn chessbase_default_profile_is_byte_identical_and_canonical_is_opt_in_determini
 }
 
 #[test]
-fn canonical_profile_works_on_2cbh_and_explicitly_rejects_unrepresentable_content() {
-    // 1. Modern 2CBH fixture with variations, text comment, and NAGs
+fn canonical_profile_edge_cases_and_truthful_loss_diagnostics() {
+    // 1. Modern 2CBH fixture with Unicode names, text comment, NAGs, and Annotator
     let mut b2 = TwoCbhBuilder::new();
     let w = b2.player("Carlsen", "Magnus");
-    let bl = b2.player("Caruana", "Fabiano");
+    let bl = b2.player("Nepomniachtchi", "Ian");
     let t = b2.tournament("TwoCbhCanonical", "Oslo", 0);
     let mut board = Board::startpos();
     let words = twocbh::words(&mut board, "e2e4 e7e5 g1f3 b8c6");
     let mv_off = b2.moves(1, &words);
     let ann_bytes = twocbh::annotations(&[
-        (0, vec![twocbh::text_annotation(false, 0, "2CBH opening note")]),
+        (0, vec![twocbh::text_annotation(false, 0, "2CBH opening note: שלום / Привет")]),
         (1, vec![twocbh::symbols_annotation(1, 0, 0)]),
     ]);
     let ann_off = b2.annotations(&ann_bytes);
@@ -224,9 +231,11 @@ fn canonical_profile_works_on_2cbh_and_explicitly_rejects_unrepresentable_conten
 
     let opened = Database::open(&two_path).unwrap();
     let mut gbuf = GameBuf::new();
-    let pgn_can = opened.game_pgn_with_profile(1, &mut gbuf, true, PgnExportConfig::canonical(true)).unwrap();
+    let (pgn_can, loss2) =
+        opened.game_pgn_with_profile_report(1, &mut gbuf, true, PgnExportConfig::canonical(true)).unwrap();
+    assert!(loss2.is_lossless());
     assert!(pgn_can.contains("[Event \"TwoCbhCanonical\"]"), "{pgn_can}");
-    assert!(pgn_can.contains("{2CBH opening note}"), "{pgn_can}");
+    assert!(pgn_can.contains("{2CBH opening note: שלום / Привет}"), "{pgn_can}");
     assert!(pgn_can.contains("$1"), "{pgn_can}");
 
     // 2. Incompatible CLI/API combinations are rejected
@@ -241,13 +250,75 @@ fn canonical_profile_works_on_2cbh_and_explicitly_rejects_unrepresentable_conten
             .is_err()
     );
 
-    // 3. Classic fixture with ChessBase-only coloured squares/arrows + before-move comment
+    // 3. Setup FEN + Chess960 castling + Annotator + Unicode round-trip cleanly in strict canonical mode
+    let b960 = gigachess::fen::parse_fen("4k3/8/8/8/8/8/8/RK5R w KQ - 0 1").unwrap();
+    assert!(b960.is_chess960());
+    let cb_sq = |sq: gigachess::Square| sq.file() * 8 + sq.rank();
+    let extra960 = [
+        cb_sq(b960.king_square(gigachess::Color::White)),
+        cb_sq(b960.king_square(gigachess::Color::Black)),
+        255,
+        cb_sq(gigachess::Square::from_alg("h1").unwrap()),
+        255,
+        255,
+        0,
+        0,
+    ];
+    let setup960 = classic::start_position(
+        &[
+            ("a1", gigachess::Role::Rook, gigachess::Color::White),
+            ("b1", gigachess::Role::King, gigachess::Color::White),
+            ("h1", gigachess::Role::Rook, gigachess::Color::White),
+            ("e8", gigachess::Role::King, gigachess::Color::Black),
+        ],
+        false,
+        0b0010,
+        0,
+    );
+    let stream960 = classic::encode(&b960, &[Tok::Mv("O-O"), Tok::End], 10, false);
+    let rec960 = classic::move_record(0x40 | 10, Some(&setup960), Some(&extra960), &stream960);
+    let mut b_960 = ClassicBuilder::new();
+    let w960 = b_960.player("Fischer", "Bobby");
+    let bl960 = b_960.player("Spassky", "Boris");
+    let t960 = b_960.tournament("Chess960 Match", "Reykjavík");
+    let a960 = b_960.annotator("Grandmaster Annotator");
+    let h960 = b_960.game(&rec960);
+    put_be24(h960, 0x09, w960);
+    put_be24(h960, 0x0c, bl960);
+    put_be24(h960, 0x0f, t960);
+    put_be24(h960, 0x12, a960);
+    let db960 = b_960.write("canonical-960-setup");
+    let opened960 = Database::open(db960.base()).unwrap();
+    let (pgn960, loss960) =
+        opened960.game_pgn_with_profile_report(1, &mut gbuf, true, PgnExportConfig::canonical(true)).unwrap();
+    assert!(loss960.is_lossless());
+    assert!(pgn960.contains("[SetUp \"1\"]"), "{pgn960}");
+    assert!(pgn960.contains("[FEN \""), "{pgn960}");
+    assert!(pgn960.contains("[Annotator \"Grandmaster Annotator\"]"), "{pgn960}");
+    assert!(pgn960.contains("Reykjavík"), "{pgn960}");
+    assert!(pgn960.contains("O-O"), "{pgn960}");
+
+    // 4. Null move (`--`) explicitly rejected in both strict and non-strict canonical modes
     let board = Board::startpos();
+    let null_stream = classic::encode(&board, &[Tok::Mv("e2e4"), Tok::Mv("--"), Tok::Mv("d2d4"), Tok::End], 0, false);
+    let null_rec = classic::move_record(0, None, None, &null_stream);
+    let mut b_null = ClassicBuilder::new();
+    b_null.game(&null_rec);
+    let db_null = b_null.write("canonical-reject-null");
+    let opened_null = Database::open(db_null.base()).unwrap();
+    assert!(
+        opened_null.game_pgn_with_profile_report(1, &mut gbuf, true, PgnExportConfig::canonical(false)).is_err(),
+        "null move must be rejected explicitly in canonical PGN"
+    );
+    assert!(
+        opened_null.game_pgn_with_profile_report(1, &mut gbuf, true, PgnExportConfig::canonical(true)).is_err(),
+        "null move must be rejected explicitly in strict canonical PGN"
+    );
+
+    // 5. Before-move comment rejected explicitly in canonical (both strict & non-strict)
     let toks = [Tok::Mv("e2e4"), Tok::Mv("e7e5"), Tok::End];
     let stream = classic::encode(&board, &toks, 0, false);
     let move_rec = classic::move_record(0, None, None, &stream);
-
-    // 3a. Before-move comment rejected in canonical (both strict & non-strict)
     let mut b_before = ClassicBuilder::new();
     b_before.game(&move_rec);
     let before_items = vec![classic::text_item(0, true, 0, "Comment before e4")];
@@ -255,11 +326,12 @@ fn canonical_profile_works_on_2cbh_and_explicitly_rejects_unrepresentable_conten
     let db_before = b_before.write("canonical-reject-before");
     let opened_b = Database::open(db_before.base()).unwrap();
     assert!(
-        opened_b.game_pgn_with_profile(1, &mut gbuf, true, PgnExportConfig::canonical(false)).is_err(),
+        opened_b.game_pgn_with_profile_report(1, &mut gbuf, true, PgnExportConfig::canonical(false)).is_err(),
         "before-move comment must be explicitly rejected in canonical PGN"
     );
 
-    // 3b. ChessBase squares/arrows rejected in strict canonical mode (allowed with omission in non-strict)
+    // 6. ChessBase-only graphics (squares + arrows): rejected in strict mode;
+    //    in non-strict mode, omitted items are EXPLICITLY reported in CanonicalLossReport (never silent!)
     let mut b_gfx = ClassicBuilder::new();
     b_gfx.game(&move_rec);
     let gfx_items = vec![
@@ -268,14 +340,218 @@ fn canonical_profile_works_on_2cbh_and_explicitly_rejects_unrepresentable_conten
         classic::text_item(1, false, 0, "After e5"),
     ];
     b_gfx.annotations(&classic::annotation_items(1, &gfx_items));
-    let db_gfx = b_gfx.write("canonical-reject-gfx");
+    let db_gfx = b_gfx.write("canonical-loss-report");
     let opened_g = Database::open(db_gfx.base()).unwrap();
     assert!(
-        opened_g.game_pgn_with_profile(1, &mut gbuf, true, PgnExportConfig::canonical(true)).is_err(),
+        opened_g.game_pgn_with_profile_report(1, &mut gbuf, true, PgnExportConfig::canonical(true)).is_err(),
         "strict canonical must reject ChessBase-only graphics annotations"
     );
-    let non_strict = opened_g.game_pgn_with_profile(1, &mut gbuf, true, PgnExportConfig::canonical(false)).unwrap();
+    let (non_strict, loss) =
+        opened_g.game_pgn_with_profile_report(1, &mut gbuf, true, PgnExportConfig::canonical(false)).unwrap();
     assert!(non_strict.contains("{After e5}"));
+    assert_eq!(
+        loss,
+        CanonicalLossReport { affected_games: 1, unrepresented_items: 2, unresolved_attachments: 0 },
+        "non-strict canonical must report exact omitted CB-only annotation count"
+    );
+
+    // Parallel export_span_report_with_profile must also aggregate exact canonical_loss!
+    let mut par_out = Vec::new();
+    let (par_stats, par_fail) = export_span_report_with_profile(
+        &db_gfx.base(),
+        &mut par_out,
+        2,
+        16,
+        16,
+        1,
+        0,
+        PgnExportConfig::canonical(false),
+    )
+    .unwrap();
+    assert_eq!(par_stats.games, 1);
+    assert!(par_fail.is_empty());
+    assert_eq!(par_stats.canonical_loss, loss);
+}
+
+#[test]
+fn transactional_persisted_pgn_ingest_preserves_preexisting_workspace_and_reports_exact_rejections() {
+    let valid_1 = b"[Event \"First\"]\n[Site \"Lab\"]\n[Date \"2026.12.21\"]\n[Round \"1\"]\n[White \"W1\"]\n[Black \"B1\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n";
+    let illegal_only = b"[Event \"Bad\"]\n[Site \"Lab\"]\n[Date \"2026.12.21\"]\n[Round \"2\"]\n[White \"W2\"]\n[Black \"B2\"]\n[Result \"1-0\"]\n\n1. Qxe8 1-0\n";
+    let mixed = concat!(
+        "[Event \"GoodMixed\"]\n[Site \"Lab\"]\n[Date \"2026.12.21\"]\n[Round \"3\"]\n[White \"W3\"]\n[Black \"B3\"]\n[Result \"1/2-1/2\"]\n\n1. d4 d5 1/2-1/2\n\n",
+        "[Event \"BadMixed\"]\n[Site \"Lab\"]\n[Date \"2026.12.21\"]\n[Round \"4\"]\n[White \"W4\"]\n[Black \"B4\"]\n[Result \"1-0\"]\n\n1. Qxe8 1-0\n"
+    )
+    .as_bytes();
+    let malformed_ann = b"[Event \"UnclosedComment\"]\n[Site \"Lab\"]\n[Date \"2026.12.21\"]\n[Round \"5\"]\n[White \"W5\"]\n[Black \"B5\"]\n[Result \"*\"]\n\n1. c4 {unclosed comment *\n";
+    let retry_valid = b"[Event \"RetryGood\"]\n[Site \"Lab\"]\n[Date \"2026.12.21\"]\n[Round \"6\"]\n[White \"W6\"]\n[Black \"B6\"]\n[Result \"0-1\"]\n\n1. Nf3 d5 {Solid} 0-1\n";
+
+    let cancel = Cancel::default();
+    let mut dirs = Vec::new();
+    let mut final_exports = Vec::new();
+
+    for engine in [PgnIngestEngine::LegacySplit, PgnIngestEngine::PgnVaultNative] {
+        let dir = temp_dir(&format!("tx-repro-{engine:?}"));
+        dirs.push(dir.clone());
+
+        // Step 1: Valid bulk import into fresh destination
+        let r1 = ingest_pgn_bulk_to_workspace(valid_1, &dir, engine, DriverIngestConfig::compact(), &cancel).unwrap();
+        assert_eq!(r1.games_committed, 1);
+        assert_eq!(r1.total_games, 1);
+        assert_eq!(r1.rejected_records, 0);
+        assert!(r1.diagnostics.is_empty());
+
+        // Capture exact persisted bytes of generation 1
+        let db1 = PgnDatabase::open_with_workspace(
+            dir.join("base.pgn"),
+            dir.join("workspace"),
+            DriverIngestConfig::compact(),
+        )
+        .unwrap();
+        let snap1 = db1.snapshot();
+        let pass1 = db1.export_passthrough_for_snapshot(snap1).unwrap();
+        drop(db1);
+
+        // Step 2 (Exact Reviewer Reproducer): Strict bulk import of illegal `1. Qxe8 1-0` into SAME destination
+        let err_strict =
+            ingest_pgn_bulk_to_workspace(illegal_only, &dir, engine, DriverIngestConfig::compact(), &cancel);
+        assert!(err_strict.is_err(), "{engine:?}: Strict illegal bulk ingest must fail");
+
+        // Destination MUST be unchanged and reopen cleanly!
+        let db_after_strict = PgnDatabase::open_with_workspace(
+            dir.join("base.pgn"),
+            dir.join("workspace"),
+            DriverIngestConfig::compact(),
+        )
+        .expect("preexisting workspace must remain readable after rejected Strict bulk ingest");
+        assert_eq!(db_after_strict.snapshot(), snap1);
+        assert_eq!(db_after_strict.len(), 1);
+        assert_eq!(db_after_strict.export_passthrough_for_snapshot(snap1).unwrap(), pass1);
+        drop(db_after_strict);
+
+        // Step 3: Cancelled bulk import leaves preexisting workspace untouched
+        let cancelled = Cancel::with_deadline(std::time::Instant::now() - std::time::Duration::from_secs(1));
+        assert_eq!(
+            ingest_pgn_bulk_to_workspace(retry_valid, &dir, engine, DriverIngestConfig::compact(), &cancelled),
+            Err(RecordError::Cancelled)
+        );
+        let db_after_cancel = PgnDatabase::open_with_workspace(
+            dir.join("base.pgn"),
+            dir.join("workspace"),
+            DriverIngestConfig::compact(),
+        )
+        .unwrap();
+        assert_eq!(db_after_cancel.snapshot(), snap1);
+        assert_eq!(db_after_cancel.len(), 1);
+        drop(db_after_cancel);
+
+        // Step 4: Malformed annotation in Strict mode fails closed without corrupting destination
+        assert!(
+            ingest_pgn_bulk_to_workspace(malformed_ann, &dir, engine, DriverIngestConfig::compact(), &cancel).is_err()
+        );
+        let db_after_ann = PgnDatabase::open_with_workspace(
+            dir.join("base.pgn"),
+            dir.join("workspace"),
+            DriverIngestConfig::compact(),
+        )
+        .unwrap();
+        assert_eq!(db_after_ann.snapshot(), snap1);
+        assert_eq!(db_after_ann.len(), 1);
+        drop(db_after_ann);
+
+        // Step 5 (Exact Reviewer Reproducer): Tolerant bulk import of 1 valid + 1 illegal game
+        let mut tol_cfg = DriverIngestConfig::compact();
+        tol_cfg.replay.parse_options.parse_mode = ParseMode::Tolerant;
+        let r_tol = ingest_pgn_bulk_to_workspace(mixed, &dir, engine, tol_cfg.clone(), &cancel).unwrap();
+        assert_eq!(r_tol.games_committed, 1, "{engine:?}: must count only valid newly committed game");
+        assert_eq!(r_tol.total_games, 2, "{engine:?}: preexisting 1 + valid 1 = 2");
+        assert_eq!(r_tol.rejected_records, 1, "{engine:?}: must report exact 1 rejected record");
+        assert!(!r_tol.diagnostics.is_empty(), "{engine:?}: must report diagnostic for rejected record");
+
+        let db_after_tol = PgnDatabase::open_with_workspace(
+            dir.join("base.pgn"),
+            dir.join("workspace"),
+            DriverIngestConfig::compact(),
+        )
+        .expect("reopen after Tolerant mixed ingest must succeed under Strict reader");
+        assert_eq!(db_after_tol.len(), 2);
+        drop(db_after_tol);
+
+        // Step 6: Valid retry after earlier failures + Idempotent replay & conflict detection
+        let base_snap = r_tol.snapshot;
+        let key = MutationKey([0x42; 16]);
+        let r_idem1 = ingest_pgn_idempotent_to_workspace(
+            retry_valid,
+            &dir,
+            engine,
+            DriverIngestConfig::compact(),
+            base_snap,
+            key,
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(r_idem1.games_committed, 1);
+        assert_eq!(r_idem1.total_games, 3);
+
+        // Same (expected, key, payload) is idempotent (no duplicate game)
+        let r_idem2 = ingest_pgn_idempotent_to_workspace(
+            retry_valid,
+            &dir,
+            engine,
+            DriverIngestConfig::compact(),
+            base_snap,
+            key,
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(r_idem2.snapshot, r_idem1.snapshot);
+        assert_eq!(r_idem2.games_committed, 0);
+        assert_eq!(r_idem2.total_games, 3);
+
+        // Same key + different payload MUST fail with Conflict
+        let conflict = ingest_pgn_idempotent_to_workspace(
+            valid_1,
+            &dir,
+            engine,
+            DriverIngestConfig::compact(),
+            base_snap,
+            key,
+            &cancel,
+        );
+        assert_eq!(conflict, Err(RecordError::Conflict));
+
+        // Stale snapshot + fresh key MUST also fail with Conflict
+        let stale_conflict = ingest_pgn_idempotent_to_workspace(
+            valid_1,
+            &dir,
+            engine,
+            DriverIngestConfig::compact(),
+            base_snap,
+            MutationKey([0x99; 16]),
+            &cancel,
+        );
+        assert_eq!(stale_conflict, Err(RecordError::Conflict));
+
+        let db_final = PgnDatabase::open_with_workspace(
+            dir.join("base.pgn"),
+            dir.join("workspace"),
+            DriverIngestConfig::compact(),
+        )
+        .unwrap();
+        assert_eq!(db_final.len(), 3);
+        let records: Vec<_> = (0..3u64)
+            .map(|id| db_final.read(&cancel, |s| Ok(s.read_record(GameId(id), &mut ())?.record)).unwrap())
+            .collect();
+        let bytes = db_final.export_passthrough_for_snapshot(db_final.snapshot()).unwrap();
+        final_exports.push((records, bytes));
+    }
+
+    // Both engines MUST produce identical reopened records AND identical persisted PGN bytes!
+    assert_eq!(final_exports[0].0, final_exports[1].0, "reopened PlayableRecords diverged between engines");
+    assert_eq!(final_exports[0].1, final_exports[1].1, "persisted PGN bytes diverged between engines");
+
+    for d in dirs {
+        let _ = std::fs::remove_dir_all(d);
+    }
 }
 
 #[test]
@@ -309,10 +585,11 @@ fn persisted_pgn_ingest_parity_legacy_split_vs_pgnvault_native() {
 
     assert_eq!(rep_leg.games_committed, 2);
     assert_eq!(rep_pv.games_committed, 2);
+    assert_eq!(rep_leg.total_games, 2);
+    assert_eq!(rep_pv.total_games, 2);
     assert_eq!(rep_leg.rejected_records, 0);
     assert_eq!(rep_pv.rejected_records, 0);
 
-    // Reopen BOTH persisted workspaces independently and compare every PlayableRecord verbatim
     let db_leg = PgnDatabase::open_with_workspace(
         dir_leg.join("base.pgn"),
         dir_leg.join("workspace"),
@@ -331,92 +608,12 @@ fn persisted_pgn_ingest_parity_legacy_split_vs_pgnvault_native() {
         let r_pv = db_pv.read(&cancel, |s| Ok(s.read_record(GameId(i), &mut ())?.record)).unwrap();
         assert_eq!(r_leg, r_pv, "persisted readback diverged at GameId({i})");
     }
-
-    // Bulk persisted ingest parity
-    let dir_bleg = temp_dir("bulk-legacy");
-    let dir_bpv = temp_dir("bulk-pgnvault");
-    let brep_leg = ingest_pgn_bulk_to_workspace(
-        corpus,
-        &dir_bleg,
-        PgnIngestEngine::LegacySplit,
-        DriverIngestConfig::compact(),
-        &cancel,
-    )
-    .unwrap();
-    let brep_pv = ingest_pgn_bulk_to_workspace(
-        corpus,
-        &dir_bpv,
-        PgnIngestEngine::PgnVaultNative,
-        DriverIngestConfig::compact(),
-        &cancel,
-    )
-    .unwrap();
-    assert_eq!(brep_leg.games_committed, 2);
-    assert_eq!(brep_pv.games_committed, 2);
     assert_eq!(
-        std::fs::read(dir_bleg.join("ingested.pgn")).unwrap(),
-        std::fs::read(dir_bpv.join("ingested.pgn")).unwrap()
+        db_leg.export_passthrough_for_snapshot(db_leg.snapshot()).unwrap(),
+        db_pv.export_passthrough_for_snapshot(db_pv.snapshot()).unwrap()
     );
 
-    // Rejections & diagnostics parity (Strict rejects illegal SAN; Tolerant skips rejected record)
-    let bad_corpus = concat!(
-        "[Event \"Good\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n\n",
-        "[Event \"BadSan\"]\n[White \"C\"]\n[Black \"D\"]\n[Result \"1-0\"]\n\n1. Qxe8 1-0\n"
-    )
-    .as_bytes();
-    let d_s1 = temp_dir("strict-leg");
-    let d_s2 = temp_dir("strict-pv");
-    assert!(
-        ingest_pgn_to_workspace(
-            bad_corpus,
-            &d_s1,
-            PgnIngestEngine::LegacySplit,
-            DriverIngestConfig::compact(),
-            &cancel
-        )
-        .is_err()
-    );
-    assert!(
-        ingest_pgn_to_workspace(
-            bad_corpus,
-            &d_s2,
-            PgnIngestEngine::PgnVaultNative,
-            DriverIngestConfig::compact(),
-            &cancel
-        )
-        .is_err()
-    );
-
-    let mut tol_cfg = DriverIngestConfig::compact();
-    tol_cfg.replay.parse_options.parse_mode = ParseMode::Tolerant;
-    let d_t1 = temp_dir("tol-leg");
-    let d_t2 = temp_dir("tol-pv");
-    let rt_leg =
-        ingest_pgn_to_workspace(bad_corpus, &d_t1, PgnIngestEngine::LegacySplit, tol_cfg.clone(), &cancel).unwrap();
-    let rt_pv = ingest_pgn_to_workspace(bad_corpus, &d_t2, PgnIngestEngine::PgnVaultNative, tol_cfg, &cancel).unwrap();
-    assert_eq!(rt_leg.games_committed, rt_pv.games_committed);
-    assert_eq!(rt_leg.rejected_records, rt_pv.rejected_records);
-
-    // Cooperative cancellation parity
-    let cancelled = Cancel::with_deadline(std::time::Instant::now() - std::time::Duration::from_secs(1));
-    let d_c1 = temp_dir("cancel-leg");
-    let d_c2 = temp_dir("cancel-pv");
-    assert_eq!(
-        ingest_pgn_to_workspace(corpus, &d_c1, PgnIngestEngine::LegacySplit, DriverIngestConfig::compact(), &cancelled),
-        Err(RecordError::Cancelled)
-    );
-    assert_eq!(
-        ingest_pgn_to_workspace(
-            corpus,
-            &d_c2,
-            PgnIngestEngine::PgnVaultNative,
-            DriverIngestConfig::compact(),
-            &cancelled
-        ),
-        Err(RecordError::Cancelled)
-    );
-
-    for d in [dir_leg, dir_pv, dir_bleg, dir_bpv, d_s1, d_s2, d_t1, d_t2, d_c1, d_c2] {
+    for d in [dir_leg, dir_pv] {
         let _ = std::fs::remove_dir_all(d);
     }
 }

@@ -172,7 +172,10 @@ fn cli_pgn_explicit_profiles_preserve_default_and_expose_canonical() {
     let rec = classic::move_record(0, None, None, &stream);
     let mut b = Builder::new();
     b.game(&rec);
-    b.annotations(&classic::annotation_items(1, &[classic::text_item(0, false, 0, "Center pawn")]));
+    b.annotations(&classic::annotation_items(
+        1,
+        &[classic::text_item(0, false, 0, "Center pawn"), classic::squares_item(1, &[(2, 28)])],
+    ));
     let db = b.write("cli_pgn_profiles");
 
     let def_out = Command::new(env!("CARGO_BIN_EXE_cbvault"))
@@ -188,19 +191,43 @@ fn cli_pgn_explicit_profiles_preserve_default_and_expose_canonical() {
     assert!(cb_out.status.success());
     assert_eq!(def_out.stdout, cb_out.stdout, "default profile must match --profile chessbase byte-for-byte");
 
-    let can_out = Command::new(env!("CARGO_BIN_EXE_cbvault"))
-        .args(["pgn", db.base().to_str().unwrap(), "--profile", "canonical", "--strict-canonical"])
-        .output()
-        .expect("run canonical cbvault pgn");
-    assert!(can_out.status.success(), "stderr={}", String::from_utf8_lossy(&can_out.stderr));
-    let can_text = String::from_utf8_lossy(&can_out.stdout);
-    assert!(can_text.contains("{Center pawn}"), "{can_text}");
-    assert!(can_text.contains("1. e4"), "{can_text}");
-
-    // Incompatible --gui-tags + --profile canonical must fail explicitly
+    // Incompatible --gui-tags + --profile canonical must always fail explicitly
     let bad = Command::new(env!("CARGO_BIN_EXE_cbvault"))
         .args(["pgn", db.base().to_str().unwrap(), "--profile", "canonical", "--gui-tags"])
         .output()
         .expect("run invalid flag combo");
     assert!(!bad.status.success());
+
+    #[cfg(feature = "pgnvault")]
+    {
+        // Non-strict canonical exports cleanly AND surfaces explicit annotation-loss counts on stderr
+        let can_out = Command::new(env!("CARGO_BIN_EXE_cbvault"))
+            .args(["pgn", db.base().to_str().unwrap(), "--profile", "canonical", "--json"])
+            .output()
+            .expect("run canonical cbvault pgn");
+        assert!(can_out.status.success(), "stderr={}", String::from_utf8_lossy(&can_out.stderr));
+        let can_text = String::from_utf8_lossy(&can_out.stdout);
+        let can_err = String::from_utf8_lossy(&can_out.stderr);
+        assert!(can_text.contains("{Center pawn}"), "{can_text}");
+        assert!(can_text.contains("1. e4"), "{can_text}");
+        assert!(can_err.contains("\"canonical_loss\":{\"affected_games\":1,\"unrepresented_items\":1"), "{can_err}");
+
+        // Strict canonical explicitly rejects the game carrying CB-only graphics
+        let strict_out = Command::new(env!("CARGO_BIN_EXE_cbvault"))
+            .args(["pgn", db.base().to_str().unwrap(), "--profile", "canonical", "--strict-canonical"])
+            .output()
+            .expect("run strict canonical cbvault pgn");
+        assert!(!strict_out.status.success(), "strict canonical must fail on CB-only squares");
+    }
+
+    #[cfg(not(feature = "pgnvault"))]
+    {
+        let can_out = Command::new(env!("CARGO_BIN_EXE_cbvault"))
+            .args(["pgn", db.base().to_str().unwrap(), "--profile", "canonical"])
+            .output()
+            .expect("run canonical without pgnvault feature");
+        assert!(!can_out.status.success());
+        let err = String::from_utf8_lossy(&can_out.stderr);
+        assert!(err.contains("pgnvault"), "expected explicit feature-gate message: {err}");
+    }
 }

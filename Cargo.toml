@@ -3,10 +3,10 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 license = "MIT"
-rust-version = "1.89"
+rust-version = "1.88"
 repository = "https://github.com/itshak/cbvault"
 documentation = "https://docs.rs/cbvault"
 homepage = "https://github.com/itshak/cbvault"
@@ -17,11 +17,11 @@ readme = "README.md"
 
 [workspace.dependencies]
 gigachess = "=0.6.0"
-pgnvault-core = { git = "https://github.com/forceply/pgnvault", rev = "ddcb9a3597d656b920ba8bae92ea0f112b0f6358" }
-pgnvault-driver = { git = "https://github.com/forceply/pgnvault", rev = "ddcb9a3597d656b920ba8bae92ea0f112b0f6358" }
-cbvault-format = { version = "=0.7.0", path = "crates/cbvault-format" }
-cbvault-chess = { version = "=0.7.0", path = "crates/cbvault-chess" }
-cbvault = { version = "=0.7.0", path = "crates/cbvault" }
+pgnvault-core = { git = "https://github.com/forceply/pgnvault", rev = "9d2f881c139fd673c459e9183c58fc074567a839" }
+pgnvault-driver = { git = "https://github.com/forceply/pgnvault", rev = "9d2f881c139fd673c459e9183c58fc074567a839" }
+cbvault-format = { version = "=0.8.0", path = "crates/cbvault-format" }
+cbvault-chess = { version = "=0.8.0", path = "crates/cbvault-chess" }
+cbvault = { version = "=0.8.0", path = "crates/cbvault" }
 # Path-only on purpose. `cbvault-fixtures` is `publish = false`, so it will never
 # exist on crates.io — and a dev-dependency that carries a version requirement
 # makes cargo resolve it from the registry when preparing a package for upload,

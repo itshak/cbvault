@@ -34,14 +34,21 @@ pub mod split;
 pub use split::{split_game_ranges, split_games};
 
 /// Explicit PGN export profiles and direct zero-intermediate-text canonical export
-/// powered by `pgnvault-driver`.
+/// powered by `pgnvault-driver` (opt-in `pgnvault` feature).
 pub mod canonical;
-pub use canonical::{PgnExportConfig, PgnExportProfile, format_native_record_canonical};
+pub use canonical::{CanonicalLossReport, PgnExportConfig, PgnExportProfile};
+#[cfg(feature = "pgnvault")]
+pub use canonical::{format_native_record_canonical, format_native_record_canonical_with_report};
 
-/// Persisted PGN ingestion parity harness comparing CBVault's legacy splitter
-/// against `pgnvault-core`/`pgnvault-driver` into the same writable workspace target.
+/// Transactional persisted PGN ingestion parity harness comparing CBVault's legacy
+/// splitter against `pgnvault-core`/`pgnvault-driver` into the same writable workspace target.
+#[cfg(feature = "pgnvault")]
 pub mod ingest;
-pub use ingest::{PgnIngestEngine, PgnIngestReport, ingest_pgn_bulk_to_workspace, ingest_pgn_to_workspace};
+#[cfg(feature = "pgnvault")]
+pub use ingest::{
+    PgnIngestEngine, PgnIngestReport, ingest_pgn_bulk_to_workspace, ingest_pgn_idempotent_to_workspace,
+    ingest_pgn_to_workspace,
+};
 
 /// The parallel export pipeline (Rayon, record-ordered output).
 pub mod parallel;

@@ -20,6 +20,10 @@ categories = ["games", "command-line-utilities"]
 name = "cbvault"
 path = "src/main.rs"
 
+[features]
+default = []
+pgnvault = ["cbvault/pgnvault"]
+
 [dependencies]
 cbvault-format.workspace = true
 cbvault.workspace = true

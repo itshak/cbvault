@@ -1,12 +1,13 @@
 //! Explicit PGN export profiles and direct zero-intermediate-text canonical export
-//! powered by `pgnvault-driver`.
+//! powered by `pgnvault-driver` (opt-in `pgnvault` feature, MSRV 1.89; default build
+//! preserves CBVault's Rust 1.88 MSRV and ChessBase-style default output).
 //!
 //! # Export Profiles
 //!
 //! - [`PgnExportProfile::ChessBase`] (default): preserves CBVault's existing
 //!   ChessBase-style PGN output unchanged.
-//! - [`PgnExportProfile::Canonical`] (opt-in): formats decoded ForcePly
-//!   [`crate::logical::NativeRecord`] values directly through
+//! - [`PgnExportProfile::Canonical`] (opt-in, requires the `pgnvault` feature): formats
+//!   decoded ForcePly [`crate::logical::NativeRecord`] values directly through
 //!   [`pgnvault_driver::format_game_canonical`] using Edwards 1994 canonical PGN
 //!   conventions, without rendering or reparsing intermediate PGN text.
 //!
@@ -15,11 +16,14 @@
 //! Binary ChessBase databases (`.cbh` / `.2cbh`) do not contain original PGN text
 //! bytes, so CBVault never labels binary database exports as byte-preserving
 //! passthrough. Original-byte passthrough applies exclusively to retained PGN
-//! sources managed by [`pgnvault_driver::PgnDatabase`].
+//! sources managed by `pgnvault-driver`.
 
+#[cfg(feature = "pgnvault")]
 use chessdb::record::{Error as RecordError, Game, Line};
+#[cfg(feature = "pgnvault")]
 use pgnvault_core::writer::CanonicalWriterConfig;
 
+#[cfg(feature = "pgnvault")]
 use crate::logical::NativeRecord;
 
 /// Explicit PGN export profile selector for CBVault library and CLI entry points.
@@ -29,7 +33,8 @@ pub enum PgnExportProfile {
     #[default]
     ChessBase,
     /// Opt-in canonical Edwards 1994 PGN writer powered directly by `pgnvault-driver`
-    /// over decoded ForcePly games and annotations (zero intermediate PGN text).
+    /// over decoded ForcePly games and annotations (zero intermediate PGN text; requires
+    /// the opt-in `pgnvault` crate feature).
     Canonical,
 }
 
@@ -52,6 +57,37 @@ impl PgnExportProfile {
     }
 }
 
+/// Explicit diagnostic counts for ChessBase-only non-PGN annotations or unresolved
+/// attachments omitted during non-strict [`PgnExportProfile::Canonical`] export.
+///
+/// In strict canonical mode (`strict_canonical = true`), any game that would have a
+/// non-zero loss count is rejected explicitly instead of being exported with omissions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CanonicalLossReport {
+    /// Number of exported games that carried at least one omitted ChessBase-only
+    /// annotation item or unresolved annotation attachment.
+    pub affected_games: u64,
+    /// Total ChessBase-only non-PGN annotation items omitted (e.g., coloured squares,
+    /// arrows, medals, timing/evaluation extensions, or unknown annotation codes).
+    pub unrepresented_items: u64,
+    /// Total annotation items whose target move/variation attachment could not be resolved.
+    pub unresolved_attachments: u64,
+}
+
+impl CanonicalLossReport {
+    /// Returns `true` when zero non-PGN annotations or unresolved attachments were omitted.
+    pub const fn is_lossless(self) -> bool {
+        self.affected_games == 0 && self.unrepresented_items == 0 && self.unresolved_attachments == 0
+    }
+
+    /// Accumulate another [`CanonicalLossReport`] into `self`.
+    pub fn merge(&mut self, other: Self) {
+        self.affected_games = self.affected_games.saturating_add(other.affected_games);
+        self.unrepresented_items = self.unrepresented_items.saturating_add(other.unrepresented_items);
+        self.unresolved_attachments = self.unresolved_attachments.saturating_add(other.unresolved_attachments);
+    }
+}
+
 /// Export configuration combining [`PgnExportProfile`] with profile-specific options.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PgnExportConfig {
@@ -61,7 +97,8 @@ pub struct PgnExportConfig {
     pub gui_tags: bool,
     /// In [`PgnExportProfile::Canonical`], reject games that carry ChessBase-only
     /// non-PGN annotations (squares, arrows, medals, timing, or unknown codes) or
-    /// unresolved annotation attachments instead of omitting them with a diagnostic count.
+    /// unresolved annotation attachments instead of omitting them and reporting exact
+    /// counts in [`CanonicalLossReport`] (`ExportStats::canonical_loss`).
     pub strict_canonical: bool,
 }
 
@@ -92,6 +129,7 @@ impl PgnExportConfig {
 }
 
 /// Strip all comments and NAGs from a decoded [`Line`] when `want_annotations` is `false`.
+#[cfg(feature = "pgnvault")]
 pub(crate) fn strip_line_annotations(line: &mut Line) {
     line.initial_comments.clear();
     for node in &mut line.moves {
@@ -104,18 +142,21 @@ pub(crate) fn strip_line_annotations(line: &mut Line) {
     }
 }
 
+#[cfg(feature = "pgnvault")]
 fn sanitize_pgn_str_sentinel(opt: &mut Option<String>) {
     if matches!(opt.as_deref(), Some("" | "?")) {
         *opt = None;
     }
 }
 
+#[cfg(feature = "pgnvault")]
 fn sanitize_optional_empty(opt: &mut Option<String>) {
     if matches!(opt.as_deref(), Some("")) {
         *opt = None;
     }
 }
 
+#[cfg(feature = "pgnvault")]
 fn sanitize_line_comments_for_canonical(line: &mut Line) {
     for c in &mut line.initial_comments {
         if c.contains("\r\n") {
@@ -134,6 +175,7 @@ fn sanitize_line_comments_for_canonical(line: &mut Line) {
     }
 }
 
+#[cfg(feature = "pgnvault")]
 fn find_null_move(line: &Line) -> bool {
     for node in &line.moves {
         if gigachess::Move::from_word(node.word).is_null() {
@@ -148,22 +190,25 @@ fn find_null_move(line: &Line) -> bool {
 
 /// Format a decoded CBVault [`NativeRecord`] directly into canonical Edwards 1994 PGN
 /// bytes via [`pgnvault_driver::format_game_canonical`] without any intermediate PGN text
-/// rendering or reparse.
+/// rendering or reparse, returning both the formatted bytes and an explicit
+/// [`CanonicalLossReport`].
 ///
 /// Unrepresentable content (null moves, `before`-move comments, `Score::BothLost`,
 /// illegal moves, or in `strict` mode any unrepresented ChessBase-only annotation code
 /// or unresolved annotation attachment) is rejected explicitly with a typed
-/// [`chessdb::record::Error`].
-pub fn format_native_record_canonical(
+/// [`chessdb::record::Error`]. When `strict` is `false`, omitted ChessBase-only
+/// annotations and unresolved attachments are surfaced explicitly in the returned
+/// [`CanonicalLossReport`] rather than silently discarded.
+#[cfg(feature = "pgnvault")]
+pub fn format_native_record_canonical_with_report(
     native: &NativeRecord,
     want_annotations: bool,
     strict: bool,
     writer_config: CanonicalWriterConfig,
-) -> Result<Vec<u8>, RecordError> {
-    if strict
-        && want_annotations
-        && (native.coverage.unrepresented_items > 0 || native.coverage.unresolved_attachments > 0)
-    {
+) -> Result<(Vec<u8>, CanonicalLossReport), RecordError> {
+    let unrep = if want_annotations { native.coverage.unrepresented_items } else { 0 };
+    let unres = if want_annotations { native.coverage.unresolved_attachments } else { 0 };
+    if strict && (unrep > 0 || unres > 0) {
         return Err(RecordError::Unsupported(
             "strict canonical export rejected ChessBase-only non-PGN annotations or unresolved attachments",
         ));
@@ -196,5 +241,25 @@ pub fn format_native_record_canonical(
     sanitize_optional_empty(&mut annotator);
     sanitize_optional_empty(&mut source);
 
-    pgnvault_driver::format_game_canonical(&game, annotator, source, native.record.attributes.kind, writer_config)
+    let bytes =
+        pgnvault_driver::format_game_canonical(&game, annotator, source, native.record.attributes.kind, writer_config)?;
+    let loss = CanonicalLossReport {
+        affected_games: u64::from(unrep > 0 || unres > 0),
+        unrepresented_items: unrep,
+        unresolved_attachments: unres,
+    };
+    Ok((bytes, loss))
+}
+
+/// Convenience wrapper around [`format_native_record_canonical_with_report`] returning only
+/// the canonical PGN bytes. Callers that use non-strict mode (`strict = false`) and need
+/// explicit omitted-annotation counts should call [`format_native_record_canonical_with_report`].
+#[cfg(feature = "pgnvault")]
+pub fn format_native_record_canonical(
+    native: &NativeRecord,
+    want_annotations: bool,
+    strict: bool,
+    writer_config: CanonicalWriterConfig,
+) -> Result<Vec<u8>, RecordError> {
+    format_native_record_canonical_with_report(native, want_annotations, strict, writer_config).map(|(bytes, _)| bytes)
 }
