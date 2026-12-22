@@ -349,6 +349,19 @@ fn canonical_profile_edge_cases_and_truthful_loss_diagnostics() {
     let (non_strict, loss) =
         opened_g.game_pgn_with_profile_report(1, &mut gbuf, true, PgnExportConfig::canonical(false)).unwrap();
     assert!(non_strict.contains("{After e5}"));
+
+    // 3c. ChessBase game with missing/no result (result byte 3 = GameResult::Unknown -> Fact::Missing)
+    //     MUST emit valid Edwards 1994 `[Result "*"]` (never `[Result "?"]`).
+    let mut b_nores = ClassicBuilder::new();
+    let h_nr = b_nores.game(&move_rec);
+    h_nr[0x1b] = 3; // GameResult::Unknown / no result stored -> Fact::Missing
+    let db_nores = b_nores.write("canonical-no-result-star");
+    let opened_nr = Database::open(db_nores.base()).unwrap();
+    let (nr_pgn, nr_loss) =
+        opened_nr.game_pgn_with_profile_report(1, &mut gbuf, true, PgnExportConfig::canonical(true)).unwrap();
+    assert!(nr_loss.is_lossless());
+    assert!(nr_pgn.contains("[Result \"*\"]"), "missing CB result must emit [Result \"*\"], got:\n{nr_pgn}");
+    assert!(!nr_pgn.contains("[Result \"?\"]"), "must never emit invalid [Result \"?\"]:\n{nr_pgn}");
     assert_eq!(
         loss,
         CanonicalLossReport { affected_games: 1, unrepresented_items: 2, unresolved_attachments: 0 },

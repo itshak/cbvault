@@ -227,6 +227,13 @@ pub fn format_native_record_canonical_with_report(
         ));
     }
 
+    // Edwards 1994 PGN Section 8.1.1.7 only permits "1-0", "0-1", "1/2-1/2", or "*" in
+    // the STR `Result` tag (never "?"). ChessBase records with no stored result decode to
+    // `Fact::Missing` in `NativeRecord`; emit `"*"` to match Edwards 1994 and movetext.
+    if game.header.result == chessdb::metadata::Fact::Missing {
+        game.header.result = chessdb::metadata::Fact::Value(chessdb::metadata::Score::Unfinished);
+    }
+
     // Normalize CBH unknown/empty strings to `None` so PgnVault emits exact STR `"?"`
     // sentinels without rejecting CBH records that stored literal "?" or empty text.
     sanitize_pgn_str_sentinel(&mut game.header.event.name);
