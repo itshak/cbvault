@@ -50,7 +50,7 @@ pub fn split_game_ranges(bytes: &[u8]) -> Vec<Range<usize>> {
         let is_blank = !was_in_brace && trimmed.is_empty();
         let is_tag = !was_in_brace && !is_percent && trimmed.first() == Some(&b'[');
 
-        let line_has_movetext_after_tags = advance_comment_state(text, is_tag, is_percent, &mut in_brace);
+        let line_has_movetext = advance_comment_state(text, is_tag, is_percent, &mut in_brace);
 
         match mode {
             Mode::Looking => {
@@ -60,21 +60,26 @@ pub fn split_game_ranges(bytes: &[u8]) -> Vec<Range<usize>> {
                 // The first content line after a boundary. A tag pair means the
                 // game that was open has really ended; anything else — a movetext
                 // line, a stray `}` — means the blank line was *inside* it.
+                let mut reopened = false;
                 if let Some(previous) = closed_at.take() {
                     if is_tag {
                         ranges.push(previous);
                     } else {
                         // Not a boundary after all: the game reopens where it began.
                         open = open.or(Some(previous.start));
+                        reopened = true;
                     }
                 }
                 if open.is_none() {
                     open = Some(start);
                 }
-                mode = if is_tag && !line_has_movetext_after_tags { Mode::Headers } else { Mode::Movetext };
+                mode = if !reopened && !line_has_movetext { Mode::Headers } else { Mode::Movetext };
             }
             Mode::Headers => {
-                if (!is_tag && !is_percent) || line_has_movetext_after_tags {
+                // Stay in `Headers` across tags, `%` escape lines, and inter-tag `{...}` /
+                // `;...` comment-only lines so subsequent `[SetUp]`/`[FEN]` tags stay in the
+                // same game (matching PgnVault's inter-tag comment rule).
+                if is_blank || line_has_movetext {
                     mode = Mode::Movetext;
                 }
             }
@@ -91,7 +96,7 @@ pub fn split_game_ranges(bytes: &[u8]) -> Vec<Range<usize>> {
                         ranges.push(prev_start..end_of_game(bytes, prev_start, start));
                     }
                     open = Some(start);
-                    mode = if line_has_movetext_after_tags { Mode::Movetext } else { Mode::Headers };
+                    mode = if line_has_movetext { Mode::Movetext } else { Mode::Headers };
                 }
             }
         }
@@ -176,7 +181,7 @@ fn advance_comment_state(line: &[u8], is_tag: bool, is_percent: bool, in_brace: 
                 i += 1;
             }
             _ => {
-                if is_tag && !in_bracket && !b.is_ascii_whitespace() {
+                if !in_bracket && !b.is_ascii_whitespace() {
                     saw_movetext_after_tags = true;
                 }
                 i += 1;
@@ -319,5 +324,21 @@ mod tests {
         let bom_games = ranges(bom);
         assert_eq!(bom_games.len(), 2);
         assert!(bom_games[0].starts_with("[Event \"A\"]"), "BOM must be stripped from game 0: {:?}", bom_games[0]);
+
+        // 6. Inter-tag brace and semicolon comments stay in Headers so subsequent [SetUp]/[FEN] tags stay in game 0
+        let inter_tag = concat!(
+            "[Event \"InterTag\"]\n",
+            "{brace comment before SetUp}\n",
+            "; semicolon comment before FEN\n",
+            "[SetUp \"1\"]\n",
+            "[FEN \"4k3/8/4K3/4P3/8/8/8/8 w - - 0 1\"]\n",
+            "[Result \"1-0\"]\n\n",
+            "1. Kf6 Kf8 2. e6 Ke8 3. e7 1-0\n\n",
+            "[Event \"G2\"]\n[Result \"0-1\"]\n\n1. d4 d5 0-1\n"
+        );
+        let inter_games = ranges(inter_tag);
+        assert_eq!(inter_games.len(), 2, "inter-tag comments must not split game 0: {inter_games:?}");
+        assert!(inter_games[0].contains("[FEN \"4k3/8/4K3/4P3/8/8/8/8 w - - 0 1\"]"));
+        assert!(inter_games[0].contains("1. Kf6 Kf8"));
     }
 }

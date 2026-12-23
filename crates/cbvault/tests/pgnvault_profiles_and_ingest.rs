@@ -746,3 +746,66 @@ fn ingest_legacy_split_and_native_agree_on_edge_cases_and_nul_policy() {
         }
     }
 }
+
+#[test]
+fn persisted_pgn_ingest_inter_tag_comments_and_authoritative_result_parity() {
+    let pgn = concat!(
+        "[Event \"InterTagFen\"]\n",
+        "{brace comment before SetUp}\n",
+        "; semicolon comment before FEN\n",
+        "[SetUp \"1\"]\n",
+        "[FEN \"4k3/8/4K3/4P3/8/8/8/8 w - - 0 1\"]\n",
+        "[Result \"1-0\"]\n\n",
+        "1. Kf6 Kf8 2. e6 Ke8 3. e7 1-0\n\n",
+        "[Event \"TaglessOutcomeCheck\"]\n",
+        "[Site \"Lab\"]\n",
+        "[Date \"2026.12.23\"]\n",
+        "[Round \"1\"]\n",
+        "[White \"W\"]\n",
+        "[Black \"B\"]\n\n",
+        "1. e4 e5 0-1\n"
+    )
+    .as_bytes();
+
+    let cancel = Cancel::default();
+    let d_leg = temp_dir("inter-tag-legacy");
+    let d_pv = temp_dir("inter-tag-pgnvault");
+
+    let r_leg =
+        ingest_pgn_bulk_to_workspace(pgn, &d_leg, PgnIngestEngine::LegacySplit, DriverIngestConfig::compact(), &cancel)
+            .unwrap();
+    let r_pv = ingest_pgn_bulk_to_workspace(
+        pgn,
+        &d_pv,
+        PgnIngestEngine::PgnVaultNative,
+        DriverIngestConfig::compact(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(r_leg.games_committed, 2);
+    assert_eq!(r_pv.games_committed, 2);
+    assert_eq!(r_leg.rejected_records, 0);
+    assert_eq!(r_pv.rejected_records, 0);
+
+    let db_leg = PgnDatabase::open_with_workspace(
+        d_leg.join("base.pgn"),
+        d_leg.join("workspace"),
+        DriverIngestConfig::compact(),
+    )
+    .unwrap();
+    let db_pv =
+        PgnDatabase::open_with_workspace(d_pv.join("base.pgn"), d_pv.join("workspace"), DriverIngestConfig::compact())
+            .unwrap();
+    assert_eq!(db_leg.len(), 2);
+    assert_eq!(db_pv.len(), 2);
+    for id in [GameId(0), GameId(1)] {
+        let a = db_leg.read(&cancel, |s| Ok(s.read_record(id, &mut ())?.record)).unwrap();
+        let b = db_pv.read(&cancel, |s| Ok(s.read_record(id, &mut ())?.record)).unwrap();
+        assert_eq!(a, b, "reopened record mismatch at {id:?}");
+    }
+    let rec1 = db_pv.read(&cancel, |s| Ok(s.read_record(GameId(1), &mut ())?.record)).unwrap();
+    assert_eq!(rec1.game.header.result, chessdb::metadata::Fact::Value(chessdb::metadata::Score::BlackWin));
+
+    let _ = std::fs::remove_dir_all(&d_leg);
+    let _ = std::fs::remove_dir_all(&d_pv);
+}
