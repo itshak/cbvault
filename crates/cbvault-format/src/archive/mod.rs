@@ -540,18 +540,41 @@ impl Yield {
     /// The share of members that decode, 0.0 to 1.0, or `None` for an empty
     /// archive.
     pub fn member_share(&self) -> Option<f64> {
-        (self.total_members > 0).then(|| self.decodable_members as f64 / self.total_members as f64)
+        if self.total_members == 0 {
+            return None;
+        }
+        Some(self.decodable_members as f64 / self.total_members as f64)
     }
 
     /// The share of **bytes** that decode, 0.0 to 1.0, or `None` for an empty
     /// archive.
     pub fn byte_share(&self) -> Option<f64> {
-        (self.total_bytes > 0).then(|| self.decodable_bytes as f64 / self.total_bytes as f64)
+        if self.total_bytes == 0 {
+            return None;
+        }
+        Some(self.decodable_bytes as f64 / self.total_bytes as f64)
     }
 
     /// Whether every member decodes.
     pub fn complete(&self) -> bool {
         self.undecodable.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod yield_tests {
+    use super::Yield;
+
+    #[test]
+    fn shares_preserve_empty_and_partial_archive_semantics() {
+        let empty = Yield::default();
+        assert_eq!(empty.member_share(), None);
+        assert_eq!(empty.byte_share(), None);
+
+        let partial =
+            Yield { total_members: 4, decodable_members: 3, total_bytes: 100, decodable_bytes: 25, ..Yield::default() };
+        assert_eq!(partial.member_share(), Some(0.75));
+        assert_eq!(partial.byte_share(), Some(0.25));
     }
 }
 
