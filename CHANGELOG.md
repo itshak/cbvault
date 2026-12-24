@@ -1,3 +1,14 @@
+## [0.8.0] — 2026-12-24 — Opt-in Canonical PGN Profile, Transactional Ingest & Release Automation
+
+### Added
+- Opt-in `pgnvault` feature preserving Rust `1.88` default MSRV (`1.89` with `pgnvault` feature) and default ChessBase export behavior.
+- `PgnExportProfile::{ChessBase, Canonical}`, `PgnExportConfig`, `CanonicalLossReport`, and `cbvault pgn` / `cbvault search --pgn` `--profile` / `--strict-canonical` flags with truthful separate `export` JSON reporting.
+- Token-aware `LegacySplit` boundary detection, unified `ResourceLimit` fail-closed policy, and per-record durability preflight in transactional persisted PGN ingest (`cbvault::pgn::ingest`).
+- Tag-triggered release support (`v*`) in `.github/workflows/release.yml` alongside non-publishing rehearsal entry points and `scripts/rehearse-release-packages.py` registry-pin transition support.
+
+### Deferred
+- Full `>=10M`-game driver qualification is explicitly deferred to the `0.2.0` roadmap; `1M`-game qualification remains mandatory for `0.1.0`.
+
 ## [0.7.0] — 2026-12-16 — ChessDB 0.5.0, GigaChess 0.6.0 and Annotations search
 
 ### Breaking
