@@ -23,7 +23,7 @@ use chessdb::write::{DurableBatchWriter, Mutation, MutationKey};
 use pgnvault_core::policy::{ByteSpan, CoverageLevel, DiagnosticKind, ParseMode, RecordId, RecordStatus};
 use pgnvault_core::scan::{RecordSpan, scan_partition};
 use pgnvault_driver::record_map::build_indexed_record;
-use pgnvault_driver::{DriverIngestConfig, PgnDatabase};
+use pgnvault_driver::{DriverIngestConfig, PgnDatabase, validate_writable_record};
 
 /// PGN ingestion engine selector for equal-work persisted target comparison.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -178,6 +178,16 @@ fn ingest_pgn_transactional_inner(
     let mut mutations: Vec<Mutation> = Vec::with_capacity(slices.len());
     let mut rejected = 0usize;
 
+    // Unified resource & representability policy across both engines (`LegacySplit` and
+    // `PgnVaultNative`):
+    // - Fatal operational errors (`Cancelled`, `ResourceLimit` / any `ResourceBudget` exceeded,
+    //   and NUL `0x00`) ALWAYS fail closed across the entire ingest in both `Strict` and
+    //   `Tolerant` modes, leaving any preexisting destination workspace untouched.
+    // - Per-record parse/legality/durability-representability errors (including `Fact::Missing`
+    //   result, `Score::BothLost`, illegal SAN, or malformed annotations) are preflighted via
+    //   `validate_writable_record` BEFORE the single atomic commit: `Strict` fails closed,
+    //   while `Tolerant` skips the bad record, records its diagnostic/rejection count, and
+    //   commits all valid representable records in one atomic manifest generation.
     for (idx, (start, end, slice)) in slices.into_iter().enumerate() {
         if idx & 63 == 0 {
             cancel.check()?;
@@ -189,8 +199,14 @@ fn ingest_pgn_transactional_inner(
             status: RecordStatus::Incomplete,
             coverage: CoverageLevel::StructuralOnly,
         };
-        match build_indexed_record(slice, span, &per_record_replay) {
+        let validated = build_indexed_record(slice, span, &per_record_replay)
+            .and_then(|rec| validate_writable_record(&rec.playable, &per_record_replay).map(|()| rec));
+        match validated {
             Ok(rec) => mutations.push(Mutation::InsertRecord(rec.playable)),
+            Err(err @ (RecordError::Cancelled | RecordError::ResourceLimit)) => {
+                diagnostics.push(format!("record {idx}: {err}"));
+                return Err(err);
+            }
             Err(err) => {
                 diagnostics.push(format!("record {idx}: {err}"));
                 rejected += 1;

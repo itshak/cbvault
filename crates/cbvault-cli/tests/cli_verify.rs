@@ -271,9 +271,9 @@ fn cli_search_pgn_canonical_json_emits_structured_canonical_loss() {
     let stdout1 = String::from_utf8_lossy(&res1.stdout);
     assert!(
         stdout1.contains(
-            "\"profile\":\"canonical\",\"canonical_loss\":{\"affected_games\":1,\"unrepresented_items\":2,\"unresolved_attachments\":0}"
+            "\"export\":{\"profile\":\"canonical\",\"strict_canonical\":false,\"attempted\":1,\"written\":1,\"failed\":0,\"complete\":true,\"canonical_loss\":{\"affected_games\":1,\"unrepresented_items\":2,\"unresolved_attachments\":0}}"
         ),
-        "normal search --json must include structured canonical_loss: {stdout1}"
+        "normal search --json must include structured export + canonical_loss: {stdout1}"
     );
 
     // Default chessbase --json must stay unchanged (no canonical_loss field)
@@ -284,7 +284,13 @@ fn cli_search_pgn_canonical_json_emits_structured_canonical_loss() {
         .expect("run search --pgn --json");
     assert!(res2.status.success(), "stderr={}", String::from_utf8_lossy(&res2.stderr));
     let stdout2 = String::from_utf8_lossy(&res2.stdout);
-    assert!(!stdout2.contains("canonical_loss"), "default search --json must stay unchanged: {stdout2}");
+    assert!(!stdout2.contains("canonical_loss"), "default search --json must not emit canonical_loss: {stdout2}");
+    assert!(
+        stdout2.contains(
+            "\"export\":{\"profile\":\"chessbase\",\"attempted\":1,\"written\":1,\"failed\":0,\"complete\":true}"
+        ),
+        "default search --pgn --json must report truthful separate export status: {stdout2}"
+    );
 
     // Human-readable (non-JSON) canonical export still emits stderr omission summary
     let out3 = db.dir().join("search_can_text.pgn");
@@ -323,4 +329,12 @@ fn cli_search_pgn_canonical_json_emits_structured_canonical_loss() {
         .output()
         .expect("run search --pgn --profile canonical --strict-canonical --json");
     assert!(!res4.status.success(), "strict canonical must fail on CB-only graphics");
+    let stdout4 = String::from_utf8_lossy(&res4.stdout);
+    assert!(
+        stdout4.contains(
+            "\"export\":{\"profile\":\"canonical\",\"strict_canonical\":true,\"attempted\":1,\"written\":0,\"failed\":1,\"complete\":false,\"canonical_loss\":{\"affected_games\":0,\"unrepresented_items\":0,\"unresolved_attachments\":0}}"
+        ),
+        "strict canonical failure JSON must report export attempted=1, written=0, failed=1, complete=false separately from search results: {stdout4}"
+    );
+    assert_eq!(std::fs::read(&out4).unwrap().len(), 0, "strict canonical failure must write no PGN bytes");
 }

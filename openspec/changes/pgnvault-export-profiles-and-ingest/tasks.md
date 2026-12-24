@@ -1,6 +1,6 @@
 ## 1. Export Profiles & MSRV Preservation
 - [x] Add `PgnExportProfile::{ChessBase, Canonical}`, `PgnExportConfig`, `CanonicalLossReport`, `format_native_record_canonical_with_report`, `export_span_report_with_profile`, and `Database::game_pgn_with_profile_report` behind an opt-in `pgnvault` feature while preserving Rust `1.88` default compatibility and the ChessBase export default.
-- [x] Expose `--profile chessbase|canonical` and `--strict-canonical` on `cbvault pgn` and `cbvault search --pgn` (with truthful stderr/JSON `canonical_loss` reporting) without altering `search --help`.
+- [ ] Expose `--profile chessbase|canonical` and `--strict-canonical` on `cbvault pgn` and `cbvault search --pgn` (with truthful stderr/JSON `export` + `canonical_loss` reporting separated from search results) without altering `search --help` (awaiting independent review verification).
 
 ## 2. Transactional Persisted Ingest & Qualification
 - [ ] Verify transactional `cbvault::pgn::ingest` (`LegacySplit` vs `PgnVaultNative`) over `PgnDatabase`'s single durable manifest commit protocol (valid import, preexisting generation preservation on Strict failure, mixed Tolerant rejections/diagnostics, malformed annotations, cancellation, valid retry, idempotency/conflict, and reopened readback parity) via independent review.

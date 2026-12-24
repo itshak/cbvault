@@ -809,3 +809,158 @@ fn persisted_pgn_ingest_inter_tag_comments_and_authoritative_result_parity() {
     let _ = std::fs::remove_dir_all(&d_leg);
     let _ = std::fs::remove_dir_all(&d_pv);
 }
+
+#[test]
+fn ingest_token_aware_boundaries_unified_resource_policy_and_tolerant_missing_result_preflight() {
+    let cancel = Cancel::default();
+
+    // 1. Token-aware boundaries: two tagless games + same-line records + inter-tag comments after blank lines
+    let multi_cases: &[(&str, &[u8], usize)] = &[
+        ("tagless-two", b"1. e4 e5 1-0\n\n1. d4 d5 0-1\n", 2),
+        ("same-line-tagged", b"[Event \"A\"] [Result \"1-0\"] 1. e4 e5 1-0 [Event \"B\"] [Result \"0-1\"] 1. d4 d5 0-1\n", 2),
+        (
+            "inter-tag-blank-line",
+            b"[Event \"A\"]\n\n{note after blank}\n\n; semi after blank\n\n[White \"W\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n",
+            1,
+        ),
+    ];
+
+    for &(label, pgn, expected_games) in multi_cases {
+        for mode in [ParseMode::Strict, ParseMode::Tolerant] {
+            for bulk in [false, true] {
+                let mut exports = Vec::new();
+                for engine in [PgnIngestEngine::LegacySplit, PgnIngestEngine::PgnVaultNative] {
+                    let dir = temp_dir(&format!("tok-{label}-{mode:?}-{bulk}-{engine:?}"));
+                    let mut cfg = DriverIngestConfig::compact();
+                    cfg.replay.parse_options.parse_mode = mode;
+                    let rep = if bulk {
+                        ingest_pgn_bulk_to_workspace(pgn, &dir, engine, cfg, &cancel)
+                    } else {
+                        ingest_pgn_to_workspace(pgn, &dir, engine, cfg, &cancel)
+                    }
+                    .unwrap_or_else(|e| panic!("{label}/{mode:?}/bulk={bulk}/{engine:?} failed: {e}"));
+                    assert_eq!(rep.games_committed, expected_games, "{label}/{engine:?}");
+                    assert_eq!(rep.rejected_records, 0, "{label}/{engine:?}");
+                    let db = PgnDatabase::open_with_workspace(
+                        dir.join("base.pgn"),
+                        dir.join("workspace"),
+                        DriverIngestConfig::compact(),
+                    )
+                    .unwrap();
+                    assert_eq!(db.len(), expected_games);
+                    let recs: Vec<_> = (0..expected_games as u64)
+                        .map(|i| db.read(&cancel, |s| Ok(s.read_record(GameId(i), &mut ())?.record)).unwrap())
+                        .collect();
+                    exports.push(recs);
+                    let _ = std::fs::remove_dir_all(&dir);
+                }
+                assert_eq!(exports[0], exports[1], "{label}/{mode:?}/bulk={bulk} diverged between engines");
+            }
+        }
+    }
+
+    // 2. Unified resource-limit policy: over-budget comment MUST fail closed with ResourceLimit
+    //    across BOTH engines in BOTH Strict and Tolerant modes, leaving preexisting data intact!
+    let seed = b"[Event \"Seed\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n";
+    let over_budget = concat!(
+        "[Event \"Good1\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n\n",
+        "[Event \"TooBig\"]\n[Result \"1-0\"]\n\n1. d4 {1234567890123456789012345678901234567890} d5 1-0\n\n",
+        "[Event \"Good2\"]\n[Result \"0-1\"]\n\n1. c4 e5 0-1\n"
+    )
+    .as_bytes();
+    for mode in [ParseMode::Strict, ParseMode::Tolerant] {
+        for engine in [PgnIngestEngine::LegacySplit, PgnIngestEngine::PgnVaultNative] {
+            let dir = temp_dir(&format!("budget-pol-{mode:?}-{engine:?}"));
+            let r_seed =
+                ingest_pgn_bulk_to_workspace(seed, &dir, engine, DriverIngestConfig::compact(), &cancel).unwrap();
+            let mut cfg = DriverIngestConfig::compact();
+            cfg.replay.parse_options.parse_mode = mode;
+            cfg.replay.parse_options.budget.max_comment_bytes = 16;
+            let res = ingest_pgn_bulk_to_workspace(over_budget, &dir, engine, cfg, &cancel);
+            assert_eq!(
+                res,
+                Err(RecordError::ResourceLimit),
+                "over-budget input must fail closed with ResourceLimit for {engine:?} in {mode:?}, got {res:?}"
+            );
+            let db = PgnDatabase::open_with_workspace(
+                dir.join("base.pgn"),
+                dir.join("workspace"),
+                DriverIngestConfig::compact(),
+            )
+            .unwrap();
+            assert_eq!(db.snapshot(), r_seed.snapshot, "preexisting workspace must remain intact on ResourceLimit");
+            assert_eq!(db.len(), 1);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    // 3. Per-record representability preflight: missing-result (`Fact::Missing`) record MUST fail closed
+    //    in Strict mode (preserving preexisting state) and MUST be rejected individually in Tolerant mode
+    //    while committing all valid representable records in one atomic commit across BOTH engines!
+    let with_missing_res = concat!(
+        "[Event \"Valid1\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n\n",
+        "[Event \"NoResult\"]\n\n1. d4 d5\n\n",
+        "[Event \"Valid2\"]\n[Result \"0-1\"]\n\n1. c4 e5 0-1\n"
+    )
+    .as_bytes();
+    for bulk in [false, true] {
+        let mut tol_records = Vec::new();
+        for engine in [PgnIngestEngine::LegacySplit, PgnIngestEngine::PgnVaultNative] {
+            let dir = temp_dir(&format!("missing-res-preflight-bulk{bulk}-{engine:?}"));
+            let r_seed =
+                ingest_pgn_bulk_to_workspace(seed, &dir, engine, DriverIngestConfig::compact(), &cancel).unwrap();
+
+            // Strict fails closed with Unsupported and leaves seed intact
+            let strict_res = if bulk {
+                ingest_pgn_bulk_to_workspace(with_missing_res, &dir, engine, DriverIngestConfig::compact(), &cancel)
+            } else {
+                ingest_pgn_to_workspace(with_missing_res, &dir, engine, DriverIngestConfig::compact(), &cancel)
+            };
+            assert!(
+                matches!(strict_res, Err(RecordError::Unsupported(_))),
+                "Strict must reject Fact::Missing with Unsupported for {engine:?}, got {strict_res:?}"
+            );
+            let db_after_strict = PgnDatabase::open_with_workspace(
+                dir.join("base.pgn"),
+                dir.join("workspace"),
+                DriverIngestConfig::compact(),
+            )
+            .unwrap();
+            assert_eq!(db_after_strict.snapshot(), r_seed.snapshot);
+            assert_eq!(db_after_strict.len(), 1);
+            drop(db_after_strict);
+
+            // Tolerant rejects ONLY the missing-result record and atomically commits Valid1 + Valid2
+            let mut tol_cfg = DriverIngestConfig::compact();
+            tol_cfg.replay.parse_options.parse_mode = ParseMode::Tolerant;
+            let tol_rep = if bulk {
+                ingest_pgn_bulk_to_workspace(with_missing_res, &dir, engine, tol_cfg, &cancel)
+            } else {
+                ingest_pgn_to_workspace(with_missing_res, &dir, engine, tol_cfg, &cancel)
+            }
+            .unwrap_or_else(|e| panic!("Tolerant preflight failed for {engine:?}/bulk={bulk}: {e}"));
+            assert_eq!(tol_rep.games_committed, 2, "{engine:?}: must commit 2 valid records");
+            assert_eq!(tol_rep.total_games, 3, "{engine:?}: seed 1 + valid 2 = 3");
+            assert_eq!(tol_rep.rejected_records, 1, "{engine:?}: must reject exactly 1 missing-result record");
+            assert!(
+                tol_rep.diagnostics.iter().any(|d| d.contains("record 1:") && d.contains("Fact::Missing")),
+                "{engine:?}: missing diagnostic for Fact::Missing: {:?}",
+                tol_rep.diagnostics
+            );
+
+            let db_reopened = PgnDatabase::open_with_workspace(
+                dir.join("base.pgn"),
+                dir.join("workspace"),
+                DriverIngestConfig::compact(),
+            )
+            .unwrap();
+            assert_eq!(db_reopened.len(), 3);
+            let recs: Vec<_> = (0..3u64)
+                .map(|i| db_reopened.read(&cancel, |s| Ok(s.read_record(GameId(i), &mut ())?.record)).unwrap())
+                .collect();
+            tol_records.push(recs);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        assert_eq!(tol_records[0], tol_records[1], "bulk={bulk}: reopened records diverged between engines");
+    }
+}
