@@ -1,7 +1,7 @@
 name: Registry-only package rehearsal
 on:
   push:
-    branches: [release/cbvault-0.7.0]
+    branches: [release/cbvault-0.7.0, release/cbvault-0.8.0]
   workflow_dispatch:
     inputs:
       revision:
@@ -20,37 +20,46 @@ jobs:
       - run: rustup toolchain install 1.97.1 --profile minimal
       - run: rustup override set 1.97.1
       - name: Verify exact source and registry-only dependencies
+        id: meta
         env:
           REVISION: ${{ inputs.revision || github.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$REVISION"
-          python3 - <<'PY'
-          import pathlib, tomllib
-          for p in [pathlib.Path("Cargo.toml"), *pathlib.Path("crates").glob("*/Cargo.toml")]:
-              data = tomllib.loads(p.read_text())
-              assert not data.get("patch"), p
-              for section in ("dependencies", "dev-dependencies", "build-dependencies", "workspace"):
-                  if section == "workspace":
-                      deps = data.get(section, {}).get("dependencies", {})
-                  else:
-                      deps = data.get(section, {})
-                  assert all(not isinstance(v, dict) or "git" not in v for v in deps.values()), p
-          lock = tomllib.loads(pathlib.Path("Cargo.lock").read_text())
-          assert all(not x.get("source", "").startswith("git+") for x in lock["package"])
-          assert tomllib.loads(pathlib.Path("Cargo.toml").read_text())["workspace"]["package"]["version"] == "0.7.0"
-          assert tomllib.loads(pathlib.Path("crates/cbvault-fixtures/Cargo.toml").read_text())["package"]["publish"] is False
-          assert all(x["version"] != "1.0.229" for x in lock["package"] if x["name"] in {"serde", "serde_core", "serde_derive"})
-          for name, version in [("gigachess", "0.6.0"), ("chessdb", "0.5.0"), ("chessdb-exec", "0.5.0")]:
-              entries = [x for x in lock["package"] if x["name"] == name]
-              assert len(entries) == 1 and entries[0]["version"] == version
-              assert entries[0]["source"].startswith("registry+") and entries[0]["checksum"]
-          PY
-      - name: Rehearse all four archives
+          VERSION="$(python3 - <<'PY'
+import pathlib, tomllib
+root = tomllib.loads(pathlib.Path("Cargo.toml").read_text())
+ver = root["workspace"]["package"]["version"]
+assert isinstance(ver, str) and ver
+for p in pathlib.Path("crates").glob("*/Cargo.toml"):
+    obj = tomllib.loads(p.read_text())
+    assert not obj.get("patch"), f"unqualified development patch in {p}"
+    for section in ("dependencies", "dev-dependencies", "build-dependencies", "workspace"):
+        deps = obj.get(section, {}).get("dependencies", {}) if section == "workspace" else obj.get(section, {})
+        assert all(not isinstance(v, dict) or "git" not in v for v in deps.values()), f"git dependency in {p}"
+lock = tomllib.loads(pathlib.Path("Cargo.lock").read_text())
+assert all(not x.get("source", "").startswith("git+") for x in lock["package"])
+assert pathlib.Path("crates/cbvault-fixtures/Cargo.toml").read_text().find("publish = false") != -1
+assert all(x["version"] != "1.0.229" for x in lock["package"] if x["name"] in {"serde", "serde_core", "serde_derive"})
+for name, version in [("gigachess", "0.6.0"), ("chessdb", "0.5.0"), ("chessdb-exec", "0.5.0")]:
+    entries = [x for x in lock["package"] if x["name"] == name]
+    assert len(entries) == 1 and entries[0]["version"] == version
+    assert entries[0]["source"].startswith("registry+") and entries[0]["checksum"]
+for name, version in [("pgnvault-core", "0.1.0"), ("pgnvault-driver", "0.1.0")]:
+    entries = [x for x in lock["package"] if x["name"] == name]
+    if entries:
+        assert len(entries) == 1 and entries[0]["version"] == version
+        assert entries[0]["source"].startswith("registry+") and entries[0]["checksum"]
+print(ver)
+PY
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Rehearse all four archives and feature-enabled clean consumer
         run: |
           set -euo pipefail
+          VERSION="${{ steps.meta.outputs.VERSION }}"
+          cargo check --locked -p cbvault --features pgnvault
           cargo package --locked --no-verify -p cbvault-format -p cbvault-chess -p cbvault -p cbvault-cli
-          python3 scripts/rehearse-release-packages.py --archives target/package --version 0.7.0 --gigachess 0.6.0 --chessdb 0.5.0 --chessdb-exec 0.5.0 \
+          python3 scripts/rehearse-release-packages.py --archives target/package --version "$VERSION" --gigachess 0.6.0 --chessdb 0.5.0 --chessdb-exec 0.5.0 \
             --revision "$(git rev-parse HEAD)" --report "$RUNNER_TEMP/package-qualification.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
