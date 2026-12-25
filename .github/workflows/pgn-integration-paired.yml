@@ -29,7 +29,6 @@ jobs:
       TIER: ${{ matrix.tier }}
       BASE_SHA: 39bddee01a6045bf4784da4d42662327d44fe536
       INITIAL_SHA: dfb226ccc78dc26149a241899856701052f9ecdd
-      CARGO_TARGET_DIR: ${{ runner.temp }}/pgn-target
       CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -40,6 +39,7 @@ jobs:
         run: |
           set -euo pipefail
           rustup toolchain install 1.97.1 --profile minimal
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/pgn-target" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/bin" benchmark-report
           read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
           curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
