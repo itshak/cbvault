@@ -27,31 +27,32 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$REVISION"
           VERSION="$(python3 - <<'PY'
-import pathlib, tomllib
-root = tomllib.loads(pathlib.Path("Cargo.toml").read_text())
-ver = root["workspace"]["package"]["version"]
-assert isinstance(ver, str) and ver
-for p in pathlib.Path("crates").glob("*/Cargo.toml"):
-    obj = tomllib.loads(p.read_text())
-    assert not obj.get("patch"), f"unqualified development patch in {p}"
-    for section in ("dependencies", "dev-dependencies", "build-dependencies", "workspace"):
-        deps = obj.get(section, {}).get("dependencies", {}) if section == "workspace" else obj.get(section, {})
-        assert all(not isinstance(v, dict) or "git" not in v for v in deps.values()), f"git dependency in {p}"
-lock = tomllib.loads(pathlib.Path("Cargo.lock").read_text())
-assert all(not x.get("source", "").startswith("git+") for x in lock["package"])
-assert pathlib.Path("crates/cbvault-fixtures/Cargo.toml").read_text().find("publish = false") != -1
-assert all(x["version"] != "1.0.229" for x in lock["package"] if x["name"] in {"serde", "serde_core", "serde_derive"})
-for name, version in [("gigachess", "0.6.0"), ("chessdb", "0.5.0"), ("chessdb-exec", "0.5.0")]:
-    entries = [x for x in lock["package"] if x["name"] == name]
-    assert len(entries) == 1 and entries[0]["version"] == version
-    assert entries[0]["source"].startswith("registry+") and entries[0]["checksum"]
-for name, version in [("pgnvault-core", "0.1.0"), ("pgnvault-driver", "0.1.0")]:
-    entries = [x for x in lock["package"] if x["name"] == name]
-    if entries:
-        assert len(entries) == 1 and entries[0]["version"] == version
-        assert entries[0]["source"].startswith("registry+") and entries[0]["checksum"]
-print(ver)
-PY
+          import pathlib, tomllib
+          root = tomllib.loads(pathlib.Path("Cargo.toml").read_text())
+          ver = root["workspace"]["package"]["version"]
+          assert isinstance(ver, str) and ver
+          for p in pathlib.Path("crates").glob("*/Cargo.toml"):
+              obj = tomllib.loads(p.read_text())
+              assert not obj.get("patch"), f"unqualified development patch in {p}"
+              for section in ("dependencies", "dev-dependencies", "build-dependencies", "workspace"):
+                  deps = obj.get(section, {}).get("dependencies", {}) if section == "workspace" else obj.get(section, {})
+                  assert all(not isinstance(v, dict) or "git" not in v for v in deps.values()), f"git dependency in {p}"
+          lock = tomllib.loads(pathlib.Path("Cargo.lock").read_text())
+          assert all(not x.get("source", "").startswith("git+") for x in lock["package"])
+          assert pathlib.Path("crates/cbvault-fixtures/Cargo.toml").read_text().find("publish = false") != -1
+          assert all(x["version"] != "1.0.229" for x in lock["package"] if x["name"] in {"serde", "serde_core", "serde_derive"})
+          for name, version in [("gigachess", "0.6.0"), ("chessdb", "0.5.0"), ("chessdb-exec", "0.5.0")]:
+              entries = [x for x in lock["package"] if x["name"] == name]
+              assert len(entries) == 1 and entries[0]["version"] == version
+              assert entries[0]["source"].startswith("registry+") and entries[0]["checksum"]
+          for name, version in [("pgnvault-core", "0.1.0"), ("pgnvault-driver", "0.1.0")]:
+              entries = [x for x in lock["package"] if x["name"] == name]
+              if entries:
+                  assert len(entries) == 1 and entries[0]["version"] == version
+                  assert entries[0]["source"].startswith("registry+") and entries[0]["checksum"]
+          print(ver)
+          PY
+          )"
           echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Rehearse all four archives and feature-enabled clean consumer
         run: |
