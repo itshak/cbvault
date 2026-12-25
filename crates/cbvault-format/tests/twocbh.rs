@@ -306,6 +306,127 @@ fn a_base_name_containing_a_dot_is_not_truncated() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// Rewrites a revision-5 `.2cbh` as revision 6 (Mega Database 2027): every
+/// record grows to `stride` bytes, the same 192 followed by trailing bytes, and
+/// the file header states the new size at `0x0a` and revision 6 at `0x0d`.
+fn to_stride(stem: &Path, stride: u16) {
+    let path = twocbh::sibling(stem, ".2cbh");
+    let old = std::fs::read(&path).unwrap();
+    let mut new = Vec::new();
+    for (i, rec) in old.as_chunks::<192>().0.iter().enumerate() {
+        let mut rec = rec.to_vec();
+        if i == 0 {
+            rec[0x0a..0x0c].copy_from_slice(&stride.to_le_bytes());
+            rec[0x0d] = 6;
+        }
+        new.extend(rec);
+        new.extend((-1i64).to_le_bytes());
+        new.resize(new.len() + usize::from(stride) - 200, 0x58);
+    }
+    std::fs::write(&path, new).unwrap();
+}
+
+/// Enough distinct games that a batch crosses the unmapped reader's span of
+/// 64 revision-6 records twice, and ends inside a third.
+const REVISION_6_GAMES: u32 = 150;
+
+#[test]
+fn revision_6_records_are_208_bytes_with_the_same_first_192() {
+    use cbvault_format::file::ReadMode;
+    let all: Vec<_> = (0..u64::from(REVISION_6_GAMES)).map(|key| twocvh::game(key + 1, b"s", b"a")).collect();
+    let stem = write_set("rev6", &all, false);
+    let open = |mode| Headers::open_path_with_mode(twocbh::sibling(&stem, ".2cbh"), mode).unwrap();
+    let before: Vec<_> =
+        (1..=REVISION_6_GAMES).map(|id| open(ReadMode::Positioned).record(id).unwrap().bytes().to_vec()).collect();
+    to_stride(&stem, 208);
+    for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+        let headers = open(mode);
+        assert_eq!(headers.records(), REVISION_6_GAMES + 1);
+        assert_eq!(headers.games(), REVISION_6_GAMES);
+        assert_eq!(headers.file_header().unwrap().stated_record_size(), 208);
+        for (id, bytes) in (1..).zip(&before) {
+            assert_eq!(headers.record(id).unwrap().bytes(), &bytes[..], "record {id}");
+        }
+        // Every batch shape: the whole file, and windows that start and end
+        // off the span boundaries, including the short batch at the end.
+        for (first, count) in [(1, REVISION_6_GAMES), (2, 64), (60, 70), (140, 20)] {
+            let mut buf = vec![0u8; count as usize * 192];
+            let read = headers.read_records(first, count, &mut buf).unwrap();
+            assert_eq!(read, count.min(REVISION_6_GAMES - first + 1));
+            let want = before[first as usize - 1..][..read as usize].concat();
+            assert_eq!(buf[..want.len()], want[..], "{mode:?}, records {first}+{count}");
+        }
+        assert!(headers.record(REVISION_6_GAMES + 1).is_err());
+        let mapped = headers.mapped_records(1, REVISION_6_GAMES);
+        assert!(mapped.is_none(), "revision-6 records are not packed 192-byte records");
+    }
+    remove_set(&stem);
+}
+
+#[test]
+fn batch_ranges_return_only_game_records() {
+    use cbvault_format::{Error, file::ReadMode};
+    use twocbh::RECORD_SIZE;
+
+    with_set("batch-ranges", 2, false, |stem| {
+        for stride in [192, 208] {
+            if stride != 192 {
+                to_stride(stem, stride);
+            }
+            for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+                let headers = Headers::open_path_with_mode(stem.with_extension("2cbh"), mode).unwrap();
+                let first = headers.record(1).unwrap();
+                let last = headers.record(2).unwrap();
+                let mut buf = [0; RECORD_SIZE];
+                assert_eq!(headers.read_records(0, 1, &mut buf).unwrap(), 1);
+                assert_eq!(&buf, first.bytes());
+                assert_eq!(headers.read_records(2, u32::MAX, &mut buf).unwrap(), 1);
+                assert_eq!(&buf, last.bytes());
+                assert!(matches!(headers.read_records(1, 2, &mut buf), Err(Error::Corrupt { .. })));
+
+                for (id, count) in [(0, 0), (1, 0), (3, 1), (u32::MAX, u32::MAX)] {
+                    assert_eq!(headers.read_records(id, count, &mut []).unwrap(), 0, "{stride}, {mode:?}");
+                }
+                for (id, count) in [(0, 1), (1, 0), (2, 2), (3, 0), (3, 1), (2, u32::MAX)] {
+                    assert!(headers.mapped_records(id, count).is_none(), "{stride}, {mode:?}, {id}+{count}");
+                }
+                if stride == 192 && mode == ReadMode::MappedPreferred && cfg!(feature = "mmap") {
+                    assert_eq!(headers.mapped_records(2, 1), Some(last.bytes()));
+                } else {
+                    assert!(headers.mapped_records(2, 1).is_none());
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn a_truncated_revision_6_header_file_is_rejected_on_open() {
+    use cbvault_format::{Error, file::ReadMode};
+
+    with_set("rev6-truncated", 2, false, |stem| {
+        to_stride(stem, 208);
+        let path = stem.with_extension("2cbh");
+        let bytes = std::fs::read(&path).unwrap();
+        for (missing, expected_offset) in [(1, (bytes.len() - 1) as u64), (208, 0x10)] {
+            std::fs::write(&path, &bytes[..bytes.len() - missing]).unwrap();
+            for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+                assert!(matches!(Headers::open_path_with_mode(path.clone(), mode),
+                    Err(Error::Corrupt { offset, .. }) if offset == expected_offset));
+            }
+        }
+    });
+}
+
+#[test]
+fn record_sizes_other_than_192_or_208_are_refused() {
+    with_set("rev6-bad", 1, false, |stem| {
+        to_stride(stem, 200);
+        let err = Headers::open(stem).expect_err("200-byte records");
+        assert!(err.to_string().contains("record size 200"), "{err}");
+    });
+}
+
 #[test]
 fn segment_rejects_overflowing_record_offsets() {
     with_set("overflow_offsets", 1, true, |stem| {

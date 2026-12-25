@@ -333,12 +333,11 @@ fn verify_parallel_v2(
         let mut frames = cbvault_format::twocbh::segment::SegmentReader::new(&cbg, read_ahead);
         let mut header_scratch = Vec::new();
         let count = last - first + 1;
-        let offset = u64::from(first) * RECORD_SIZE as u64;
         // Bulk header reads with the same record-level recovery as the old
         // verifier. Limit the extra arena even for huge user-defined batches.
         let window = if count <= 8192 {
             let len = count as usize * RECORD_SIZE;
-            if let Some(mapped) = headers.db_file().slice_at(offset, len) {
+            if let Some(mapped) = headers.mapped_records(first, count) {
                 Some(mapped)
             } else {
                 header_scratch.resize(len, 0);
