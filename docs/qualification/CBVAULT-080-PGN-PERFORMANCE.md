@@ -24,3 +24,19 @@ The durable-ingest improvement is inconclusive (paired bootstrap interval 0.995�
 ## Release gate
 
 The 100k x86-64 / ARM64 and 1M x86-64 benchmark jobs will compare exact native output and canonical bytes for each worker configuration; the 1M run excludes durable ingest due to its independently qualified resource envelope. No release assertion or changelog performance claim is made until the final artifacts are reviewed.
+
+## Final historical baseline (owner postponed 0.8.0)
+
+The paired workflow [51780804532](https://github.com/itshak/cbvault/actions/runs/51780804532) succeeded on all three jobs: rich 100k x64/ARM64 and standard 1M x64. Independent recomputation verified 41 equal-output cells, all raw medians and canonical-loss diagnostics. CI [51780804530](https://github.com/itshak/cbvault/actions/runs/51780804530) passed 10/10 and registry-only rehearsal [51780804512](https://github.com/itshak/cbvault/actions/runs/51780804512) passed including the opt-in feature. Scope is frozen historical evidence, not release authorization.
+
+| Workload | 100k x64 | 100k ARM64 | 1M x64 |
+|---|---:|---:|---:|
+| 0.7 vs 0.8 default export, all 8 median ratio geomean | 1.002x | 0.997x | 0.993x |
+| 0.7 vs 0.8 feature-enabled ChessBase output, geomean | 0.997x | 1.002x | 0.992x |
+| 0.7 native splitter vs PgnVault scanner (same exact ranges) | 1.258x | 0.922x | 2.429x |
+| 0.8 legacy vs PgnVault durable ingest, identical reopened bytes | 1.006x | 1.000x | not measured |
+| Initial vs clone-reduced canonical export, individual median ratios | 1.000–1.002x | 1.000–1.008x | 0.985–1.001x |
+
+These results support the owner's decision: default export is effectively unchanged, the scanner speedup is corpus/platform-dependent, and removing copies does not materially improve large canonical exports. Do not infer a generic PGN-export speed claim from the scan or small local smoke. The next effort should target the actual native walk/serialization hot path, with exact previous-output parity.
+
+Raw hosted receipts, local optimized smoke, registry rehearsal, and independent hash/count summary are retained in [pgn-baseline-20261225](pgn-baseline-20261225/). This branch remains unpublished.

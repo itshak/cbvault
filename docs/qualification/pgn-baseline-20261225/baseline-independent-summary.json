@@ -1,0 +1,1012 @@
+{
+  "purpose": "Historical baseline only; CBVault 0.8 release postponed by owner",
+  "candidate": "f7d16ae4b529352e29a33afb243d7546f22dc55e",
+  "run": 51780804532,
+  "CI": 51780804530,
+  "rehearsal": 51780804512,
+  "verified_cases": 41,
+  "results": [
+    {
+      "artifact": "pgn-paired-rich-ubuntu-24.04",
+      "games": 100000,
+      "artifact_json_sha256": "e5f637611671a702c5d4584372cf20cba7dace8791f7f42d23b73fe25e47f5c8",
+      "rows": [
+        {
+          "workload": "ChessBase export cbh workers=1 mapped",
+          "median_ms": {
+            "v0.7": 3033.156760499878,
+            "v0.8-default": 3023.6436010000034,
+            "v0.8-pgnvault": 3028.404152000121
+          },
+          "hash": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 1.0031462568858078,
+              "paired_geometric_ratio": 1.0043810831063205,
+              "bootstrap_95": [
+                1.00031428235739,
+                1.0086374471942807
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 1.0015693442028266,
+              "paired_geometric_ratio": 0.9982209696697615,
+              "bootstrap_95": [
+                0.9906175991604765,
+                1.0044192546080752
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export cbh workers=1 positioned",
+          "median_ms": {
+            "v0.7": 3211.2285340001563,
+            "v0.8-default": 3205.1116994998665,
+            "v0.8-pgnvault": 3218.1575489998977
+          },
+          "hash": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 1.0019084621922052,
+              "paired_geometric_ratio": 1.0028342168921327,
+              "bootstrap_95": [
+                1.0003656284133124,
+                1.0060413258144596
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 0.9978469000059071,
+              "paired_geometric_ratio": 0.9975377564116636,
+              "bootstrap_95": [
+                0.994580480891807,
+                0.9998734964299938
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export cbh workers=4 mapped",
+          "median_ms": {
+            "v0.7": 1200.2277599999616,
+            "v0.8-default": 1192.9054075001204,
+            "v0.8-pgnvault": 1201.3721410000926
+          },
+          "hash": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 1.0061382507395837,
+              "paired_geometric_ratio": 1.0046948846709922,
+              "bootstrap_95": [
+                1.0024846736557984,
+                1.0070690418255044
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 0.9990474383739426,
+              "paired_geometric_ratio": 0.9989990563208228,
+              "bootstrap_95": [
+                0.9963801494559087,
+                1.0014502129532727
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export cbh workers=4 positioned",
+          "median_ms": {
+            "v0.7": 1281.4342675001171,
+            "v0.8-default": 1274.131265000051,
+            "v0.8-pgnvault": 1284.438213499925
+          },
+          "hash": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 1.005731750488099,
+              "paired_geometric_ratio": 1.006596610078107,
+              "bootstrap_95": [
+                1.0049532197032187,
+                1.008774201621641
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 0.9976612763710739,
+              "paired_geometric_ratio": 0.9983556888216222,
+              "bootstrap_95": [
+                0.9963105543766304,
+                1.0008464004828745
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export 2cbh workers=1 mapped",
+          "median_ms": {
+            "v0.7": 2875.3409114999613,
+            "v0.8-default": 2867.7354170001763,
+            "v0.8-pgnvault": 2889.1427204998763
+          },
+          "hash": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 1.0026520907245136,
+              "paired_geometric_ratio": 1.0020477963383645,
+              "bootstrap_95": [
+                0.9978939669295734,
+                1.007829153935304
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 0.9952228704722739,
+              "paired_geometric_ratio": 0.9951871788514834,
+              "bootstrap_95": [
+                0.9888322877546527,
+                1.0027263026257274
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export 2cbh workers=1 positioned",
+          "median_ms": {
+            "v0.7": 3001.1711115000708,
+            "v0.8-default": 3004.6313064999595,
+            "v0.8-pgnvault": 3015.8754955000404
+          },
+          "hash": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 0.9988483795025356,
+              "paired_geometric_ratio": 0.996773929427797,
+              "bootstrap_95": [
+                0.9915678164460783,
+                1.0010568988158814
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 0.9951243398403183,
+              "paired_geometric_ratio": 0.99560861824288,
+              "bootstrap_95": [
+                0.9908823036587854,
+                1.00103513963362
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export 2cbh workers=4 mapped",
+          "median_ms": {
+            "v0.7": 1107.1728310000708,
+            "v0.8-default": 1106.6255104999527,
+            "v0.8-pgnvault": 1112.1332244999849
+          },
+          "hash": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 1.0004945851102518,
+              "paired_geometric_ratio": 0.9982166415150755,
+              "bootstrap_95": [
+                0.9946996350230908,
+                1.0008332605437584
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 0.995539748844259,
+              "paired_geometric_ratio": 0.9949288624228548,
+              "bootstrap_95": [
+                0.993560059035448,
+                0.9962613944001494
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export 2cbh workers=4 positioned",
+          "median_ms": {
+            "v0.7": 1153.1119154999487,
+            "v0.8-default": 1155.0037924998833,
+            "v0.8-pgnvault": 1160.477850999996
+          },
+          "hash": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 0.9983620166338677,
+              "paired_geometric_ratio": 0.9992436249928224,
+              "bootstrap_95": [
+                0.996263083256524,
+                1.0019310712588247
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 0.9936526703256766,
+              "paired_geometric_ratio": 0.9910064662237038,
+              "bootstrap_95": [
+                0.9834828202777308,
+                0.9964473100730722
+              ]
+            }
+          }
+        },
+        {
+          "workload": "Canonical export cbh workers=1",
+          "median_ms": {
+            "initial-0.8": 9208.529484499877,
+            "optimized-0.8": 9206.901778500196
+          },
+          "hash": "37ec8028a335a7b8fccf6d3b9b9ec62474bdfe4b326ffda931a952a96b36964d",
+          "relative_to_first": {
+            "optimized-0.8": {
+              "median_ratio": 1.0001767919370534,
+              "paired_geometric_ratio": 1.0005630009310165,
+              "bootstrap_95": [
+                0.9990317952574892,
+                1.0018820342882544
+              ]
+            }
+          }
+        },
+        {
+          "workload": "Canonical export cbh workers=4",
+          "median_ms": {
+            "initial-0.8": 3714.4461565001166,
+            "optimized-0.8": 3706.7117220001364
+          },
+          "hash": "37ec8028a335a7b8fccf6d3b9b9ec62474bdfe4b326ffda931a952a96b36964d",
+          "relative_to_first": {
+            "optimized-0.8": {
+              "median_ratio": 1.002086602649479,
+              "paired_geometric_ratio": 1.0020145595242322,
+              "bootstrap_95": [
+                1.0008136190386447,
+                1.0033455313974617
+              ]
+            }
+          }
+        },
+        {
+          "workload": "Canonical export 2cbh workers=1",
+          "median_ms": {
+            "initial-0.8": 9057.587932999922,
+            "optimized-0.8": 9050.586416999977
+          },
+          "hash": "37ec8028a335a7b8fccf6d3b9b9ec62474bdfe4b326ffda931a952a96b36964d",
+          "relative_to_first": {
+            "optimized-0.8": {
+              "median_ratio": 1.000773598049602,
+              "paired_geometric_ratio": 0.9975343172734481,
+              "bootstrap_95": [
+                0.9912974681718002,
+                1.0016198198014903
+              ]
+            }
+          }
+        },
+        {
+          "workload": "Canonical export 2cbh workers=4",
+          "median_ms": {
+            "initial-0.8": 3629.334227500067,
+            "optimized-0.8": 3630.0690970001597
+          },
+          "hash": "37ec8028a335a7b8fccf6d3b9b9ec62474bdfe4b326ffda931a952a96b36964d",
+          "relative_to_first": {
+            "optimized-0.8": {
+              "median_ratio": 0.9997975604649785,
+              "paired_geometric_ratio": 0.9976308939172815,
+              "bootstrap_95": [
+                0.9923787659664085,
+                1.0014948728894095
+              ]
+            }
+          }
+        },
+        {
+          "workload": "PGN boundary splitting (same exact byte ranges)",
+          "median_ms": {
+            "v0.7": 162.8671245,
+            "v0.8-legacy": 315.879179,
+            "native": 129.4592135
+          },
+          "hash": "b3d1e3c5f55a0a1b1aa659fc247d406083077da30592c7afcd4d72fe964cf184",
+          "relative_to_first": {
+            "v0.8-legacy": {
+              "median_ratio": 0.5155994295527784,
+              "paired_geometric_ratio": 0.5157095181742435,
+              "bootstrap_95": [
+                0.5137485160153157,
+                0.5175101210381419
+              ]
+            },
+            "native": {
+              "median_ratio": 1.2580574228500159,
+              "paired_geometric_ratio": 1.2587066300207204,
+              "bootstrap_95": [
+                1.254539587209467,
+                1.262945921671651
+              ]
+            }
+          }
+        },
+        {
+          "workload": "Durable ingest, fresh workspace and reopened passthrough",
+          "median_ms": {
+            "legacy": 33288.811023500006,
+            "native": 33083.99746
+          },
+          "hash": "0ee371ffad6dd86d9e19e2ed2c892a6253cab78a73518bbedf8860da8de70b9a",
+          "relative_to_first": {
+            "native": {
+              "median_ratio": 1.0061907139168305,
+              "paired_geometric_ratio": 1.0063977528191879,
+              "bootstrap_95": [
+                1.0040005939604695,
+                1.008856795438922
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "artifact": "pgn-paired-rich-ubuntu-24.04-arm",
+      "games": 100000,
+      "artifact_json_sha256": "ba9f88818f0fa8133f19f6519c3ab065411067cd8dc658e87c0796c99b4960fa",
+      "rows": [
+        {
+          "workload": "ChessBase export cbh workers=1 mapped",
+          "median_ms": {
+            "v0.7": 3355.11101000003,
+            "v0.8-default": 3375.2478485000097,
+            "v0.8-pgnvault": 3344.087252500003
+          },
+          "hash": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 0.9940339674584405,
+              "paired_geometric_ratio": 0.9945804976920941,
+              "bootstrap_95": [
+                0.9917909282141383,
+                0.9975511527082939
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 1.0032964921868548,
+              "paired_geometric_ratio": 1.0034290304957376,
+              "bootstrap_95": [
+                1.0000608954257297,
+                1.0071690342061086
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export cbh workers=1 positioned",
+          "median_ms": {
+            "v0.7": 3664.9586874999895,
+            "v0.8-default": 3693.3904834999967,
+            "v0.8-pgnvault": 3660.811916499995
+          },
+          "hash": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 0.9923019794069908,
+              "paired_geometric_ratio": 0.9918759920424225,
+              "bootstrap_95": [
+                0.9905178903192164,
+                0.9936677919723991
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 1.0011327462580921,
+              "paired_geometric_ratio": 1.0005351773736233,
+              "bootstrap_95": [
+                0.9986235776981683,
+                1.0025841192246017
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export cbh workers=4 mapped",
+          "median_ms": {
+            "v0.7": 958.5674765000078,
+            "v0.8-default": 961.323327499997,
+            "v0.8-pgnvault": 954.1201174999969
+          },
+          "hash": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 0.9971332735603576,
+              "paired_geometric_ratio": 0.9948394449801862,
+              "bootstrap_95": [
+                0.9894314669933946,
+                1.0007379846454012
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 1.0046612149963507,
+              "paired_geometric_ratio": 1.0041259164723217,
+              "bootstrap_95": [
+                0.9996724066218537,
+                1.009030226491829
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export cbh workers=4 positioned",
+          "median_ms": {
+            "v0.7": 1061.0111244999985,
+            "v0.8-default": 1068.0320269999584,
+            "v0.8-pgnvault": 1059.5829574999982
+          },
+          "hash": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 0.9934263183851506,
+              "paired_geometric_ratio": 0.9926780318232391,
+              "bootstrap_95": [
+                0.9870750410586112,
+                0.9981695562758486
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 1.0013478576546473,
+              "paired_geometric_ratio": 1.001012959044227,
+              "bootstrap_95": [
+                0.9948343828275663,
+                1.0071901015645204
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export 2cbh workers=1 mapped",
+          "median_ms": {
+            "v0.7": 3196.3579770000197,
+            "v0.8-default": 3202.605522499937,
+            "v0.8-pgnvault": 3198.135642499949
+          },
+          "hash": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 0.9980492303981789,
+              "paired_geometric_ratio": 0.9977956138219229,
+              "bootstrap_95": [
+                0.9945289037080792,
+                1.0000260632276499
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 0.9994441556898632,
+              "paired_geometric_ratio": 0.999259414219549,
+              "bootstrap_95": [
+                0.9961467578914724,
+                1.0025399149071719
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export 2cbh workers=1 positioned",
+          "median_ms": {
+            "v0.7": 3419.8450179999895,
+            "v0.8-default": 3425.1143264999655,
+            "v0.8-pgnvault": 3415.00926949999
+          },
+          "hash": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 0.9984615671193199,
+              "paired_geometric_ratio": 0.9974467527077324,
+              "bootstrap_95": [
+                0.9944811595023745,
+                0.9996359327142297
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 1.0014160279280027,
+              "paired_geometric_ratio": 1.0004741534312083,
+              "bootstrap_95": [
+                0.9980608217882311,
+                1.0026242310096585
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export 2cbh workers=4 mapped",
+          "median_ms": {
+            "v0.7": 928.006630499965,
+            "v0.8-default": 927.8062039999782,
+            "v0.8-pgnvault": 925.2990324999928
+          },
+          "hash": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 1.0002160219441547,
+              "paired_geometric_ratio": 0.9958828723568635,
+              "bootstrap_95": [
+                0.9871191850361628,
+                1.0027692857589314
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 1.0029261869999548,
+              "paired_geometric_ratio": 1.0030423872214675,
+              "bootstrap_95": [
+                0.9950004880209753,
+                1.009893883438757
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export 2cbh workers=4 positioned",
+          "median_ms": {
+            "v0.7": 999.5061709999504,
+            "v0.8-default": 998.7403955000218,
+            "v0.8-pgnvault": 999.1174529999967
+          },
+          "hash": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 1.0007667412907086,
+              "paired_geometric_ratio": 0.9985905000318382,
+              "bootstrap_95": [
+                0.9916091654299531,
+                1.0032318378954908
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 1.0003890613648942,
+              "paired_geometric_ratio": 0.9990736076310005,
+              "bootstrap_95": [
+                0.9933151060690856,
+                1.0048654926983471
+              ]
+            }
+          }
+        },
+        {
+          "workload": "Canonical export cbh workers=1",
+          "median_ms": {
+            "initial-0.8": 9515.630183500036,
+            "optimized-0.8": 9441.001956499975
+          },
+          "hash": "37ec8028a335a7b8fccf6d3b9b9ec62474bdfe4b326ffda931a952a96b36964d",
+          "relative_to_first": {
+            "optimized-0.8": {
+              "median_ratio": 1.0079046935212932,
+              "paired_geometric_ratio": 1.0081299078195758,
+              "bootstrap_95": [
+                0.998370544477087,
+                1.0190134168231004
+              ]
+            }
+          }
+        },
+        {
+          "workload": "Canonical export cbh workers=4",
+          "median_ms": {
+            "initial-0.8": 2770.971314999997,
+            "optimized-0.8": 2770.452983499979
+          },
+          "hash": "37ec8028a335a7b8fccf6d3b9b9ec62474bdfe4b326ffda931a952a96b36964d",
+          "relative_to_first": {
+            "optimized-0.8": {
+              "median_ratio": 1.0001870926895728,
+              "paired_geometric_ratio": 0.997922319063353,
+              "bootstrap_95": [
+                0.9903784694828811,
+                1.0060915970183946
+              ]
+            }
+          }
+        },
+        {
+          "workload": "Canonical export 2cbh workers=1",
+          "median_ms": {
+            "initial-0.8": 9279.979162000018,
+            "optimized-0.8": 9283.681502999967
+          },
+          "hash": "37ec8028a335a7b8fccf6d3b9b9ec62474bdfe4b326ffda931a952a96b36964d",
+          "relative_to_first": {
+            "optimized-0.8": {
+              "median_ratio": 0.9996011990503172,
+              "paired_geometric_ratio": 1.0005663834394987,
+              "bootstrap_95": [
+                0.9976061987273741,
+                1.0037402005890628
+              ]
+            }
+          }
+        },
+        {
+          "workload": "Canonical export 2cbh workers=4",
+          "median_ms": {
+            "initial-0.8": 2716.512099000056,
+            "optimized-0.8": 2702.7076979999833
+          },
+          "hash": "37ec8028a335a7b8fccf6d3b9b9ec62474bdfe4b326ffda931a952a96b36964d",
+          "relative_to_first": {
+            "optimized-0.8": {
+              "median_ratio": 1.0051076189298191,
+              "paired_geometric_ratio": 1.0023422482750297,
+              "bootstrap_95": [
+                0.9922067892927646,
+                1.009942676791801
+              ]
+            }
+          }
+        },
+        {
+          "workload": "PGN boundary splitting (same exact byte ranges)",
+          "median_ms": {
+            "v0.7": 119.054506,
+            "v0.8-legacy": 266.5817505,
+            "native": 129.1604275
+          },
+          "hash": "b3d1e3c5f55a0a1b1aa659fc247d406083077da30592c7afcd4d72fe964cf184",
+          "relative_to_first": {
+            "v0.8-legacy": {
+              "median_ratio": 0.4465966097705552,
+              "paired_geometric_ratio": 0.4468123153294088,
+              "bootstrap_95": [
+                0.446227100355635,
+                0.447337416267089
+              ]
+            },
+            "native": {
+              "median_ratio": 0.9217568283443472,
+              "paired_geometric_ratio": 0.9219435112546037,
+              "bootstrap_95": [
+                0.9207949972102722,
+                0.9231443962063027
+              ]
+            }
+          }
+        },
+        {
+          "workload": "Durable ingest, fresh workspace and reopened passthrough",
+          "median_ms": {
+            "legacy": 30585.2950145,
+            "native": 30600.552895
+          },
+          "hash": "0ee371ffad6dd86d9e19e2ed2c892a6253cab78a73518bbedf8860da8de70b9a",
+          "relative_to_first": {
+            "native": {
+              "median_ratio": 0.9995013854634471,
+              "paired_geometric_ratio": 1.0016340281805394,
+              "bootstrap_95": [
+                0.9988282321358859,
+                1.0045753357647
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "artifact": "pgn-paired-standard-ubuntu-24.04",
+      "games": 1000000,
+      "artifact_json_sha256": "06c7a7a702aaf699c5fe3d90fe646574404e6b229d13d3871cf3d47a0d23d753",
+      "rows": [
+        {
+          "workload": "ChessBase export cbh workers=1 mapped",
+          "median_ms": {
+            "v0.7": 6837.203058500009,
+            "v0.8-default": 6932.323876499993,
+            "v0.8-pgnvault": 7037.004369500011
+          },
+          "hash": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 0.986278653494186,
+              "paired_geometric_ratio": 0.9897865263588272,
+              "bootstrap_95": [
+                0.96144570017765,
+                1.0233416073244883
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 0.9716070503144795,
+              "paired_geometric_ratio": 0.9724370993096332,
+              "bootstrap_95": [
+                0.9401931124784364,
+                1.010915712619293
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export cbh workers=1 positioned",
+          "median_ms": {
+            "v0.7": 8359.279889500016,
+            "v0.8-default": 8391.27627100001,
+            "v0.8-pgnvault": 8362.285815999996
+          },
+          "hash": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 0.9961869469593592,
+              "paired_geometric_ratio": 0.9897268548633642,
+              "bootstrap_95": [
+                0.9736977369245773,
+                1.0042883371819056
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 0.9996405376991266,
+              "paired_geometric_ratio": 1.0046197289088026,
+              "bootstrap_95": [
+                0.9795221840180125,
+                1.0347455396297467
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export cbh workers=4 mapped",
+          "median_ms": {
+            "v0.7": 2698.2180179999773,
+            "v0.8-default": 2683.7814534999893,
+            "v0.8-pgnvault": 2701.825901500058
+          },
+          "hash": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 1.0053791878176819,
+              "paired_geometric_ratio": 1.0218792789218625,
+              "bootstrap_95": [
+                1.0038355877487737,
+                1.0465887728717018
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 0.9986646498954364,
+              "paired_geometric_ratio": 0.9964246524620427,
+              "bootstrap_95": [
+                0.9818719197537551,
+                1.0084730579500252
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export cbh workers=4 positioned",
+          "median_ms": {
+            "v0.7": 3302.519238499997,
+            "v0.8-default": 3330.1528759999997,
+            "v0.8-pgnvault": 3316.7317124999727
+          },
+          "hash": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 0.9917019913112233,
+              "paired_geometric_ratio": 0.9588302651829693,
+              "bootstrap_95": [
+                0.9202739482350146,
+                0.9983378652643374
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 0.9957149159980554,
+              "paired_geometric_ratio": 0.9968540525937977,
+              "bootstrap_95": [
+                0.9950926823423573,
+                0.9988861898951751
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export 2cbh workers=1 mapped",
+          "median_ms": {
+            "v0.7": 6482.142214000021,
+            "v0.8-default": 6613.067256000022,
+            "v0.8-pgnvault": 6592.181047999986
+          },
+          "hash": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 0.9802020700936902,
+              "paired_geometric_ratio": 0.9985403383627587,
+              "bootstrap_95": [
+                0.9716220055283026,
+                1.0311797282412027
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 0.9833076741675125,
+              "paired_geometric_ratio": 1.001057944302871,
+              "bootstrap_95": [
+                0.9659158258333295,
+                1.0377564181137826
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export 2cbh workers=1 positioned",
+          "median_ms": {
+            "v0.7": 7917.53537149998,
+            "v0.8-default": 8022.762210499991,
+            "v0.8-pgnvault": 7785.833900499994
+          },
+          "hash": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 0.9868839638719078,
+              "paired_geometric_ratio": 0.994685229090536,
+              "bootstrap_95": [
+                0.9765589227024919,
+                1.012452851279663
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 1.016915525386629,
+              "paired_geometric_ratio": 1.0093044064288197,
+              "bootstrap_95": [
+                0.9778235630005062,
+                1.040222501023629
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export 2cbh workers=4 mapped",
+          "median_ms": {
+            "v0.7": 2524.308609000059,
+            "v0.8-default": 2531.4083849999633,
+            "v0.8-pgnvault": 2582.9718239999693
+          },
+          "hash": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 0.9971953257159237,
+              "paired_geometric_ratio": 0.9881115362039863,
+              "bootstrap_95": [
+                0.9333757011299741,
+                1.0418059482699575
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 0.9772884804801838,
+              "paired_geometric_ratio": 0.9840048425961216,
+              "bootstrap_95": [
+                0.9479914834109953,
+                1.0198419325267323
+              ]
+            }
+          }
+        },
+        {
+          "workload": "ChessBase export 2cbh workers=4 positioned",
+          "median_ms": {
+            "v0.7": 2994.5923704999586,
+            "v0.8-default": 3001.92765700001,
+            "v0.8-pgnvault": 3010.7407399998465
+          },
+          "hash": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+          "relative_to_first": {
+            "v0.8-default": {
+              "median_ratio": 0.9975564745929347,
+              "paired_geometric_ratio": 1.0117406446573418,
+              "bootstrap_95": [
+                0.9953452540594993,
+                1.0420683789843197
+              ]
+            },
+            "v0.8-pgnvault": {
+              "median_ratio": 0.9946364131307139,
+              "paired_geometric_ratio": 1.0087424212944243,
+              "bootstrap_95": [
+                0.9925043773532548,
+                1.036985882704572
+              ]
+            }
+          }
+        },
+        {
+          "workload": "Canonical export cbh workers=1",
+          "median_ms": {
+            "initial-0.8": 24216.87188800013,
+            "optimized-0.8": 24279.920528500043
+          },
+          "hash": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+          "relative_to_first": {
+            "optimized-0.8": {
+              "median_ratio": 0.9974032600137259,
+              "paired_geometric_ratio": 0.9959609826072952,
+              "bootstrap_95": [
+                0.9811510842243782,
+                1.0086572771184117
+              ]
+            }
+          }
+        },
+        {
+          "workload": "Canonical export cbh workers=4",
+          "median_ms": {
+            "initial-0.8": 9566.32906199991,
+            "optimized-0.8": 9643.996981500095
+          },
+          "hash": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+          "relative_to_first": {
+            "optimized-0.8": {
+              "median_ratio": 0.9919465010566496,
+              "paired_geometric_ratio": 0.9987814805155016,
+              "bootstrap_95": [
+                0.9749806781459975,
+                1.0217531129608195
+              ]
+            }
+          }
+        },
+        {
+          "workload": "Canonical export 2cbh workers=1",
+          "median_ms": {
+            "initial-0.8": 25411.501300499935,
+            "optimized-0.8": 25382.511605499985
+          },
+          "hash": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+          "relative_to_first": {
+            "optimized-0.8": {
+              "median_ratio": 1.0011421129417968,
+              "paired_geometric_ratio": 1.0001009689467466,
+              "bootstrap_95": [
+                0.9849265358947807,
+                1.014686130421524
+              ]
+            }
+          }
+        },
+        {
+          "workload": "Canonical export 2cbh workers=4",
+          "median_ms": {
+            "initial-0.8": 9960.798464500273,
+            "optimized-0.8": 10114.88386300016
+          },
+          "hash": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+          "relative_to_first": {
+            "optimized-0.8": {
+              "median_ratio": 0.9847664688406829,
+              "paired_geometric_ratio": 0.9811087163168424,
+              "bootstrap_95": [
+                0.9665705511820608,
+                0.994522107221768
+              ]
+            }
+          }
+        },
+        {
+          "workload": "PGN boundary splitting (same exact byte ranges)",
+          "median_ms": {
+            "v0.7": 587.3789469999999,
+            "v0.8-legacy": 1087.2865965,
+            "native": 241.8162575
+          },
+          "hash": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516",
+          "relative_to_first": {
+            "v0.8-legacy": {
+              "median_ratio": 0.5402245819002882,
+              "paired_geometric_ratio": 0.5411465698484957,
+              "bootstrap_95": [
+                0.5296790629572943,
+                0.5567420165709102
+              ]
+            },
+            "native": {
+              "median_ratio": 2.4290300125912747,
+              "paired_geometric_ratio": 2.361259505996261,
+              "bootstrap_95": [
+                2.3015403815289615,
+                2.4201093699545844
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

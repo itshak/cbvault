@@ -1,0 +1,2013 @@
+{
+  "tier": "standard",
+  "games": 1000000,
+  "rows": [
+    {
+      "workload": "ChessBase export cbh workers=1 mapped",
+      "raw_ms": {
+        "v0.7": [
+          6831.6235910000105,
+          6820.401706000041,
+          6873.3441059999905,
+          6820.023491000029,
+          7165.636075999999,
+          6842.782526000008
+        ],
+        "v0.8-default": [
+          6794.058447999987,
+          7153.103144999988,
+          6781.343552000009,
+          7070.589304999999,
+          6777.470501000039,
+          7212.126575000013
+        ],
+        "v0.8-pgnvault": [
+          7266.543093999985,
+          6862.228820000041,
+          7513.264273000004,
+          6847.190567999974,
+          6845.885285999998,
+          7211.7799189999805
+        ]
+      },
+      "median_ms": {
+        "v0.7": 6837.203058500009,
+        "v0.8-default": 6932.323876499993,
+        "v0.8-pgnvault": 7037.004369500011
+      },
+      "relative_to_first": {
+        "v0.8-default": {
+          "median_ratio": 0.986278653494186,
+          "paired_geometric_ratio": 0.9897865263588272,
+          "bootstrap_95": [
+            0.96144570017765,
+            1.0233416073244883
+          ]
+        },
+        "v0.8-pgnvault": {
+          "median_ratio": 0.9716070503144795,
+          "paired_geometric_ratio": 0.9724370993096332,
+          "bootstrap_95": [
+            0.9401931124784364,
+            1.010915712619293
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ],
+        "v0.8-default": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ],
+        "v0.8-pgnvault": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "ChessBase export cbh workers=1 positioned",
+      "raw_ms": {
+        "v0.7": [
+          8321.841768000013,
+          8376.247338000041,
+          8388.227572999995,
+          8955.497013000013,
+          8342.312440999991,
+          8332.058979999943
+        ],
+        "v0.8-default": [
+          8483.94755800001,
+          8733.692660999965,
+          8285.626534000017,
+          9176.438168999937,
+          8282.759194999926,
+          8298.604984000009
+        ],
+        "v0.8-pgnvault": [
+          8696.77802800004,
+          8341.072145999988,
+          8339.377125999988,
+          8369.385946999955,
+          8358.882189000042,
+          8365.689442999952
+        ]
+      },
+      "median_ms": {
+        "v0.7": 8359.279889500016,
+        "v0.8-default": 8391.27627100001,
+        "v0.8-pgnvault": 8362.285815999996
+      },
+      "relative_to_first": {
+        "v0.8-default": {
+          "median_ratio": 0.9961869469593592,
+          "paired_geometric_ratio": 0.9897268548633642,
+          "bootstrap_95": [
+            0.9736977369245773,
+            1.0042883371819056
+          ]
+        },
+        "v0.8-pgnvault": {
+          "median_ratio": 0.9996405376991266,
+          "paired_geometric_ratio": 1.0046197289088026,
+          "bootstrap_95": [
+            0.9795221840180125,
+            1.0347455396297467
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ],
+        "v0.8-default": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ],
+        "v0.8-pgnvault": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "ChessBase export cbh workers=4 mapped",
+      "raw_ms": {
+        "v0.7": [
+          2697.1179629999824,
+          2699.318072999972,
+          2888.1932460000144,
+          2790.654144999962,
+          2693.650139000056,
+          2691.4145250000274
+        ],
+        "v0.8-default": [
+          2680.390483999986,
+          2675.061117000041,
+          2679.4009340000002,
+          2690.179288000081,
+          2687.1724229999927,
+          2690.0741489999973
+        ],
+        "v0.8-pgnvault": [
+          2695.572365000089,
+          2698.3656570000676,
+          2992.4481240000205,
+          2736.4057160000357,
+          2705.2861460000486,
+          2697.547747000044
+        ]
+      },
+      "median_ms": {
+        "v0.7": 2698.2180179999773,
+        "v0.8-default": 2683.7814534999893,
+        "v0.8-pgnvault": 2701.825901500058
+      },
+      "relative_to_first": {
+        "v0.8-default": {
+          "median_ratio": 1.0053791878176819,
+          "paired_geometric_ratio": 1.0218792789218625,
+          "bootstrap_95": [
+            1.0038355877487737,
+            1.0465887728717018
+          ]
+        },
+        "v0.8-pgnvault": {
+          "median_ratio": 0.9986646498954364,
+          "paired_geometric_ratio": 0.9964246524620427,
+          "bootstrap_95": [
+            0.9818719197537551,
+            1.0084730579500252
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ],
+        "v0.8-default": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ],
+        "v0.8-pgnvault": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "ChessBase export cbh workers=4 positioned",
+      "raw_ms": {
+        "v0.7": [
+          3312.7797529999725,
+          3298.2195470000306,
+          3302.542238000001,
+          3299.060962999988,
+          3308.28859799999,
+          3302.496238999993
+        ],
+        "v0.8-default": [
+          3298.519517999921,
+          3708.385501000066,
+          3304.079086999991,
+          3308.697838999933,
+          3734.5775359999607,
+          3351.607913000066
+        ],
+        "v0.8-pgnvault": [
+          3316.688021999994,
+          3318.877222000083,
+          3317.81404000003,
+          3310.942591000071,
+          3304.8483000000033,
+          3316.7754029999514
+        ]
+      },
+      "median_ms": {
+        "v0.7": 3302.519238499997,
+        "v0.8-default": 3330.1528759999997,
+        "v0.8-pgnvault": 3316.7317124999727
+      },
+      "relative_to_first": {
+        "v0.8-default": {
+          "median_ratio": 0.9917019913112233,
+          "paired_geometric_ratio": 0.9588302651829693,
+          "bootstrap_95": [
+            0.9202739482350146,
+            0.9983378652643374
+          ]
+        },
+        "v0.8-pgnvault": {
+          "median_ratio": 0.9957149159980554,
+          "paired_geometric_ratio": 0.9968540525937977,
+          "bootstrap_95": [
+            0.9950926823423573,
+            0.9988861898951751
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ],
+        "v0.8-default": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ],
+        "v0.8-pgnvault": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "ChessBase export 2cbh workers=1 mapped",
+      "raw_ms": {
+        "v0.7": [
+          6943.002562999936,
+          6462.534725999944,
+          6482.840924000016,
+          6926.087616000018,
+          6475.58173799996,
+          6481.443504000026
+        ],
+        "v0.8-default": [
+          6484.328219999952,
+          6576.626541999985,
+          6649.507970000059,
+          6828.54548399996,
+          6811.183956000036,
+          6467.730418999963
+        ],
+        "v0.8-pgnvault": [
+          6503.6067710000225,
+          6846.340375000068,
+          6694.385631000046,
+          6527.732992999972,
+          6656.629103,
+          6487.219051000011
+        ]
+      },
+      "median_ms": {
+        "v0.7": 6482.142214000021,
+        "v0.8-default": 6613.067256000022,
+        "v0.8-pgnvault": 6592.181047999986
+      },
+      "relative_to_first": {
+        "v0.8-default": {
+          "median_ratio": 0.9802020700936902,
+          "paired_geometric_ratio": 0.9985403383627587,
+          "bootstrap_95": [
+            0.9716220055283026,
+            1.0311797282412027
+          ]
+        },
+        "v0.8-pgnvault": {
+          "median_ratio": 0.9833076741675125,
+          "paired_geometric_ratio": 1.001057944302871,
+          "bootstrap_95": [
+            0.9659158258333295,
+            1.0377564181137826
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ],
+        "v0.8-default": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ],
+        "v0.8-pgnvault": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "ChessBase export 2cbh workers=1 positioned",
+      "raw_ms": {
+        "v0.7": [
+          7756.668699999977,
+          7830.876602999979,
+          8085.349729999962,
+          7727.434795999898,
+          8004.194139999981,
+          8212.000963000037
+        ],
+        "v0.8-default": [
+          8078.459911999971,
+          8072.812998000018,
+          7972.711422999964,
+          7758.967255000016,
+          7845.4077400000415,
+          8137.54540299999
+        ],
+        "v0.8-pgnvault": [
+          8181.8461229999,
+          7757.62571100006,
+          7733.69948200002,
+          7949.452890999964,
+          7738.788256000021,
+          7814.04208999993
+        ]
+      },
+      "median_ms": {
+        "v0.7": 7917.53537149998,
+        "v0.8-default": 8022.762210499991,
+        "v0.8-pgnvault": 7785.833900499994
+      },
+      "relative_to_first": {
+        "v0.8-default": {
+          "median_ratio": 0.9868839638719078,
+          "paired_geometric_ratio": 0.994685229090536,
+          "bootstrap_95": [
+            0.9765589227024919,
+            1.012452851279663
+          ]
+        },
+        "v0.8-pgnvault": {
+          "median_ratio": 1.016915525386629,
+          "paired_geometric_ratio": 1.0093044064288197,
+          "bootstrap_95": [
+            0.9778235630005062,
+            1.040222501023629
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ],
+        "v0.8-default": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ],
+        "v0.8-pgnvault": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "ChessBase export 2cbh workers=4 mapped",
+      "raw_ms": {
+        "v0.7": [
+          2516.4847339999596,
+          2525.0167160002093,
+          2539.9032210000314,
+          2516.4252219999526,
+          2805.1453709999805,
+          2523.6005019999084
+        ],
+        "v0.8-default": [
+          2877.899700999933,
+          2516.9884219999403,
+          2631.9656719999784,
+          2534.4518609999795,
+          2528.3606469999995,
+          2528.364908999947
+        ],
+        "v0.8-pgnvault": [
+          2529.1488329999083,
+          2524.4508379998933,
+          2758.321862999992,
+          2524.4211599999744,
+          2636.79481500003,
+          2701.642783000125
+        ]
+      },
+      "median_ms": {
+        "v0.7": 2524.308609000059,
+        "v0.8-default": 2531.4083849999633,
+        "v0.8-pgnvault": 2582.9718239999693
+      },
+      "relative_to_first": {
+        "v0.8-default": {
+          "median_ratio": 0.9971953257159237,
+          "paired_geometric_ratio": 0.9881115362039863,
+          "bootstrap_95": [
+            0.9333757011299741,
+            1.0418059482699575
+          ]
+        },
+        "v0.8-pgnvault": {
+          "median_ratio": 0.9772884804801838,
+          "paired_geometric_ratio": 0.9840048425961216,
+          "bootstrap_95": [
+            0.9479914834109953,
+            1.0198419325267323
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ],
+        "v0.8-default": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ],
+        "v0.8-pgnvault": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "ChessBase export 2cbh workers=4 positioned",
+      "raw_ms": {
+        "v0.7": [
+          2986.627064000004,
+          3002.3394180000196,
+          2986.8453229998977,
+          2985.063387999844,
+          3019.762227000001,
+          3250.726921000023
+        ],
+        "v0.8-default": [
+          3002.678414999991,
+          3009.7594780002055,
+          3001.176899000029,
+          3000.0538459999007,
+          3010.8181790001254,
+          2986.753222000061
+        ],
+        "v0.8-pgnvault": [
+          3015.266440000005,
+          3021.1378760000116,
+          3008.82188699984,
+          3002.6045229999454,
+          3004.261177999979,
+          3012.659592999853
+        ]
+      },
+      "median_ms": {
+        "v0.7": 2994.5923704999586,
+        "v0.8-default": 3001.92765700001,
+        "v0.8-pgnvault": 3010.7407399998465
+      },
+      "relative_to_first": {
+        "v0.8-default": {
+          "median_ratio": 0.9975564745929347,
+          "paired_geometric_ratio": 1.0117406446573418,
+          "bootstrap_95": [
+            0.9953452540594993,
+            1.0420683789843197
+          ]
+        },
+        "v0.8-pgnvault": {
+          "median_ratio": 0.9946364131307139,
+          "paired_geometric_ratio": 1.0087424212944243,
+          "bootstrap_95": [
+            0.9925043773532548,
+            1.036985882704572
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ],
+        "v0.8-default": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ],
+        "v0.8-pgnvault": [
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "b0142bc62c541615fbbc4bfca539155d083f73c7cea1966368da7f65eeca947a",
+            "bytes": 625728560
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "Canonical export cbh workers=1",
+      "raw_ms": {
+        "initial-0.8": [
+          23821.041047000108,
+          24464.03912300002,
+          24614.75422600006,
+          24165.485735000177,
+          24268.25804100008,
+          23851.7935939999
+        ],
+        "optimized-0.8": [
+          24283.478214000068,
+          24149.18554300016,
+          24322.159227999917,
+          24276.362843000017,
+          24057.59401199998,
+          24679.383674000062
+        ]
+      },
+      "median_ms": {
+        "initial-0.8": 24216.87188800013,
+        "optimized-0.8": 24279.920528500043
+      },
+      "relative_to_first": {
+        "optimized-0.8": {
+          "median_ratio": 0.9974032600137259,
+          "paired_geometric_ratio": 0.9959609826072952,
+          "bootstrap_95": [
+            0.9811510842243782,
+            1.0086572771184117
+          ]
+        }
+      },
+      "outputs": {
+        "initial-0.8": [
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          }
+        ],
+        "optimized-0.8": [
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "Canonical export cbh workers=4",
+      "raw_ms": {
+        "initial-0.8": [
+          9555.911438000066,
+          9572.617326,
+          9905.989852999937,
+          9543.496027000174,
+          9560.040797999818,
+          9939.949027000011
+        ],
+        "optimized-0.8": [
+          10021.517789999962,
+          9742.994600999964,
+          9549.615097000014,
+          9545.78040299998,
+          9685.890369000163,
+          9602.103594000027
+        ]
+      },
+      "median_ms": {
+        "initial-0.8": 9566.32906199991,
+        "optimized-0.8": 9643.996981500095
+      },
+      "relative_to_first": {
+        "optimized-0.8": {
+          "median_ratio": 0.9919465010566496,
+          "paired_geometric_ratio": 0.9987814805155016,
+          "bootstrap_95": [
+            0.9749806781459975,
+            1.0217531129608195
+          ]
+        }
+      },
+      "outputs": {
+        "initial-0.8": [
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          }
+        ],
+        "optimized-0.8": [
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 947071,
+              "unrepresented_items": 1000547,
+              "unresolved_attachments": 0
+            }
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "Canonical export 2cbh workers=1",
+      "raw_ms": {
+        "initial-0.8": [
+          25621.661498000096,
+          25620.99575299999,
+          25043.143558999873,
+          25202.00684799988,
+          25693.775697999852,
+          25196.909603999986
+        ],
+        "optimized-0.8": [
+          25103.695401000095,
+          25093.88824200005,
+          25713.591208000027,
+          25423.325620000014,
+          25341.697590999956,
+          25686.383642000008
+        ]
+      },
+      "median_ms": {
+        "initial-0.8": 25411.501300499935,
+        "optimized-0.8": 25382.511605499985
+      },
+      "relative_to_first": {
+        "optimized-0.8": {
+          "median_ratio": 1.0011421129417968,
+          "paired_geometric_ratio": 1.0001009689467466,
+          "bootstrap_95": [
+            0.9849265358947807,
+            1.014686130421524
+          ]
+        }
+      },
+      "outputs": {
+        "initial-0.8": [
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          }
+        ],
+        "optimized-0.8": [
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "Canonical export 2cbh workers=4",
+      "raw_ms": {
+        "initial-0.8": [
+          9976.041587000282,
+          9945.555342000262,
+          9931.811965000179,
+          9978.45310699995,
+          9945.245496999632,
+          10035.018884999772
+        ],
+        "optimized-0.8": [
+          10411.720828999933,
+          9939.617966999776,
+          9954.86111900027,
+          10268.871224000122,
+          9960.896502000196,
+          10441.462868999679
+        ]
+      },
+      "median_ms": {
+        "initial-0.8": 9960.798464500273,
+        "optimized-0.8": 10114.88386300016
+      },
+      "relative_to_first": {
+        "optimized-0.8": {
+          "median_ratio": 0.9847664688406829,
+          "paired_geometric_ratio": 0.9811087163168424,
+          "bootstrap_95": [
+            0.9665705511820608,
+            0.994522107221768
+          ]
+        }
+      },
+      "outputs": {
+        "initial-0.8": [
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          }
+        ],
+        "optimized-0.8": [
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          },
+          {
+            "records": 1000000,
+            "output_sha256": "f4ddc2d44e4a731406db1d3f5fd472391cd33aaa4f2f18a4d0c00b8ca133d8e0",
+            "bytes": 626493193,
+            "canonical_loss": {
+              "affected_games": 975204,
+              "unrepresented_items": 1352460,
+              "unresolved_attachments": 0
+            }
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "PGN boundary splitting (same exact byte ranges)",
+      "raw_ms": {
+        "v0.7": [
+          578.104716,
+          575.1453389999999,
+          596.6531779999999,
+          627.5469569999999,
+          629.484273,
+          575.9626930000001
+        ],
+        "v0.8-legacy": [
+          1086.238953,
+          1088.304551,
+          1083.160537,
+          1185.557771,
+          1089.967303,
+          1086.268642
+        ],
+        "native": [
+          241.712088,
+          241.920427,
+          240.877263,
+          276.18253599999997,
+          278.922896,
+          240.006016
+        ]
+      },
+      "median_ms": {
+        "v0.7": 587.3789469999999,
+        "v0.8-legacy": 1087.2865965,
+        "native": 241.8162575
+      },
+      "relative_to_first": {
+        "v0.8-legacy": {
+          "median_ratio": 0.5402245819002882,
+          "paired_geometric_ratio": 0.5411465698484957,
+          "bootstrap_95": [
+            0.5296790629572943,
+            0.5567420165709102
+          ]
+        },
+        "native": {
+          "median_ratio": 2.4290300125912747,
+          "paired_geometric_ratio": 2.361259505996261,
+          "bootstrap_95": [
+            2.3015403815289615,
+            2.4201093699545844
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          },
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          },
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          },
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          },
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          },
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          }
+        ],
+        "v0.8-legacy": [
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          },
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          },
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          },
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          },
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          },
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          }
+        ],
+        "native": [
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          },
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          },
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          },
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          },
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          },
+          {
+            "records": 1000000,
+            "input_bytes": 625728560,
+            "output_sha256": "8c6ff5f7ca06061e45b1b24b48b9d62a831008dfd5bc3a6949f264eba93aa516"
+          }
+        ]
+      },
+      "identical_bytes": true
+    }
+  ]
+}

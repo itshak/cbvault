@@ -1,0 +1,41 @@
+{
+  "version": "0.8.0",
+  "revision": "f7d16ae4b529352e29a33afb243d7546f22dc55e",
+  "mode": "registry-upstream",
+  "packages": [
+    {
+      "name": "cbvault-format",
+      "version": "0.8.0",
+      "source_sha": "f7d16ae4b529352e29a33afb243d7546f22dc55e",
+      "sha256": "8463cfc91d1711a727607e8898c87dea59a5c97312bcdd977a736e7c210fa158",
+      "bytes": 200912
+    },
+    {
+      "name": "cbvault-chess",
+      "version": "0.8.0",
+      "source_sha": "f7d16ae4b529352e29a33afb243d7546f22dc55e",
+      "sha256": "bff3e7e6498fd254bf032d8ded5f7d5394ff2348ff76c3763d2d7aa733802b18",
+      "bytes": 53277
+    },
+    {
+      "name": "cbvault",
+      "version": "0.8.0",
+      "source_sha": "f7d16ae4b529352e29a33afb243d7546f22dc55e",
+      "sha256": "df2a1a24c66eaaf6734e407a75bd82572c73524a5a4e09c8c2cdc45bc258a5e0",
+      "bytes": 381209
+    },
+    {
+      "name": "cbvault-cli",
+      "version": "0.8.0",
+      "source_sha": "f7d16ae4b529352e29a33afb243d7546f22dc55e",
+      "sha256": "84b4eb806dd93943797e38e35dfeecf75af753c3985be1ff65d0860aae62af28",
+      "bytes": 39474
+    }
+  ],
+  "passed": true,
+  "consumer_lock_sha256": "4fb92939f98284b4d8d7e2acc5dfda6b38212387f00643ba86d2d01a754ca8df",
+  "pgnvault_feature_consumer": "passed",
+  "cli_consumer_lock_sha256": "c47352fb40373db18ef239f5c1a47556388223e2a3dcb99957c0c9215f9ed877",
+  "pgnvault_feature_cli": "passed",
+  "fixture_membership": 125
+}
