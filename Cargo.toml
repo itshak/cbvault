@@ -17,8 +17,8 @@ readme = "README.md"
 
 [workspace.dependencies]
 gigachess = "=0.6.0"
-pgnvault-core = { git = "https://github.com/forceply/pgnvault", rev = "92504c5bfb769f57b47e784a6a28592bd38e50d8" }
-pgnvault-driver = { git = "https://github.com/forceply/pgnvault", rev = "92504c5bfb769f57b47e784a6a28592bd38e50d8" }
+pgnvault-core = { version = "=0.1.0" }
+pgnvault-driver = { version = "=0.1.0" }
 cbvault-format = { version = "=0.8.0", path = "crates/cbvault-format" }
 cbvault-chess = { version = "=0.8.0", path = "crates/cbvault-chess" }
 cbvault = { version = "=0.8.0", path = "crates/cbvault" }
