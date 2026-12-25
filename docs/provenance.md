@@ -210,3 +210,11 @@ Introduction commits are repository-history evidence; existing ported format
 readers retain their preceding ledger entries. Shared ChessDB 0.4 contracts
 are registry dependencies, not vendored source. Independent provenance
 review of these additions remains required for final publication.
+
+### Native PGN emission adoption (`adopt-pgnvault-native-emission`)
+
+| Module | Regime | Boundary & dependency |
+|---|---|---|
+| `crates/cbvault/src/pgn/mod.rs` | Original native producer adapter | Decodes CBH/2CBH headers, namebases, move streams (`cbvault-chess` over `gigachess =0.6.0`), and binary annotations; delegates PGN serialization to `pgnvault-core =0.2.0` (MIT, core-only, no `pgnvault-driver` dependency). |
+| `crates/cbvault/src/pgn/parallel.rs` | Original | Preserves ADR-004 id-ordered Rayon wave scheduler; recycles classic `ClassicExportChunk` state (output buffer + `PgnWriter` + decode scratch) and writes directly into chunk buffers. |
+| `crates/cbvault/src/pgn/split.rs` | Delegation facade | Delegates `split_game_ranges` and `split_games` directly to `pgnvault_core::scan::{split_game_ranges, split_games}`. |

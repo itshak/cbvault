@@ -1,0 +1,75 @@
+name: Native PGN emission paired qualification (x86-64 + ARM64, 7-pair)
+
+on:
+  push:
+    branches: [feat/adopt-pgnvault-native-emission]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-emission-paired-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  paired:
+    name: Native Export ${{ matrix.tier }} (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            tier: rich
+          - runner: ubuntu-24.04-arm
+            tier: rich
+          - runner: ubuntu-24.04
+            tier: standard
+          - runner: ubuntu-24.04-arm
+            tier: standard
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      TIER: ${{ matrix.tier }}
+      BASE_SHA: 39bddee01a6045bf4784da4d42662327d44fe536
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Rust 1.97.1 & verify published native corpus
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.1 --profile minimal
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/pgn-target" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/bin" benchmark-report
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > benchmark-report/member-hashes.json
+          rm -f "$RUNNER_TEMP/fixture.tar.zst"
+          { rustc +1.97.1 --version; uname -a; lscpu; echo "base=$BASE_SHA"; git rev-parse HEAD; df -h "$RUNNER_TEMP"; } > benchmark-report/environment.txt
+      - name: Build identical release binaries (CBVault 0.7.0 baseline vs PgnVault-core candidate)
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          cargo +1.97.1 build --locked --release -p cbvault-cli --manifest-path "$RUNNER_TEMP/base/Cargo.toml"
+          cp "$CARGO_TARGET_DIR/release/cbvault" "$RUNNER_TEMP/bin/base-cli"
+          cargo +1.97.1 build --locked --release -p cbvault-cli
+          cp "$CARGO_TARGET_DIR/release/cbvault" "$RUNNER_TEMP/bin/cand-cli"
+      - name: Execute 7-pair interleaved native PGN export matrix
+        run: |
+          set -euo pipefail
+          python3 scripts/bench-corpus/native-emission-paired.py \
+            --tier "$TIER" \
+            --fixtures "$RUNNER_TEMP/native" \
+            --base-cli "$RUNNER_TEMP/bin/base-cli" \
+            --cand-cli "$RUNNER_TEMP/bin/cand-cli" \
+            --report benchmark-report/results.json \
+            --repetitions 7 \
+            --out-dir "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-emission-paired-${{ matrix.tier }}-${{ matrix.runner }}
+          path: benchmark-report/

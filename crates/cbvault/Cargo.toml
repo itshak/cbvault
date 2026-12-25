@@ -27,6 +27,7 @@ serde = { version = "1", features = ["derive"] }
 cbvault-format.workspace = true
 cbvault-chess.workspace = true
 gigachess.workspace = true
+pgnvault-core.workspace = true
 rayon.workspace = true
 unicode-normalization = "0.1.26"
 

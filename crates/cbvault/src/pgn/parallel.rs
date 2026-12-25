@@ -220,21 +220,31 @@ pub fn export_span_report_with_options(
     // reference database) on top of the realloc copy when the first guess at
     // the size is short. The writer stage hands each buffer back once its bytes
     // are out, so the pool holds about one buffer per worker.
-    let buffers: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
-    // The largest chunk rendered so far, which sizes the buffers a worker
-    // takes: a megabase chunk is ~5.6 MiB, and growing into it by doubling
-    // would copy megabytes per worker before the pool settles.
+    struct ClassicExportChunk {
+        bytes: Vec<u8>,
+        writer: PgnWriter,
+        move_scratch: Vec<u8>,
+        ann_scratch: Vec<u8>,
+    }
+    let buffers: Mutex<Vec<ClassicExportChunk>> = Mutex::new(Vec::new());
     let high_water = AtomicUsize::new(0);
 
-    // One wave of chunks per worker, each rendered into its own buffer; the
-    // next wave renders while the current one is written.
-    let render = |wave: &[(u32, u32)]| -> Vec<(u32, Vec<u8>, ExportStats)> {
+    // One wave of chunks per worker, each rendered into its own recycled chunk;
+    // the next wave renders while the current one is written.
+    let render = |wave: &[(u32, u32)]| -> Vec<(u32, ClassicExportChunk, ExportStats)> {
         let one = |&(first, last): &(u32, u32)| {
-            let mut bytes = buffers.lock().unwrap_or_else(|e| e.into_inner()).pop().unwrap_or_default();
-            bytes.clear();
             let hint = high_water.load(Ordering::Relaxed);
-            if bytes.capacity() < hint {
-                bytes.reserve(hint - bytes.len());
+            let mut chunk = buffers.lock().unwrap_or_else(|e| e.into_inner()).pop().unwrap_or_else(|| {
+                ClassicExportChunk {
+                    bytes: Vec::with_capacity(hint),
+                    writer: PgnWriter::new(),
+                    move_scratch: Vec::new(),
+                    ann_scratch: Vec::new(),
+                }
+            });
+            chunk.bytes.clear();
+            if chunk.bytes.capacity() < hint {
+                chunk.bytes.reserve(hint - chunk.bytes.len());
             }
             let s = render_chunk(
                 &headers,
@@ -245,18 +255,21 @@ pub fn export_span_report_with_options(
                 &cbg,
                 first,
                 last,
-                &mut bytes,
+                &mut chunk.bytes,
+                &mut chunk.writer,
+                &mut chunk.move_scratch,
+                &mut chunk.ann_scratch,
                 &failures,
                 options,
             );
-            (first, bytes, s)
+            (first, chunk, s)
         };
         if threads <= 1 { wave.iter().map(one).collect() } else { wave.par_iter().map(one).collect() }
     };
 
-    let mut write = |rendered: Vec<(u32, Vec<u8>, ExportStats)>, stats: &mut ExportStats| -> Result<()> {
-        for (_, bytes, s) in rendered {
-            sink.write_all(&bytes)
+    let mut write = |rendered: Vec<(u32, ClassicExportChunk, ExportStats)>, stats: &mut ExportStats| -> Result<()> {
+        for (_, chunk, s) in rendered {
+            sink.write_all(&chunk.bytes)
                 .map_err(|source| cbvault_format::error::Error::Io { path: base.to_path_buf(), source })?;
             stats.records += s.records;
             stats.games += s.games;
@@ -264,12 +277,8 @@ pub fn export_span_report_with_options(
             stats.bytes += s.bytes;
             stats.failures += s.failures;
             stats.peak_writer = stats.peak_writer.max(s.peak_writer);
-            // The bytes are out: the buffer goes back for the next chunk, and
-            // the high-water mark is what the next worker's buffer is sized for.
-            high_water.fetch_max(bytes.len(), Ordering::Relaxed);
-            if bytes.capacity() > 0 {
-                buffers.lock().unwrap_or_else(|e| e.into_inner()).push(bytes);
-            }
+            high_water.fetch_max(chunk.bytes.len(), Ordering::Relaxed);
+            buffers.lock().unwrap_or_else(|e| e.into_inner()).push(chunk);
         }
         Ok(())
     };
@@ -309,15 +318,14 @@ fn render_chunk(
     first: u32,
     last: u32,
     bytes: &mut Vec<u8>,
+    writer: &mut PgnWriter,
+    move_scratch: &mut Vec<u8>,
+    ann_scratch: &mut Vec<u8>,
     failures: &crate::failures::FailureLog,
     options: super::PgnOptions,
 ) -> ExportStats {
     let mut stats = ExportStats::default();
-    let mut writer = PgnWriter::new();
     let mut peak = 0usize;
-    // Two scratch buffers: a parsed game borrows the first, an annotation
-    // record borrows the second.
-    let (mut move_scratch, mut ann_scratch) = (Vec::new(), Vec::new());
     let batch = match Batch::open(headers, cbg, wide, first, last) {
         Ok(b) => b,
         Err(e) => {
@@ -340,7 +348,7 @@ fn render_chunk(
             _ => continue,
         }
         let id = header.id();
-        let game = match batch.moves_of_ref(&header, &mut move_scratch) {
+        let game = match batch.moves_of_ref(&header, move_scratch) {
             Ok(g) => g,
             Err(e) => {
                 failures.record(id, 0, || format!("game {id}: {e}"));
@@ -348,7 +356,7 @@ fn render_chunk(
                 continue;
             }
         };
-        let anns = match annotations.of_ref(&header, wide, &mut ann_scratch) {
+        let anns = match annotations.of_ref(&header, wide, ann_scratch) {
             Ok(a) => Some(a),
             Err(e) => {
                 failures.record(id, 1, || format!("game {id} annotations: {e}"));
@@ -372,7 +380,7 @@ fn render_chunk(
             },
             None => None,
         };
-        match writer.write_game_with_options(
+        match writer.write_game_into_vec(
             bytes,
             &header,
             entities,
@@ -547,7 +555,7 @@ fn export_span_report_v2(
             };
             let anns = anns_rec.as_ref().map(|r| cbvault_format::twocbh::Annotations::from_record(r.record()));
 
-            match chunk.writer.write_game_v2_with_options(
+            match chunk.writer.write_game_v2_into_vec(
                 &mut chunk.bytes,
                 &header,
                 &entities,
