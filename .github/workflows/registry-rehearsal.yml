@@ -1,7 +1,7 @@
 name: Registry-only package rehearsal
 on:
   push:
-    branches: [release/cbvault-0.7.0, release/cbvault-0.8.0]
+    branches: [release/cbvault-0.7.0, release/cbvault-0.8.0, qualify/cbvault-080-pgn-performance]
   workflow_dispatch:
     inputs:
       revision:

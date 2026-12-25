@@ -750,7 +750,7 @@ fn export_span_report_canonical(
                     continue;
                 }
             };
-            match super::format_native_record_canonical_with_report(&native, true, strict, writer_cfg) {
+            match super::canonical::format_native_record_canonical_owned_with_report(native, true, strict, writer_cfg) {
                 Ok((rec_bytes, loss)) => {
                     peak = peak.max(rec_bytes.len());
                     if local_stats.games > 0 {

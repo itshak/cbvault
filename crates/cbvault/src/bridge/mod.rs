@@ -1355,8 +1355,8 @@ impl Database {
                     let native = self
                         .playable_record(chessdb::GameId::from(id), &chessdb::record::Cancel::default())
                         .map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))?;
-                    let (bytes, loss) = crate::pgn::format_native_record_canonical_with_report(
-                        &native,
+                    let (bytes, loss) = crate::pgn::canonical::format_native_record_canonical_owned_with_report(
+                        native,
                         want_annotations,
                         config.strict_canonical,
                         pgnvault_core::writer::CanonicalWriterConfig::default(),

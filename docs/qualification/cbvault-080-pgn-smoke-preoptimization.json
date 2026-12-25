@@ -1,0 +1,831 @@
+{
+  "tier": "smoke",
+  "games": 25000,
+  "rows": [
+    {
+      "workload": "ChessBase export cbh workers=1 mapped",
+      "raw_ms": {
+        "v0.7": [
+          330.63940797001123,
+          331.90259407274425,
+          332.5557929929346,
+          323.932375991717
+        ],
+        "v0.8": [
+          337.6968130469322,
+          341.6849299101159,
+          336.2765059573576,
+          360.72670202702284
+        ]
+      },
+      "median_ms": {
+        "v0.7": 331.27100102137774,
+        "v0.8": 339.69087147852406
+      },
+      "relative_to_first": {
+        "v0.8": {
+          "median_ratio": 0.9752131388738875,
+          "paired_geometric_ratio": 0.958658953597809,
+          "bootstrap_95": [
+            0.9176223060782198,
+            0.9845146861272513
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          }
+        ],
+        "v0.8": [
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "ChessBase export cbh workers=1 positioned",
+      "raw_ms": {
+        "v0.7": [
+          434.29764499887824,
+          432.47226788662374,
+          426.824011025019,
+          432.97776905819774
+        ],
+        "v0.8": [
+          446.0482579888776,
+          440.1282009202987,
+          446.17943093180656,
+          457.80137297697365
+        ]
+      },
+      "median_ms": {
+        "v0.7": 432.72501847241074,
+        "v0.8": 446.1138444603421
+      },
+      "relative_to_first": {
+        "v0.8": {
+          "median_ratio": 0.9699878715843764,
+          "paired_geometric_ratio": 0.964557505480759,
+          "bootstrap_95": [
+            0.9511826118054729,
+            0.9781204679649205
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          }
+        ],
+        "v0.8": [
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "ChessBase export cbh workers=4 mapped",
+      "raw_ms": {
+        "v0.7": [
+          119.7289590490982,
+          117.80201201327145,
+          122.81231593806297,
+          118.82421094924212
+        ],
+        "v0.8": [
+          127.56747007369995,
+          122.65760393347591,
+          146.36414195410907,
+          123.70578397531062
+        ]
+      },
+      "median_ms": {
+        "v0.7": 119.27658499917015,
+        "v0.8": 125.63662702450529
+      },
+      "relative_to_first": {
+        "v0.8": {
+          "median_ratio": 0.949377485085662,
+          "paired_geometric_ratio": 0.9232300135854813,
+          "bootstrap_95": [
+            0.8679005836574748,
+            0.9604761435775294
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          }
+        ],
+        "v0.8": [
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "ChessBase export cbh workers=4 positioned",
+      "raw_ms": {
+        "v0.7": [
+          158.53831905405968,
+          198.84657999500632,
+          159.57514906767756,
+          159.33766099624336
+        ],
+        "v0.8": [
+          158.56334508862346,
+          158.65188895259053,
+          172.99246904440224,
+          181.88534688670188
+        ]
+      },
+      "median_ms": {
+        "v0.7": 159.45640503196046,
+        "v0.8": 165.82217899849638
+      },
+      "relative_to_first": {
+        "v0.8": {
+          "median_ratio": 0.9616108411734617,
+          "paired_geometric_ratio": 1.0031497719564844,
+          "bootstrap_95": [
+            0.8989372836390592,
+            1.1608849323348416
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          }
+        ],
+        "v0.8": [
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "ChessBase export 2cbh workers=1 mapped",
+      "raw_ms": {
+        "v0.7": [
+          335.55747906211764,
+          303.7313299719244,
+          305.17290404532105,
+          308.733131038025
+        ],
+        "v0.8": [
+          332.0175959961489,
+          363.0946730263531,
+          320.1117180287838,
+          315.18533697817475
+        ]
+      },
+      "median_ms": {
+        "v0.7": 306.95301754167303,
+        "v0.8": 326.06465701246634
+      },
+      "relative_to_first": {
+        "v0.8": {
+          "median_ratio": 0.9413869640276203,
+          "paired_geometric_ratio": 0.9426148813454035,
+          "bootstrap_95": [
+            0.87017498389923,
+            0.9960140536180861
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          }
+        ],
+        "v0.8": [
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "ChessBase export 2cbh workers=1 positioned",
+      "raw_ms": {
+        "v0.7": [
+          384.2151490971446,
+          378.64811706822366,
+          375.9746910072863,
+          386.2786729587242
+        ],
+        "v0.8": [
+          382.3384359711781,
+          389.0359899960458,
+          380.35982695873827,
+          377.02470691874623
+        ]
+      },
+      "median_ms": {
+        "v0.7": 381.43163308268413,
+        "v0.8": 381.3491314649582
+      },
+      "relative_to_first": {
+        "v0.8": {
+          "median_ratio": 1.0002163414333973,
+          "paired_geometric_ratio": 0.9976239324701969,
+          "bootstrap_95": [
+            0.9808554187430124,
+            1.0154047303530414
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          }
+        ],
+        "v0.8": [
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "ChessBase export 2cbh workers=4 mapped",
+      "raw_ms": {
+        "v0.7": [
+          150.16168600413948,
+          117.53258109092712,
+          125.05616096314043,
+          123.35628201253712
+        ],
+        "v0.8": [
+          115.11686909943819,
+          147.7852879324928,
+          143.66474002599716,
+          114.93891896679997
+        ]
+      },
+      "median_ms": {
+        "v0.7": 124.20622148783877,
+        "v0.8": 129.39080456271768
+      },
+      "relative_to_first": {
+        "v0.8": {
+          "median_ratio": 0.9599308228092371,
+          "paired_geometric_ratio": 0.9921996638059988,
+          "bootstrap_95": [
+            0.8320338328944804,
+            1.1831972858988145
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          }
+        ],
+        "v0.8": [
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "ChessBase export 2cbh workers=4 positioned",
+      "raw_ms": {
+        "v0.7": [
+          135.4645669925958,
+          159.75233004428446,
+          160.3042830247432,
+          151.71009104233235
+        ],
+        "v0.8": [
+          140.15886501874775,
+          147.22456911113113,
+          141.05189708061516,
+          147.5659350398928
+        ]
+      },
+      "median_ms": {
+        "v0.7": 155.7312105433084,
+        "v0.8": 144.13823309587315
+      },
+      "relative_to_first": {
+        "v0.8": {
+          "median_ratio": 1.080429579289516,
+          "paired_geometric_ratio": 1.0521233278322848,
+          "bootstrap_95": [
+            0.9948797315350248,
+            1.1104948578021747
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          }
+        ],
+        "v0.8": [
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          },
+          {
+            "records": 25000,
+            "output_sha256": "6e6eb235825d0d44891765b173333afeb48048a65b83cc3097ef66a168f13995",
+            "bytes": 15515493
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "PGN boundary splitting (same exact byte ranges)",
+      "raw_ms": {
+        "v0.7": [
+          27.148163,
+          27.127644,
+          26.79267,
+          28.058354
+        ],
+        "v0.8-legacy": [
+          48.045006,
+          46.956061,
+          47.073112,
+          47.988889
+        ],
+        "native": [
+          9.351666999999999,
+          13.462015000000001,
+          9.643762,
+          12.222803
+        ]
+      },
+      "median_ms": {
+        "v0.7": 27.1379035,
+        "v0.8-legacy": 47.531000500000005,
+        "native": 10.9332825
+      },
+      "relative_to_first": {
+        "v0.8-legacy": {
+          "median_ratio": 0.5709516571190206,
+          "paired_geometric_ratio": 0.574108925364426,
+          "bootstrap_95": [
+            0.5671104373957105,
+            0.5811937789342987
+          ]
+        },
+        "native": {
+          "median_ratio": 2.4821368605448546,
+          "paired_geometric_ratio": 2.4714599535326456,
+          "bootstrap_95": [
+            2.15078348348187,
+            2.8399484879934334
+          ]
+        }
+      },
+      "outputs": {
+        "v0.7": [
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "output_sha256": "377a584e19cd30cb4ebe8db1b63a583d5e7ac3432275ab39ec92b9124e36289c"
+          },
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "output_sha256": "377a584e19cd30cb4ebe8db1b63a583d5e7ac3432275ab39ec92b9124e36289c"
+          },
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "output_sha256": "377a584e19cd30cb4ebe8db1b63a583d5e7ac3432275ab39ec92b9124e36289c"
+          },
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "output_sha256": "377a584e19cd30cb4ebe8db1b63a583d5e7ac3432275ab39ec92b9124e36289c"
+          }
+        ],
+        "v0.8-legacy": [
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "output_sha256": "377a584e19cd30cb4ebe8db1b63a583d5e7ac3432275ab39ec92b9124e36289c"
+          },
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "output_sha256": "377a584e19cd30cb4ebe8db1b63a583d5e7ac3432275ab39ec92b9124e36289c"
+          },
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "output_sha256": "377a584e19cd30cb4ebe8db1b63a583d5e7ac3432275ab39ec92b9124e36289c"
+          },
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "output_sha256": "377a584e19cd30cb4ebe8db1b63a583d5e7ac3432275ab39ec92b9124e36289c"
+          }
+        ],
+        "native": [
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "output_sha256": "377a584e19cd30cb4ebe8db1b63a583d5e7ac3432275ab39ec92b9124e36289c"
+          },
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "output_sha256": "377a584e19cd30cb4ebe8db1b63a583d5e7ac3432275ab39ec92b9124e36289c"
+          },
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "output_sha256": "377a584e19cd30cb4ebe8db1b63a583d5e7ac3432275ab39ec92b9124e36289c"
+          },
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "output_sha256": "377a584e19cd30cb4ebe8db1b63a583d5e7ac3432275ab39ec92b9124e36289c"
+          }
+        ]
+      },
+      "identical_bytes": true
+    },
+    {
+      "workload": "Durable ingest, fresh workspace and reopened passthrough",
+      "raw_ms": {
+        "legacy": [
+          4270.367281999999,
+          4288.899528,
+          4586.573648,
+          4312.362031000001
+        ],
+        "native": [
+          4244.390086,
+          4248.164922,
+          4239.813297000001,
+          4353.204589
+        ]
+      },
+      "median_ms": {
+        "legacy": 4300.6307795,
+        "native": 4246.277504
+      },
+      "relative_to_first": {
+        "native": {
+          "median_ratio": 1.0128002174725508,
+          "paired_geometric_ratio": 1.0214345739293587,
+          "bootstrap_95": [
+            0.9953268675219059,
+            1.062352669653115
+          ]
+        }
+      },
+      "outputs": {
+        "legacy": [
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "workspace_bytes": 15828881,
+            "output_sha256": "0f44192da61f2a9a9d869787ae1123f6f6dd8b736dbd12693478d3b3f18e02c1"
+          },
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "workspace_bytes": 15828881,
+            "output_sha256": "0f44192da61f2a9a9d869787ae1123f6f6dd8b736dbd12693478d3b3f18e02c1"
+          },
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "workspace_bytes": 15828881,
+            "output_sha256": "0f44192da61f2a9a9d869787ae1123f6f6dd8b736dbd12693478d3b3f18e02c1"
+          },
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "workspace_bytes": 15828881,
+            "output_sha256": "0f44192da61f2a9a9d869787ae1123f6f6dd8b736dbd12693478d3b3f18e02c1"
+          }
+        ],
+        "native": [
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "workspace_bytes": 15828881,
+            "output_sha256": "0f44192da61f2a9a9d869787ae1123f6f6dd8b736dbd12693478d3b3f18e02c1"
+          },
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "workspace_bytes": 15828881,
+            "output_sha256": "0f44192da61f2a9a9d869787ae1123f6f6dd8b736dbd12693478d3b3f18e02c1"
+          },
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "workspace_bytes": 15828881,
+            "output_sha256": "0f44192da61f2a9a9d869787ae1123f6f6dd8b736dbd12693478d3b3f18e02c1"
+          },
+          {
+            "records": 25000,
+            "input_bytes": 15515493,
+            "workspace_bytes": 15828881,
+            "output_sha256": "0f44192da61f2a9a9d869787ae1123f6f6dd8b736dbd12693478d3b3f18e02c1"
+          }
+        ]
+      },
+      "identical_bytes": true
+    }
+  ]
+}

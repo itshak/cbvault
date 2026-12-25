@@ -1,0 +1,77 @@
+name: PGN integration paired qualification
+on:
+  push:
+    branches: [qualify/cbvault-080-pgn-performance]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pgn-integration-paired-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  paired:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            tier: rich
+            skip_ingest: false
+          - runner: ubuntu-24.04-arm
+            tier: rich
+            skip_ingest: false
+          - runner: ubuntu-24.04
+            tier: standard
+            skip_ingest: true
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      TIER: ${{ matrix.tier }}
+      BASE_SHA: 39bddee01a6045bf4784da4d42662327d44fe536
+      INITIAL_SHA: dfb226ccc78dc26149a241899856701052f9ecdd
+      CARGO_TARGET_DIR: ${{ runner.temp }}/pgn-target
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install exact toolchain and verify published fixture
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.1 --profile minimal
+          mkdir -p "$RUNNER_TEMP/bin" benchmark-report
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > benchmark-report/member-hashes.json
+          rm "$RUNNER_TEMP/fixture.tar.zst"
+          { rustc +1.97.1 --version; uname -a; lscpu; echo "base=$BASE_SHA"; echo "initial=$INITIAL_SHA"; git rev-parse HEAD; df -h "$RUNNER_TEMP"; } > benchmark-report/environment.txt
+      - name: Build identical release settings for all comparison arms
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/initial" "$INITIAL_SHA"
+          cp crates/cbvault/examples/pgn_pipeline_bench.rs "$RUNNER_TEMP/base/crates/cbvault/examples/pgn_pipeline_bench.rs"
+          cargo +1.97.1 build --locked --release -p cbvault-cli --manifest-path "$RUNNER_TEMP/base/Cargo.toml"
+          cp "$CARGO_TARGET_DIR/release/cbvault" "$RUNNER_TEMP/bin/base-cli"
+          cargo +1.97.1 build --locked --release -p cbvault --example pgn_pipeline_bench --manifest-path "$RUNNER_TEMP/base/Cargo.toml"
+          cp "$CARGO_TARGET_DIR/release/examples/pgn_pipeline_bench" "$RUNNER_TEMP/bin/base-pipeline"
+          cargo +1.97.1 build --locked --release -p cbvault-cli --features pgnvault --manifest-path "$RUNNER_TEMP/initial/Cargo.toml"
+          cp "$CARGO_TARGET_DIR/release/cbvault" "$RUNNER_TEMP/bin/initial-cli"
+          cargo +1.97.1 build --locked --release -p cbvault-cli
+          cp "$CARGO_TARGET_DIR/release/cbvault" "$RUNNER_TEMP/bin/head-default-cli"
+          cargo +1.97.1 build --locked --release -p cbvault-cli --features pgnvault
+          cp "$CARGO_TARGET_DIR/release/cbvault" "$RUNNER_TEMP/bin/head-cli"
+          cargo +1.97.1 build --locked --release -p cbvault --features pgnvault --example pgn_pipeline_bench
+          cp "$CARGO_TARGET_DIR/release/examples/pgn_pipeline_bench" "$RUNNER_TEMP/bin/head-pipeline"
+      - name: Paired exports, byte-range parity and durable ingest
+        run: |
+          set -euo pipefail
+          skip=()
+          if [[ "${{ matrix.skip_ingest }}" == "true" ]]; then skip+=(--skip-ingest); fi
+          python3 scripts/bench-corpus/pgn-integration-paired.py --tier "$TIER" --fixtures "$RUNNER_TEMP/native" --base-cli "$RUNNER_TEMP/bin/base-cli" --head-default-cli "$RUNNER_TEMP/bin/head-default-cli" --initial-cli "$RUNNER_TEMP/bin/initial-cli" --head-cli "$RUNNER_TEMP/bin/head-cli" --base-pipeline "$RUNNER_TEMP/bin/base-pipeline" --head-pipeline "$RUNNER_TEMP/bin/head-pipeline" --report benchmark-report/results.json --repetitions 6 "${skip[@]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: pgn-paired-${{ matrix.tier }}-${{ matrix.runner }}
+          path: benchmark-report/

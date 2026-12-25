@@ -8,7 +8,7 @@
 //!   ChessBase-style PGN output unchanged.
 //! - [`PgnExportProfile::Canonical`] (opt-in, requires the `pgnvault` feature): formats
 //!   decoded ForcePly [`crate::logical::NativeRecord`] values directly through
-//!   [`pgnvault_driver::format_game_canonical`] using Edwards 1994 canonical PGN
+//!   [`pgnvault_driver::format_playable_record_canonical`] using Edwards 1994 canonical PGN
 //!   conventions, without rendering or reparsing intermediate PGN text.
 //!
 //! # Original-Byte Passthrough Precondition
@@ -18,6 +18,8 @@
 //! passthrough. Original-byte passthrough applies exclusively to retained PGN
 //! sources managed by `pgnvault-driver`.
 
+#[cfg(feature = "pgnvault")]
+use chessdb::record::records::{PlayableRecord, RecordAttributes, RecordKind};
 #[cfg(feature = "pgnvault")]
 use chessdb::record::{Error as RecordError, Game, Line};
 #[cfg(feature = "pgnvault")]
@@ -189,7 +191,7 @@ fn find_null_move(line: &Line) -> bool {
 }
 
 /// Format a decoded CBVault [`NativeRecord`] directly into canonical Edwards 1994 PGN
-/// bytes via [`pgnvault_driver::format_game_canonical`] without any intermediate PGN text
+/// bytes via [`pgnvault_driver::format_playable_record_canonical`] without any intermediate PGN text
 /// rendering or reparse, returning both the formatted bytes and an explicit
 /// [`CanonicalLossReport`].
 ///
@@ -206,6 +208,44 @@ pub fn format_native_record_canonical_with_report(
     strict: bool,
     writer_config: CanonicalWriterConfig,
 ) -> Result<(Vec<u8>, CanonicalLossReport), RecordError> {
+    let loss = canonical_loss(native, want_annotations, strict)?;
+    let bytes = format_game_owned(
+        native.record.game.clone(),
+        native.record.attributes.annotator.clone(),
+        native.record.attributes.source.clone(),
+        native.record.attributes.kind,
+        want_annotations,
+        writer_config,
+    )?;
+    Ok((bytes, loss))
+}
+
+/// Consume a decoded record in the export pipeline instead of cloning its full tree.
+#[cfg(feature = "pgnvault")]
+pub(crate) fn format_native_record_canonical_owned_with_report(
+    native: NativeRecord,
+    want_annotations: bool,
+    strict: bool,
+    writer_config: CanonicalWriterConfig,
+) -> Result<(Vec<u8>, CanonicalLossReport), RecordError> {
+    let loss = canonical_loss(&native, want_annotations, strict)?;
+    let bytes = format_game_owned(
+        native.record.game,
+        native.record.attributes.annotator,
+        native.record.attributes.source,
+        native.record.attributes.kind,
+        want_annotations,
+        writer_config,
+    )?;
+    Ok((bytes, loss))
+}
+
+#[cfg(feature = "pgnvault")]
+fn canonical_loss(
+    native: &NativeRecord,
+    want_annotations: bool,
+    strict: bool,
+) -> Result<CanonicalLossReport, RecordError> {
     let unrep = if want_annotations { native.coverage.unrepresented_items } else { 0 };
     let unres = if want_annotations { native.coverage.unresolved_attachments } else { 0 };
     if strict && (unrep > 0 || unres > 0) {
@@ -213,8 +253,22 @@ pub fn format_native_record_canonical_with_report(
             "strict canonical export rejected ChessBase-only non-PGN annotations or unresolved attachments",
         ));
     }
+    Ok(CanonicalLossReport {
+        affected_games: u64::from(unrep > 0 || unres > 0),
+        unrepresented_items: unrep,
+        unresolved_attachments: unres,
+    })
+}
 
-    let mut game: Game = native.record.game.clone();
+#[cfg(feature = "pgnvault")]
+fn format_game_owned(
+    mut game: Game,
+    mut annotator: Option<String>,
+    mut source: Option<String>,
+    kind: RecordKind,
+    want_annotations: bool,
+    writer_config: CanonicalWriterConfig,
+) -> Result<Vec<u8>, RecordError> {
     if !want_annotations {
         strip_line_annotations(&mut game.line);
     } else {
@@ -243,19 +297,17 @@ pub fn format_native_record_canonical_with_report(
     sanitize_pgn_str_sentinel(&mut game.header.black.name);
     sanitize_optional_empty(&mut game.header.eco);
 
-    let mut annotator = native.record.attributes.annotator.clone();
-    let mut source = native.record.attributes.source.clone();
     sanitize_optional_empty(&mut annotator);
     sanitize_optional_empty(&mut source);
 
-    let bytes =
-        pgnvault_driver::format_game_canonical(&game, annotator, source, native.record.attributes.kind, writer_config)?;
-    let loss = CanonicalLossReport {
-        affected_games: u64::from(unrep > 0 || unres > 0),
-        unrepresented_items: unrep,
-        unresolved_attachments: unres,
-    };
-    Ok((bytes, loss))
+    // Identical attribute construction to PgnVault's format_game_canonical,
+    // but move the normalized game into the record instead of cloning it again.
+    let mut attributes = RecordAttributes::authored(&game)?;
+    attributes.kind = kind;
+    attributes.annotator = annotator;
+    attributes.source = source;
+    let record = PlayableRecord { game, attributes };
+    pgnvault_driver::format_playable_record_canonical(&record, writer_config)
 }
 
 /// Convenience wrapper around [`format_native_record_canonical_with_report`] returning only

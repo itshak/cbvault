@@ -88,11 +88,13 @@ def main():
             config = t / "patches.toml"
             config.write_text("[patch.crates-io]\n" + "".join(
                 f'{name} = {{ path = {json.dumps(str(path))} }}\n' for name, path in sorted(paths.items())))
+            has_pgnvault = "pgnvault" in tomllib.loads((paths["cbvault"] / "Cargo.toml").read_text()).get("features", {})
             consumer = t / "consumer"
             (consumer / "src").mkdir(parents=True)
             (consumer / "Cargo.toml").write_text(
                 '[package]\nname = "cbvault-archive-consumer"\nversion = "0.0.0"\nedition = "2024"\n'
-                f'[dependencies]\ncbvault = "={a.version}"\nchessdb = "={a.chessdb}"\ngigachess = "={a.gigachess}"\n')
+                f'[dependencies]\ncbvault = "={a.version}"\nchessdb = "={a.chessdb}"\ngigachess = "={a.gigachess}"\n'
+                + ('[features]\npgnvault = ["cbvault/pgnvault"]\n' if has_pgnvault else ""))
             (consumer / "src/main.rs").write_text(r'''
 use cbvault::{bridge::{Database, ReadMode}, query::NativeQuerySession};
 use chessdb::{query as q, read::{Database as ReadDatabase, RecordRead}, record::Cancel};
@@ -126,6 +128,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 q::Window::new(1, 1, 1, chessdb::MoveNumbering::Relative, q::VariationScope::Mainline)?
             )?)));
             assert_eq!(session.count(&query, q::Cancellation::default())?, 253);
+            #[cfg(feature = "pgnvault")]
+            {
+                use cbvault::bridge::GameBuf;
+                use cbvault::pgn::PgnExportConfig;
+                let mut buf = GameBuf::default();
+                let (pgn, _) = db.game_pgn_with_profile_report(
+                    expected[0].0 as u32, &mut buf, true, PgnExportConfig::canonical(false)
+                )?;
+                assert!(pgn.starts_with("[Event ") && pgn.contains("[Result "));
+            }
+
         }
     }
     Ok(())
@@ -149,6 +162,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                    "query_acceptance_fixture", "--", kind, str(N)], ROOT, source_env, True).strip()
                 fixtures.append(fixture)
             command(cargo + ["run", "--locked", "--quiet", "--", *fixtures], consumer, env)
+            if has_pgnvault:
+                feature_meta = json.loads(command(cargo + ["metadata", "--locked", "--format-version", "1",
+                    "--features", "pgnvault"], consumer, env, True))
+                for name, checksum in {
+                    "pgnvault-core": "e41d9b7f9029844266800e18a5a039e016289556a8b0fad33b95e7b843c2477d",
+                    "pgnvault-driver": "9649de744d4140169776ea0ae540fecba47154082718bfc0057cd80b43ce7f08",
+                }.items():
+                    found = [x for x in feature_meta["packages"] if x["name"] == name]
+                    assert len(found) == 1 and found[0]["version"] == "0.1.0"
+                    assert found[0]["source"].startswith("registry+")
+                    resolved = tomllib.loads((consumer / "Cargo.lock").read_text())["package"]
+                    assert any(x["name"] == name and x.get("checksum") == checksum for x in resolved)
+                command(cargo + ["run", "--locked", "--quiet", "--features", "pgnvault", "--", *fixtures], consumer, env)
+                report["pgnvault_feature_consumer"] = "passed"
+
             cli = paths["cbvault-cli"]
             # The sibling sources change only in this isolated prepublication
             # lock. The original normalized archive and lock remain unchanged.
@@ -163,6 +191,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         "--elo", "2200-", "--elo-mode", "both", "--ids-only", "--limit", "0", "--json", *flags],
                         t, env, True))
                     assert out["complete"] and out["matches"] == len(expected) and out["ids"] == expected, out
+            if has_pgnvault:
+                command(cargo + ["build", "--locked", "--bin", "cbvault", "--features", "pgnvault"], cli, env)
+                for fixture in fixtures:
+                    out = t / "canonical.pgn"
+                    res = subprocess.run([str(exe), "pgn", fixture, str(out), "--profile", "canonical",
+                        "--threads", "2", "--json"], cwd=t, env=env, check=True, capture_output=True, text=True)
+                    stats = json.loads(res.stderr)
+                    assert stats["profile"] == "canonical" and stats["games"] > 0 and stats["failures"] == 0
+                    assert out.stat().st_size > 0
+                    out.unlink()
+                report["pgnvault_feature_cli"] = "passed"
             report["fixture_membership"] = len(expected)
             report["passed"] = True
     finally:
