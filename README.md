@@ -1,20 +1,26 @@
 <p align="center">
-  <img src="./assets/logo.webp" width="220" alt="CBVault logo — a chess rook above database layers" />
+  <img src="https://raw.githubusercontent.com/itshak/cbvault/main/assets/logo.webp" width="220" alt="CBVault logo" />
 </p>
 
-<h1 align="center">cbvault</h1>
-
-<p align="center">
-  <strong>Read ChessBase databases and opening books directly from Rust.</strong><br>
-  Native, read-only support for classic <code>.cbh</code>, modern <code>.2cbh</code> and opening books <code>.ctg</code>, plus PGN export, search, parallel conversion and <code>.cbv</code>/<code>.cbz</code> archive extraction.
-</p>
+<h1 align="center">CBVault</h1>
 
 <p align="center">
-  <a href="https://crates.io/crates/cbvault"><img alt="cbvault version on crates.io" src="https://img.shields.io/crates/v/cbvault?style=flat-square&logo=rust"></a>
-  <a href="https://docs.rs/cbvault"><img alt="docs.rs documentation" src="https://img.shields.io/docsrs/cbvault?style=flat-square"></a>
-  <a href="https://github.com/itshak/cbvault/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/itshak/cbvault/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/itshak/cbvault/blob/main/LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square"></a>
+  <strong>Read ChessBase databases and opening books directly from Rust.</strong><br />
+  Native, read-only .cbh, .2cbh and .ctg · search · PGN export · parallel conversion · .cbv/.cbz extraction.
 </p>
+
+<p align="center">
+  <a href="https://github.com/itshak/cbvault/actions/workflows/ci.yml"><img src="https://github.com/itshak/cbvault/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://crates.io/crates/cbvault"><img src="https://img.shields.io/crates/v/cbvault?style=flat-square&color=blue" alt="crates.io version"></a>
+  <a href="https://docs.rs/cbvault"><img src="https://img.shields.io/docsrs/cbvault?style=flat-square" alt="API documentation"></a>
+  <a href="https://github.com/itshak/cbvault/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="https://forceply.com/libraries/cbvault"><strong>Project website</strong></a> · <a href="https://forceply.com/developers">Developer recipes</a> · <a href="https://forceply.com/benchmarks">Benchmarks</a>
+</p>
+
+---
 
 **Read native ChessBase databases and opening books without converting them.** cbvault is designed for chess software, opening explorers, research tools, batch-processing pipelines and anyone who needs to work with large ChessBase collections **without ChessBase itself**. It is an independent MIT-licensed project, not affiliated with ChessBase.
 
@@ -32,7 +38,11 @@
 
 Unlike a workflow that requires importing an entire collection into a new database format, **cbvault can read the original files directly**. It is a library and CLI rather than a full chess GUI. The downstream application chooses how to store, index or display the results.
 
-## CBVault 0.6.0 — faster search, unified architecture
+## CBVault releases
+
+The latest published version is [0.7.0](https://docs.rs/cbvault/0.7.0/cbvault/). The following 0.6.0 section describes the previous architectural release; benchmark claims retain their original version and test context.
+
+### CBVault 0.6.0 — faster search, unified architecture
 
 [Version 0.6.0](https://github.com/itshak/cbvault/releases/tag/v0.6.0) is published on crates.io. It is a major step forward for native ChessBase database access: a faster query engine, reusable opening exploration, and a common database contract designed for interoperable chess applications.
 
@@ -187,21 +197,18 @@ CBVault separates native format decoding, chess replay and application-facing da
 
 No second chess engine is bundled. The library reads source databases without modifying them, leaving index/storage design to consumers.
 
-## Related chess libraries
+## ForcePly ecosystem
 
-CBVault uses GigaChess Rust for legal move replay and moves2 conversion rather than maintaining a second chess engine. To build a chess database or opening explorer with a browser interface, use GigaChess JS/TS for local position handling and GigaBoard for the React UI. Encode positions at the application boundary using GigaChess; CBVault is not itself a network transport.
+CBVault is the native ChessBase reader and opening-book library.
 
-| Project | Use it for |
-|---|---|
-| [GigaChess JS/TS](https://github.com/itshak/gigachess) | Pure JavaScript/TypeScript chess rules, move generation and game replay in browsers or Node.js |
-| [GigaChess Rust](https://github.com/itshak/gigachess-rs) | Native chess rules, legal move generation and high-throughput game replay |
-| [GigaBoard](https://github.com/itshak/gigaboard) | Accessible, high-performance React chessboard UI |
-| [ChessDB](https://github.com/forceply/chessdb) | Shared typed search and logical database contracts, with optional execution and conformance crates |
-| **CBVault (this library)** | Read ChessBase databases and opening books, search games and export PGN |
+- [ChessDB](https://github.com/forceply/chessdb) — Shared typed query, record and capability contracts.
+- [GigaChess Rust](https://github.com/forceply/gigachess-rs) — Native chess rules, Board96 and moves2.
+- [PgnVault](https://github.com/forceply/pgnvault) — Parse, validate, stream and edit PGN; optional native ChessDB driver.
+- [ScidVault](https://github.com/forceply/scidvault) — Read SCID v3/v4/v5 and export fresh SI4 databases.
 
-Board96 v1 is a canonical 96-byte little-endian position format shared by GigaChess JS/TS and Rust, alongside the 16-bit `moves2` encoding. A web or desktop frontend and a Rust backend can exchange compatible positions using the checked binary codecs instead of repeatedly formatting and parsing FEN. This is a wire-format contract, not a guarantee about JavaScript object size, native memory layout, network latency or compatibility with older releases.
+PgnVault is a separate PGN library; the CBVault 0.8 integration is not part of published CBVault 0.7. Choose only the libraries you need. Each is independently distributed; check the compatibility matrix before combining different published Rust versions.
 
-The libraries are MIT-licensed and separately distributed. You do not need to adopt the entire stack; each package brings only its own dependencies.
+[Explore ForcePly](https://forceply.com/libraries) · [Architecture and compatibility](https://forceply.com/developers#compatibility)
 
 ## Provenance and license — important
 
@@ -223,15 +230,3 @@ The 0.6 public API is frozen for compatible maintenance. Read the [public contra
 [API guide](https://github.com/itshak/cbvault/blob/main/docs/bridge.md) · [CTG validation](docs/ctg-validation.md) · [Format specifications](https://github.com/itshak/cbvault/blob/main/SPEC.md) · [2CBH research and limitations](https://github.com/itshak/cbvault/blob/main/docs/format-spec-2cbh.md) · [Performance/codec reference](https://github.com/itshak/cbvault/blob/main/docs/cbv-reference.md) · [Changelog](https://github.com/itshak/cbvault/blob/main/CHANGELOG.md) · [Contributing](https://github.com/itshak/cbvault/blob/main/CONTRIBUTING.md)
 
 Development plans: [roadmap](docs/roadmap.md), [public benchmark corpus](docs/benchmark-corpus.md), and [deferred write support](docs/future-write-support.md).
-
-## ForcePly ecosystem
-
-[ForcePly](https://github.com/forceply) develops interoperable chess infrastructure:
-[GigaChess Rust](https://github.com/itshak/gigachess-rs) and
-[TypeScript](https://github.com/itshak/gigachess) provide chess rules and compact board representations;
-[ChessDB](https://github.com/forceply/chessdb) defines shared database contracts;
-[CBVault](https://github.com/itshak/cbvault), [PlyByte](https://github.com/forceply/plybyte)
-and [ScidVault](https://github.com/forceply/scidvault) provide native database implementations
-at their respective published or development stages.
-[PlyBridge](https://github.com/itshak/plybridge) is a conversion application in development.
-Each project has independent release and qualification criteria.
