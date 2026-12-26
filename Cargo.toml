@@ -17,7 +17,7 @@ readme = "README.md"
 
 [workspace.dependencies]
 gigachess = "=0.6.0"
-pgnvault-core = { version = "=0.2.0", path = "/home/debian/worktrees/pgnvault-020-native-writer-impl-20261225/crates/pgnvault-core" }
+pgnvault-core = { git = "https://github.com/forceply/pgnvault.git", rev = "5eee4c261c66125314da51fe7563bb8be411f2f0" }
 cbvault-format = { version = "=0.7.0", path = "crates/cbvault-format" }
 cbvault-chess = { version = "=0.7.0", path = "crates/cbvault-chess" }
 cbvault = { version = "=0.7.0", path = "crates/cbvault" }

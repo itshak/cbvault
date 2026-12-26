@@ -387,6 +387,7 @@ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 [[package]]
 name = "pgnvault-core"
 version = "0.2.0"
+source = "git+https://github.com/forceply/pgnvault.git?rev=5eee4c261c66125314da51fe7563bb8be411f2f0#5eee4c261c66125314da51fe7563bb8be411f2f0"
 dependencies = [
  "flate2",
  "gigachess",
