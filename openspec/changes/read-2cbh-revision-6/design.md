@@ -98,22 +98,42 @@ compared 24 targeted games against ChessBase 18 PGN exports:
      compatibility and byte-identical Mega 2026 / classic output).
   2. **Unnamed `[1, 2]` `0x13` payload:** One Mega 2027 game carries a
      structurally valid `[1, 2]` `0x13` payload with empty player surnames and
-     10 embedded moves. ChessBase 18 omits it cleanly; CBVault now distinguishes
-     structurally valid unnamed `[1, 2]` items from genuinely malformed ones.
-  3. **`.2cba` type `0x000a` (WDL JSON evaluation):** One Mega 2027 game
-     carries 10 items of type `0x000a` (`i32 LE` byte length + UTF-8 JSON
-     `{"d":...,"l":...,"w":...}` + 4-byte trailer). ChessBase 18 omits it in
-     PGN; CBVault now walks `0x000a` as `Annotation::Other { code: 0x0a, .. }`
-     while rejecting negative/truncated lengths.
-- **Full Mega 2027 PGN export after fixes (8 threads):** 12,605,522 records
-  (12,603,672 games+analysis, 1,850 guiding texts), **8,843,136,403 bytes**,
-  **0 failures** in both mapped (18.64 s, 163.8 MB peak footprint) and
-  positioned `--no-mmap` (39.82 s, 146.9 MB max RSS) modes.
-- **24-game ChessBase 18 semantic comparison:** Zero unexplained semantic
-  differences across all 24 targeted games (quotations with/without filled
-  strings and embedded moves, following annotations, rare `0x03` symbol bytes
-  including `$130`/`$133`/`$136`/`$165`, multilingual comments, training,
+     10 embedded moves. ChessBase 18 omits it cleanly; `Quotation::parse_v2_chessbase_text_into`
+     validates the complete trailing structure of unnamed payloads before
+     returning `Some(false)`, returning `None` on truncated or malformed inputs
+     (preserving `Quotation::parse_v2`'s partial-header behavior for named
+     quotations).
+  3. **`.2cba` type `0x000a` (opaque known framing):** One Mega 2027 game
+     carries 10 items of type `0x000a` (`i32 LE` byte length + payload bytes,
+     observed carrying WDL JSON, + 4-byte trailer). ChessBase 18 omits it in
+     PGN; CBVault walks `0x000a` as opaque `Annotation::Other { code: 0x0a, .. }`
+     (not a decoded evaluation API) while rejecting negative, oversized, or
+     truncated-trailer payloads.
+- **Full Mega 2027 PGN stream export after fixes (8 threads):** 12,605,522
+  records (12,603,672 games+analysis, 1,850 guiding texts), **8,843,136,403
+  bytes**, **0 failures** in both mapped and positioned `--no-mmap` modes, with
+  matching full-stream SHA-256
+  `f9ad894dd13b93f01a205da58822b42942e1c65abda183c4074c7077e9d34e6b`.
+- **Full Mega 2026 PGN stream parity (v0.8.0 vs 0.9.0, 8 threads):**
+  11,743,083 records; prefix `1..=5561105` and suffix `5561107..=11743083`
+  produce identical SHA-256 digests (`e0855b296bf4aa45d1c91199e6f02613fe1ac3053fe164d3655edd554015d998`
+  and `137e40e553675b864a056979f64875fa335958fd1ff60cb7b33f1686f0ce0485`), while
+  game `5561106` (which previously failed in v0.8.0 with an unnamed `[1, 2]`
+  quotation payload) now exports cleanly, bringing Mega 2026 from 1 failure to
+  **0 failures**.
+- **24-record ChessBase 18 clipboard PGN semantic comparison:** Zero unexplained
+  semantic differences across 24 targeted records (quotations with/without
+  filled strings and embedded moves, following annotations, rare `0x03` symbol
+  bytes including `$130`/`$133`/`$136`/`$165`, multilingual comments, training,
   setup position, analysis record, boundary IDs, and both previously failing
-  games). Only expected ChessBase clipboard differences remain (`[%csl]`/`[%cal]`/
-  `[%mdl]`/`[%tqu]`/`[%evp]`, `[%emt]` format, pinned-piece SAN disambiguation,
-  and `Z0` vs `--` null move).
+  games). Excluded presentation differences are documented explicitly: ChessBase
+  18 clipboard copy omits GUI annotations (`[%csl]`/`[%cal]`/`[%mdl]`/`[%tqu]`/
+  `[%evp]`), formats elapsed move time as bare seconds rather than `[%emt]`,
+  over-disambiguates pinned pieces in SAN (`Nge2` vs minimal `Ne2`), and writes
+  `Z0` instead of `--` for null moves. This does not claim full-database
+  ChessBase PGN byte parity.
+- **Paired synthetic benchmark (`rich-100000`, v0.8.0 vs 0.9.0):** All 6 cells
+  in the 7-pair run produced identical SHA-256 (`60fb20a5261a`). A controlled
+  15-pair interleaved repeat of `rich cbh T=4 mmap` measured median wall
+  `484.8 → 483.4 ms` (−0.28%), p95 `505.0 → 510.0 ms` (+0.99%), median CPU
+  `1690.0 → 1683.1 ms` (−0.41%), and median RSS −0.38%.

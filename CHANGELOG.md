@@ -1,13 +1,14 @@
-## [Unreleased]
+## [0.9.0]
 
 ### Added
 - **Mega Database 2027 (2CBH revision 6)** (original support contributed by José Antonio Aguilar in PR #25, with maintainer qualification and follow-up fixes):
   - `.2cbh` files stating 208-byte records open transparently; the first 192 bytes of each record are read as the revision-5 layout while any other record size is still refused. `twocbh::Headers::mapped_records` borrows packed 192-byte records from the mapping and returns `None` for revision 6, and every batch header reader goes through it.
-  - Additive `Quotation::chessbase_text_with_source_into` and `Quotation::parse_v2_chessbase_text_into` helpers format 2CBH quoted games' source title and `[annotator]` in PGN without changing the `Quotation` struct layout.
-  - `.2cba` WDL JSON evaluation annotations (`0x000a`) are walked cleanly and omitted in PGN, matching ChessBase 18.
+  - Additive `Quotation::chessbase_text_with_source_into` and `Quotation::parse_v2_chessbase_text_into` helpers format 2CBH quoted games' source title and `[annotator]` in PGN without changing the `Quotation` struct layout, while preserving `Quotation::parse_v2`'s partial-header contract.
+  - `.2cba` type `0x000a` (observed carrying WDL JSON in Mega Database 2027) is walked as opaque known framing (`i32 LE` byte length, payload bytes, 4-byte trailer) and omitted in PGN; it is not exposed as a decoded evaluation API.
 
 ### Fixed
-- 2CBH quoted games (`0x13`) with a source title, publisher or annotator (Mega Database 2027): the annotation walk and `Quotation::parse_v2` / `parse_v2_with_moves` read the three strings by length and the ratings, result and rounds after them; PGN export emits the non-empty source title and `[annotator]` (`[Last,F]` when comma-separated) and omits structurally valid unnamed `[1, 2]` payloads, matching ChessBase 18. Mega Database 2026 and classic CBH output bytes are unchanged.
+- 2CBH quoted games (`0x13`) with a source title, publisher or annotator (Mega Database 2027): the annotation walk and `Quotation::parse_v2` / `parse_v2_with_moves` read the three strings by length and the ratings, result and rounds after them; PGN export appends the non-empty source title and `[annotator]` (`[Last,F]` when comma-separated) and omits structurally valid unnamed `[1, 2]` payloads (rejecting truncated or malformed unnamed payloads). This also resolves 1 pre-existing unnamed-`[1, 2]` failure in Mega Database 2026 while keeping all other 11,741,259 Mega 2026 games and classic CBH output SHA-256 byte-identical.
+- **Qualification summary:** Full Mega Database 2027 `verify` (12,605,522 records, 12,603,309 games) and full-stream PGN export (8,843,136,403 bytes, matching SHA-256 across mapped and `--no-mmap`) completed with 0 failures. A 24-game targeted comparison against ChessBase 18 clipboard PGN showed zero unexplained semantic differences (excluding clipboard-omitted GUI tags/shapes/medals/training/evp, `[%emt]` formatting, ChessBase pinned-piece SAN disambiguation, and `Z0` vs `--` null move). Paired synthetic benchmarks against v0.8.0 showed identical output SHA-256 and no material regression (controlled 15-pair repeat of `rich cbh T=4 mmap`: median −0.28%, p95 +0.99%).
 
 ## [0.8.0]
 

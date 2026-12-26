@@ -1,7 +1,7 @@
 name: Registry-only package rehearsal
 on:
   push:
-    branches: [release/cbvault-0.7.0, release/cbvault-0.8.0]
+    branches: [release/cbvault-0.7.0, release/cbvault-0.8.0, release/cbvault-0.9.0, feat/read-2cbh-revision-6]
   workflow_dispatch:
     inputs:
       revision:
@@ -39,8 +39,8 @@ jobs:
           lock = tomllib.loads(pathlib.Path("Cargo.lock").read_text())
           assert all(not x.get("source", "").startswith("git+") for x in lock["package"])
           version = tomllib.loads(pathlib.Path("Cargo.toml").read_text())["workspace"]["package"]["version"]
-          assert version in {"0.7.0", "0.8.0"}
-          if version == "0.8.0":
+          assert version in {"0.7.0", "0.8.0", "0.9.0"}
+          if version in {"0.8.0", "0.9.0"}:
               entry = [x for x in lock["package"] if x["name"] == "pgnvault-core"]
               assert len(entry) == 1 and entry[0]["version"] == "0.2.0"
               assert entry[0]["source"].startswith("registry+") and entry[0]["checksum"] == "bb3c861ccdabf4176cfec5f976f4ea2afd76191c7d3e1e6bd4ebe69e9cf1ef96"

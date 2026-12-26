@@ -169,6 +169,45 @@ enum V2HeaderOutcome {
     Invalid,
 }
 
+/// Validates the complete trailing structure of an unnamed 2CBH `0x13` payload
+/// starting immediately after its six header strings: date/fixed bytes, source,
+/// publisher, annotator, fixed fields, self-sized block, setup position flag,
+/// 5-byte moves, and optional 4-byte zero terminator.
+fn validate_v2_unnamed_tail(data: &[u8], i: usize) -> Option<()> {
+    let len_i32 = |pos: usize| -> Option<usize> {
+        let b: [u8; 4] = data.get(pos..pos.checked_add(4)?)?.try_into().ok()?;
+        usize::try_from(i32::from_le_bytes(b)).ok()
+    };
+    let mut j = i.checked_add(V2_BEFORE_SOURCE)?;
+    v2_string(data, &mut j)?;
+    v2_string(data, &mut j)?;
+    j = j.checked_add(V2_BEFORE_ANNOTATOR)?;
+    v2_string(data, &mut j)?;
+    j = j.checked_add(V2_AFTER_ANNOTATOR)?;
+    let block_len = len_i32(j)?;
+    j = j.checked_add(4)?.checked_add(block_len)?;
+    let flag = *data.get(j)?;
+    j += 1;
+    match flag {
+        0x01 => {
+            j = j.checked_add(2)?;
+            data.get(..j)?;
+        }
+        0x00 => {
+            j = j.checked_add(77)?;
+            data.get(..j)?;
+        }
+        _ => return None,
+    }
+    let move_count = len_i32(j)?;
+    j = j.checked_add(4)?.checked_add(move_count.checked_mul(5)?)?;
+    data.get(..j)?;
+    if j.checked_add(4) == Some(data.len()) && data[j..j + 4] == [0, 0, 0, 0] {
+        j += 4;
+    }
+    (j == data.len()).then_some(())
+}
+
 /// A 2CBH quotation's header, source/annotator strings, and the offset of its
 /// self-sized block (`None` when the quotation ends before its annotator).
 ///
@@ -183,7 +222,8 @@ enum V2HeaderOutcome {
 fn parse_v2_header_outcome(data: &[u8]) -> V2HeaderOutcome {
     // Real 2CBH quotations start `[1, 1]` or `[1, 2]`; ordinary metadata or
     // unnamed entries share the prefix but carry no player names, so the names
-    // decide whether a quotation label is emitted.
+    // decide whether a quotation label is emitted. Unnamed payloads are only
+    // accepted when their full binary structure is intact.
     if data.len() < 16 || !(data.starts_with(&[1, 1]) || data.starts_with(&[1, 2])) {
         return V2HeaderOutcome::Invalid;
     }
@@ -196,7 +236,11 @@ fn parse_v2_header_outcome(data: &[u8]) -> V2HeaderOutcome {
     let Some(site) = get_str() else { return V2HeaderOutcome::Invalid };
     let Some(event) = get_str() else { return V2HeaderOutcome::Invalid };
     if white_last.is_empty() && black_last.is_empty() {
-        return V2HeaderOutcome::Unnamed;
+        return if validate_v2_unnamed_tail(data, i).is_some() {
+            V2HeaderOutcome::Unnamed
+        } else {
+            V2HeaderOutcome::Invalid
+        };
     }
     let Some(date_slice) = data.get(i..i + 4) else { return V2HeaderOutcome::Invalid };
     let Ok(date_bytes): std::result::Result<[u8; 4], _> = date_slice.try_into() else {
@@ -656,18 +700,68 @@ mod tests {
         assert_eq!(out, "1-0 Kasparov,G (2785)-Sveshnikov,E (2560) Match Podolsk 1996 (3.1) EXT 2010 [ChessBase II]");
     }
 
-    #[test]
-    fn v2_unnamed_1_2_payload_is_omitted_while_truncated_1_2_is_invalid() {
-        let mut unnamed = vec![1, 2, 0, 0, 0, 1, 0, 0, 0, 0];
+    fn unnamed_v2(block_length: i32, flag: u8, moves: &[[u8; 5]], trailing_zeros: bool) -> Vec<u8> {
+        let mut d = vec![1, 2, 0, 0, 0, 1, 0, 0, 0, 0];
         for _ in 0..6 {
-            unnamed.extend([1, 0]);
+            d.extend([1, 0]);
         }
-        let mut out = String::from("stale");
-        assert_eq!(Quotation::parse_v2_chessbase_text_into(&unnamed, &mut out), Some(false));
-        assert!(out.is_empty());
+        d.extend([0u8; 12]);
+        d.extend([1, 0, 1, 0]); // empty source, publisher
+        d.extend([0u8; 10]);
+        d.extend([1, 0]); // empty annotator
+        d.extend([0u8; 25]);
+        d.extend(block_length.to_le_bytes());
+        d.extend(b"FIDE");
+        d.push(flag);
+        if flag == 0x00 {
+            d.extend([0u8; 64 + 13]);
+        } else {
+            d.extend([0u8; 2]);
+        }
+        d.extend((moves.len() as i32).to_le_bytes());
+        for m in moves {
+            d.extend(m);
+        }
+        if trailing_zeros {
+            d.extend([0u8; 4]);
+        }
+        d
+    }
 
-        let truncated = vec![1, 2, 0, 0, 0, 1, 0, 0, 0, 0, 5, b'A'];
-        assert_eq!(Quotation::parse_v2_chessbase_text_into(&truncated, &mut out), None);
+    #[test]
+    fn v2_unnamed_1_2_payload_is_omitted_only_when_structurally_valid() {
+        let moves = [[0x21, 0x23, 0, 0, 0], [0x16, 0x14, 0, 0, 0]];
+        for trailing_zeros in [false, true] {
+            let valid = unnamed_v2(4, 0x01, &moves, trailing_zeros);
+            let mut out = String::from("stale");
+            assert_eq!(Quotation::parse_v2_chessbase_text_into(&valid, &mut out), Some(false));
+            assert!(out.is_empty());
+        }
+
+        // Truncated right after the six empty strings must be rejected.
+        let mut header_only = vec![1, 2, 0, 0, 0, 1, 0, 0, 0, 0];
+        for _ in 0..6 {
+            header_only.extend([1, 0]);
+        }
+        let mut out = String::new();
+        assert_eq!(Quotation::parse_v2_chessbase_text_into(&header_only, &mut out), None);
+
+        // Truncated inside the names, inside the tail, or inside the move list must be rejected.
+        let truncated_names = vec![1, 2, 0, 0, 0, 1, 0, 0, 0, 0, 5, b'A'];
+        assert_eq!(Quotation::parse_v2_chessbase_text_into(&truncated_names, &mut out), None);
+        let full = unnamed_v2(4, 0x01, &moves, false);
+        assert_eq!(Quotation::parse_v2_chessbase_text_into(&full[..full.len() - 1], &mut out), None);
+        assert_eq!(Quotation::parse_v2_chessbase_text_into(&full[..header_only.len() + 12], &mut out), None);
+
+        // Negative or oversized self-sized block lengths must be rejected.
+        for bad_block in [-1, i32::MAX, 4096] {
+            let invalid = unnamed_v2(bad_block, 0x01, &moves, true);
+            assert_eq!(Quotation::parse_v2_chessbase_text_into(&invalid, &mut out), None, "block {bad_block}");
+        }
+
+        // Invalid position flag must be rejected.
+        let bad_flag = unnamed_v2(4, 0x02, &moves, true);
+        assert_eq!(Quotation::parse_v2_chessbase_text_into(&bad_flag, &mut out), None);
     }
 
     #[test]

@@ -138,7 +138,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 found = [x for x in metadata["packages"] if x["name"] == name]
                 assert len(found) == 1 and found[0]["version"] == expected_versions[name], (name, found)
                 assert (found[0]["source"] is None) == (name in paths), (name, found)
-            if a.version == "0.8.0":
+            if a.version in {"0.8.0", "0.9.0"}:
                 pgn = [x for x in metadata["packages"] if x["name"] == "pgnvault-core"]
                 assert len(pgn) == 1 and pgn[0]["version"] == "0.2.0"
                 assert pgn[0]["source"].startswith("registry+")

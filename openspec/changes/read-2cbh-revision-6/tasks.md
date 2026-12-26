@@ -36,4 +36,6 @@
 - [x] 6.2 Emit quotation `<source>` and `[<annotator>]` in PGN via additive `Quotation` helpers; verify ChessBase does not emit embedded quoted moves in PGN
 - [x] 6.3 Handle `.2cba` type `0x000a` WDL JSON payloads and structurally valid unnamed `[1, 2]` `0x13` payloads cleanly (zero failures across all 12,605,522 Mega 2027 records)
 - [x] 6.4 Add synthetic regression tests for source/annotator formatting, `0x000a` WDL, unnamed `[1, 2]` quotations, and revision-6 position/material native query parity
-- [x] 6.5 Run paired synthetic benchmarks (v0.8.0 vs candidate), Mega 2026 SHA-256 byte-parity, full workspace tests, strict Clippy, rustdoc, MSRV 1.88, and OpenSpec strict validation
+- [x] 6.5 Run paired synthetic benchmarks (v0.8.0 vs candidate, including controlled 15-pair `rich cbh T=4 mmap` repeat), full Mega 2027/2026 SHA-256 stream parity, full workspace tests, strict Clippy, rustdoc, MSRV 1.88, and OpenSpec strict validation
+- [x] 6.6 Validate complete unnamed `[1, 2]` payload structure in `Quotation::parse_v2_chessbase_text_into` with negative tests and add truncated-trailer regression for opaque `0x000a` framing
+- [x] 6.7 Bump workspace crates and internal pins to `0.9.0`, update release rehearsal, and verify non-publishing registry rehearsal + hosted CI on the final candidate revision

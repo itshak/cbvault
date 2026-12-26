@@ -435,8 +435,8 @@ fn parse_annotation<'a>(content: &'a [u8], offset: &mut usize, t: u16) -> Result
             Ok(Some(Annotation::Other { code: t, data: &content[start..start + total] }))
         }
         0x0a => {
-            // ChessBase WDL evaluation payload: i32 LE byte length, UTF-8 JSON
-            // payload (e.g. `{"d":...,"l":...,"w":...}`), and a 4-byte trailer.
+            // Opaque known framing (observed carrying WDL JSON in Mega 2027):
+            // i32 LE byte length, payload bytes, and a 4-byte trailer.
             let start = r.offset;
             let n = r.len_val()?;
             r.take(n)?;
@@ -800,6 +800,23 @@ mod tests {
             let raw = record_with_tag(ANNOTATION_TAG, body.len() as u32, 0, &body);
             let ann = Annotations::parse(Path::new("bad_wdl.2cba"), &raw).unwrap();
             assert!(matches!(ann.iter_items().next(), Some(Err(crate::Error::Corrupt { .. }))));
+        }
+
+        // Valid payload length with a truncated 4-byte trailer (0..=3 bytes) must fail.
+        for trailer_len in 0..4 {
+            let mut body = Vec::new();
+            body.extend(10i32.to_le_bytes());
+            body.extend(1i32.to_le_bytes());
+            body.extend(0x000au16.to_le_bytes());
+            body.extend(2i32.to_le_bytes());
+            body.extend_from_slice(b"{}");
+            body.extend(std::iter::repeat_n(0u8, trailer_len));
+            let raw = record_with_tag(ANNOTATION_TAG, body.len() as u32, 0, &body);
+            let ann = Annotations::parse(Path::new("trunc_wdl_trailer.2cba"), &raw).unwrap();
+            assert!(
+                matches!(ann.iter_items().next(), Some(Err(crate::Error::Corrupt { .. }))),
+                "trailer_len={trailer_len}"
+            );
         }
     }
 }
