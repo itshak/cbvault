@@ -540,13 +540,13 @@ impl Yield {
     /// The share of members that decode, 0.0 to 1.0, or `None` for an empty
     /// archive.
     pub fn member_share(&self) -> Option<f64> {
-        (self.total_members > 0).then(|| self.decodable_members as f64 / self.total_members as f64)
+        (self.total_members > 0).then_some(self.decodable_members as f64 / self.total_members as f64)
     }
 
     /// The share of **bytes** that decode, 0.0 to 1.0, or `None` for an empty
     /// archive.
     pub fn byte_share(&self) -> Option<f64> {
-        (self.total_bytes > 0).then(|| self.decodable_bytes as f64 / self.total_bytes as f64)
+        (self.total_bytes > 0).then_some(self.decodable_bytes as f64 / self.total_bytes as f64)
     }
 
     /// Whether every member decodes.

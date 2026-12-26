@@ -234,14 +234,13 @@ pub fn export_span_report_with_options(
     let render = |wave: &[(u32, u32)]| -> Vec<(u32, ClassicExportChunk, ExportStats)> {
         let one = |&(first, last): &(u32, u32)| {
             let hint = high_water.load(Ordering::Relaxed);
-            let mut chunk = buffers.lock().unwrap_or_else(|e| e.into_inner()).pop().unwrap_or_else(|| {
-                ClassicExportChunk {
+            let mut chunk =
+                buffers.lock().unwrap_or_else(|e| e.into_inner()).pop().unwrap_or_else(|| ClassicExportChunk {
                     bytes: Vec::with_capacity(hint),
                     writer: PgnWriter::new(),
                     move_scratch: Vec::new(),
                     ann_scratch: Vec::new(),
-                }
-            });
+                });
             chunk.bytes.clear();
             if chunk.bytes.capacity() < hint {
                 chunk.bytes.reserve(hint - chunk.bytes.len());
@@ -380,15 +379,7 @@ fn render_chunk(
             },
             None => None,
         };
-        match writer.write_game_into_vec(
-            bytes,
-            &header,
-            entities,
-            &game,
-            anns.as_ref(),
-            cbj_entry.as_ref(),
-            options,
-        ) {
+        match writer.write_game_into_vec(bytes, &header, entities, &game, anns.as_ref(), cbj_entry.as_ref(), options) {
             Ok(()) => stats.games += 1,
             Err(e) => {
                 failures.record(id, 2, || format!("game {id}: {e}"));

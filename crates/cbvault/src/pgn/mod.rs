@@ -247,9 +247,15 @@ fn stage_classic_annotations(
             if item.position >= 0 && first_nonneg.is_none() {
                 first_nonneg = Some((item.position, item.offset));
             }
-            if let Err(e) =
-                stage_one_annotation(arena, &mut timing_out, item.position, item.offset, item.annotation, true, want_timing)
-            {
+            if let Err(e) = stage_one_annotation(
+                arena,
+                &mut timing_out,
+                item.position,
+                item.offset,
+                item.annotation,
+                true,
+                want_timing,
+            ) {
                 deferred_err = Some(e);
                 break;
             }
@@ -284,9 +290,15 @@ fn stage_v2_annotations(
             if item.position >= 0 && first_nonneg.is_none() {
                 first_nonneg = Some((item.position, item.offset));
             }
-            if let Err(e) =
-                stage_one_annotation(arena, &mut timing_out, item.position, item.offset, item.annotation, false, want_timing)
-            {
+            if let Err(e) = stage_one_annotation(
+                arena,
+                &mut timing_out,
+                item.position,
+                item.offset,
+                item.annotation,
+                false,
+                want_timing,
+            ) {
                 deferred_err = Some(e);
                 break;
             }
@@ -997,9 +1009,14 @@ impl PgnWriter {
                 }
                 let stats = {
                     let mut adapter = FusedMoveAdapter(self.core.begin_fused_movetext(out));
-                    let stats =
-                        cbvault_chess::v2::walk_v2_from_board(what, game, initial, &mut self.walk_scratch, &mut adapter)
-                            .map_err(as_io)?;
+                    let stats = cbvault_chess::v2::walk_v2_from_board(
+                        what,
+                        game,
+                        initial,
+                        &mut self.walk_scratch,
+                        &mut adapter,
+                    )
+                    .map_err(as_io)?;
                     adapter.0.finish().map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                     stats
                 };
@@ -1021,9 +1038,14 @@ impl PgnWriter {
             } else if !has_move_anns {
                 let stats = {
                     let mut adapter = FusedMoveAdapter(self.core.begin_fused_into_scratch());
-                    let stats =
-                        cbvault_chess::v2::walk_v2_from_board(what, game, initial, &mut self.walk_scratch, &mut adapter)
-                            .map_err(as_io)?;
+                    let stats = cbvault_chess::v2::walk_v2_from_board(
+                        what,
+                        game,
+                        initial,
+                        &mut self.walk_scratch,
+                        &mut adapter,
+                    )
+                    .map_err(as_io)?;
                     adapter.0.finish().map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                     stats
                 };
@@ -1060,9 +1082,14 @@ impl PgnWriter {
             } else {
                 let stats = {
                     let mut adapter = TreeMoveAdapter(self.core.begin_tree_capture());
-                    let stats =
-                        cbvault_chess::v2::walk_v2_from_board(what, game, initial, &mut self.walk_scratch, &mut adapter)
-                            .map_err(as_io)?;
+                    let stats = cbvault_chess::v2::walk_v2_from_board(
+                        what,
+                        game,
+                        initial,
+                        &mut self.walk_scratch,
+                        &mut adapter,
+                    )
+                    .map_err(as_io)?;
                     adapter.0.finish().map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                     stats
                 };
