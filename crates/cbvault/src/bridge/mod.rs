@@ -1014,13 +1014,19 @@ impl<'db> Headers<'db> {
     fn fill(&mut self) -> Result<()> {
         let count = LIST_BATCH.min(self.last - self.at + 1);
         let source = self.db.header_source();
-        let (file, stride) = match &source {
-            HeaderSource::Classic(h) => (h.db_file(), 46),
-            HeaderSource::TwoCbh(h) => (h.db_file(), cbvault_format::twocbh::RECORD_SIZE),
+        let stride = match &source {
+            HeaderSource::Classic(_) => 46,
+            HeaderSource::TwoCbh(_) => cbvault_format::twocbh::RECORD_SIZE,
         };
         let bytes = count as usize * stride;
         let at = u64::from(self.at) * stride as u64;
-        let batch = match file.slice_at(at, bytes) {
+        // A revision-6 `.2cbh` is not packed 192-byte records, so only
+        // `mapped_records` may borrow its mapping.
+        let mapped = match &source {
+            HeaderSource::Classic(h) => h.db_file().slice_at(at, bytes),
+            HeaderSource::TwoCbh(h) => h.mapped_records(self.at, count),
+        };
+        let batch = match mapped {
             Some(slice) => Records::Mapped(slice),
             None => {
                 let mut owned = match std::mem::take(&mut self.batch) {
@@ -1691,7 +1697,7 @@ impl Database {
         let len = (count as usize)
             .checked_mul(RECORD_SIZE)
             .ok_or_else(|| Error::corrupt(headers.path(), offset, "v2 header batch too large"))?;
-        let data = if let Some(mapped) = headers.db_file().slice_at(offset, len) {
+        let data = if let Some(mapped) = headers.mapped_records(first, count) {
             mapped
         } else {
             scratch.resize(len, 0);

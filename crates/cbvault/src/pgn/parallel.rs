@@ -463,11 +463,10 @@ fn export_span_report_v2(
         }
         let count = end_id - start_id + 1;
         let len = (count as usize).checked_mul(RECORD_SIZE);
-        let offset = u64::from(start_id) * RECORD_SIZE as u64;
         // On bulk read failure, fall back to individual reads to preserve
         // per-record error reporting and any intact prefix.
         let raw = len.and_then(|len| {
-            if let Some(mapped) = headers.db_file().slice_at(offset, len) {
+            if let Some(mapped) = headers.mapped_records(start_id, count) {
                 Some(mapped)
             } else {
                 chunk.header_scratch.resize(len, 0);

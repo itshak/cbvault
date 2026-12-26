@@ -8,8 +8,9 @@
 //! [`crate::game::Head`], a [`GameMoves`] and an [`Annotations`] — so a
 //! consumer above this crate does not learn which generation it was fed.
 //!
-//! **What is established, and what is not.** `.2cbh` has fixed 192-byte
-//! headers, and `.2cbg`/`.2cba` records use validated length-framed data.
+//! **What is established, and what is not.** `.2cbh` has fixed-stride
+//! headers (192 bytes in revision 5, 208 in revision 6), and `.2cbg`/`.2cba`
+//! records use validated length-framed data.
 //! [`GameMoves`] exposes the native move words and variation tokens through
 //! [`GameMoves::tokens`], with `is_decoded()` returning `true`.
 //! The higher-level `cbvault` bridge performs legal replay, game-tree
@@ -166,13 +167,27 @@ pub struct Headers {
     path: PathBuf,
     file: DbFile,
     records: u32,
+    /// Bytes per record in the file: 192, or 208 in revision 6 (Mega 2027),
+    /// whose records are the same 192 bytes followed by 16 the reader skips.
+    stride: usize,
 }
+
+/// The record size a revision-6 `.2cbh` states at `0x0a` (Mega Database 2027).
+const REVISION_6_RECORD_SIZE: usize = 208;
+
+/// Record sizes a `.2cbh` may state at `0x0a`: revision 5 and revision 6.
+const STRIDES: [usize; 2] = [RECORD_SIZE, REVISION_6_RECORD_SIZE];
+
+/// Revision-6 records read per positioned read in [`Headers::read_records`].
+const REVISION_6_SPAN: usize = 64;
 
 impl Headers {
     /// Opens the headers of the database whose files share `stem`'s path
     /// (`stem` may be the bare base name or name the `.2cbh` file). The file's
-    /// own header record is validated: the size must be whole 192-byte
-    /// records, and the header must state 192 and the same record count.
+    /// own header record is validated: it must state a record size of 192
+    /// (revision 5) or 208 (revision 6, Mega Database 2027), the file must be
+    /// whole records of that size, and the header must state the same record
+    /// count.
     pub fn open(stem: &Path) -> Result<Self> {
         let stem = match stem.extension() {
             Some(e) if e.eq_ignore_ascii_case("2cbh") => stem.with_extension(""),
@@ -190,21 +205,24 @@ impl Headers {
     pub fn open_path_with_mode(path: PathBuf, mode: crate::file::ReadMode) -> Result<Self> {
         let file = DbFile::open_with_mode(path.clone(), mode)?;
         let len = file.len()?;
-        if len < RECORD_SIZE as u64 || !len.is_multiple_of(RECORD_SIZE as u64) {
-            return Err(Error::corrupt(&path, len, format!(".2cbh size {len} is not 192 plus whole records")));
+        if len < RECORD_SIZE as u64 {
+            return Err(Error::corrupt(&path, len, format!(".2cbh size {len} is shorter than its header")));
         }
-        let records = u32::try_from(len / RECORD_SIZE as u64)
-            .map_err(|_| Error::corrupt(&path, 0, format!(".2cbh size {len} holds more than 2^32 records")))?;
         let header = file.read(0, RECORD_SIZE)?;
         let head = GameHeader::from_bytes(0, &header.try_into().expect("192 bytes"));
-        let stated_size = head.stated_record_size();
-        if stated_size as usize != RECORD_SIZE {
+        let stride = head.stated_record_size() as usize;
+        if !STRIDES.contains(&stride) {
             return Err(Error::corrupt(
                 &path,
                 0x0a,
-                format!(".2cbh record size {stated_size}, expected {RECORD_SIZE}"),
+                format!(".2cbh record size {stride}, expected one of {STRIDES:?}"),
             ));
         }
+        if !len.is_multiple_of(stride as u64) {
+            return Err(Error::corrupt(&path, len, format!(".2cbh size {len} is not whole {stride}-byte records")));
+        }
+        let records = u32::try_from(len / stride as u64)
+            .map_err(|_| Error::corrupt(&path, 0, format!(".2cbh size {len} holds more than 2^32 records")))?;
         let stated = head.stated_records();
         if stated != records {
             return Err(Error::corrupt(
@@ -213,7 +231,7 @@ impl Headers {
                 format!(".2cbh header states {stated} records, the file holds {records}"),
             ));
         }
-        Ok(Headers { path, file, records })
+        Ok(Headers { path, file, records, stride })
     }
 
     /// The `.2cbh` file being read.
@@ -221,12 +239,14 @@ impl Headers {
         &self.path
     }
 
-    /// Reference to the underlying [`DbFile`].
+    /// Reference to the raw [`DbFile`], which is not necessarily packed into
+    /// 192-byte records (revision 6 uses 208 on disk). To read packed game
+    /// records, use [`Headers::read_records`] or [`Headers::mapped_records`].
     pub fn db_file(&self) -> &DbFile {
         &self.file
     }
 
-    /// Number of 192-byte records in the file, **including** the file's own
+    /// Number of records in the file, **including** the file's own
     /// header record. This is the value the file header states at `0x10`, and
     /// the reader checks the two agree on open.
     pub fn records(&self) -> u32 {
@@ -237,6 +257,18 @@ impl Headers {
     /// header record. The classic reader counts the same way.
     pub fn games(&self) -> u32 {
         self.records.saturating_sub(1)
+    }
+
+    /// Borrows exactly `count` packed game records starting at the 1-based
+    /// `first`. Returns `None` for an empty or out-of-range request (including
+    /// ID 0), arithmetic overflow, an unmapped file, or a revision-6 file.
+    /// [`Headers::read_records`] can copy and pack records instead.
+    pub fn mapped_records(&self, first: u32, count: u32) -> Option<&[u8]> {
+        if self.stride != RECORD_SIZE || first == 0 || first.checked_add(count.checked_sub(1)?)? > self.games() {
+            return None;
+        }
+        let len = usize::try_from(count).ok()?.checked_mul(RECORD_SIZE)?;
+        self.file.slice_at(u64::from(first) * RECORD_SIZE as u64, len)
     }
 
     /// The file's own header record (id 0), which states the record count, the
@@ -260,22 +292,54 @@ impl Headers {
             return Err(Error::NoSuchGame { id });
         }
         let mut b = [0u8; RECORD_SIZE];
-        self.file.read_into(u64::from(id) * RECORD_SIZE as u64, &mut b)?;
+        self.file.read_into(u64::from(id) * self.stride as u64, &mut b)?;
         Ok(GameHeader::from_bytes(id, &b))
     }
 
-    /// The 192-byte records of `count` records from the 1-based `first` into
-    /// `buf`, which must hold `count * RECORD_SIZE` bytes; how many records
-    /// the file held, which is fewer than `count` only at the end of the file.
+    /// Copies up to `count` packed 192-byte game records starting at the
+    /// 1-based `first` into `buf`, and returns the number copied. For backward
+    /// compatibility, `first == 0` means game 1. Empty requests or a start
+    /// past the last game return `Ok(0)` without reading; overlapping requests
+    /// stop at the last game. The buffer only needs to hold the records copied.
     pub fn read_records(&self, first: u32, count: u32, buf: &mut [u8]) -> Result<u32> {
         let games = self.games();
         let first = first.max(1);
-        let count = if first > games { 0 } else { count.min(games - first + 1) };
-        let bytes = count as usize * RECORD_SIZE;
+        if count == 0 || first > games {
+            return Ok(0);
+        }
+        let count = count.min(games - first + 1);
+        let at = u64::from(first) * self.stride as u64;
+        let overflow = || Error::corrupt(&self.path, at, "header batch length or offset overflow");
+        let records = usize::try_from(count).map_err(|_| overflow())?;
+        let bytes = records.checked_mul(RECORD_SIZE).ok_or_else(overflow)?;
+        let raw_bytes = records.checked_mul(self.stride).ok_or_else(overflow)?;
         let out = buf
             .get_mut(..bytes)
             .ok_or_else(|| Error::corrupt(&self.path, 0, "the buffer is smaller than the records asked for"))?;
-        self.file.read_into(u64::from(first) * RECORD_SIZE as u64, out)?;
+        if self.stride == RECORD_SIZE {
+            self.file.read_into(at, out)?;
+        } else if let Some(mapped) = self.file.slice_at(at, raw_bytes) {
+            // Revision 6: the first 192 bytes of each record, packed into `buf`.
+            pack_records(mapped, out, self.stride);
+        } else {
+            // Unmapped: whole spans of records per read, not one read each.
+            let mut span = [0u8; REVISION_6_SPAN * REVISION_6_RECORD_SIZE];
+            for (i, chunk) in out.chunks_mut(REVISION_6_SPAN * RECORD_SIZE).enumerate() {
+                let raw = &mut span[..chunk.len() / RECORD_SIZE * self.stride];
+                let offset =
+                    at.checked_add(i as u64 * REVISION_6_SPAN as u64 * self.stride as u64).ok_or_else(overflow)?;
+                self.file.read_into(offset, raw)?;
+                pack_records(raw, chunk, self.stride);
+            }
+        }
         Ok(count)
+    }
+}
+
+/// Copies the first 192 bytes of each `stride`-byte record of `raw` into the
+/// packed 192-byte records of `out`, which holds as many records as `raw`.
+fn pack_records(raw: &[u8], out: &mut [u8], stride: usize) {
+    for (slot, record) in out.as_chunks_mut::<RECORD_SIZE>().0.iter_mut().zip(raw.chunks_exact(stride)) {
+        slot.copy_from_slice(&record[..RECORD_SIZE]);
     }
 }
