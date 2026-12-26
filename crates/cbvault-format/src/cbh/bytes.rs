@@ -97,7 +97,9 @@ impl NameBuf {
                 if valid.iter().any(|&b| b >= 0x80) {
                     self.push_bytes(valid);
                 } else {
-                    self.push_single_byte(valid);
+                    // An ASCII prefix is not evidence of UTF-8. Preserve
+                    // the entire Windows-1252 field as the owned decoder does.
+                    self.push_single_byte(field);
                 }
             }
             Err(_) => self.push_single_byte(field),
@@ -161,15 +163,35 @@ mod tests {
         }
     }
 
+    /// A trailing Windows-1252 byte after ASCII can look like an incomplete
+    /// UTF-8 sequence. Both decoding paths must preserve the original byte.
+    #[test]
+    fn name_buf_preserves_single_byte_suffix() {
+        let mut buf = NameBuf::new();
+        for byte in 0x80..=0xff {
+            let field = [b'A', byte, 0, b'x', b'y'];
+            let expected: String =
+                [b'A' as char, if byte < 0xa0 { CP1252_HIGH[usize::from(byte - 0x80)] } else { char::from(byte) }]
+                    .into_iter()
+                    .collect();
+            for field in [&field[..], &field[..2]] {
+                assert_eq!(text(field), expected);
+                buf.set(field);
+                assert_eq!(buf.as_str(), expected, "field {field:?}");
+            }
+        }
+    }
+
     /// A UTF-8 field cut at the buffer width drops the partial character, as
     /// `text` does.
     #[test]
     fn name_buf_drops_a_cut_character() {
         let field = "Grüße".as_bytes();
         let mut buf = NameBuf::new();
-        // The field width the format would cut at: four bytes of "Grüße".
-        buf.set(&field[..4]);
-        assert_eq!(buf.as_str(), text(&field[..4]));
+        // Five bytes: a complete ü followed by the first byte of ß.
+        buf.set(&field[..5]);
+        assert_eq!(buf.as_str(), "Grü");
+        assert_eq!(buf.as_str(), text(&field[..5]));
     }
 
     /// Reuse: a second, shorter name leaves nothing of the first.
