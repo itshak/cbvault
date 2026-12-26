@@ -40,11 +40,17 @@ Unlike a workflow that requires importing an entire collection into a new databa
 
 ## CBVault releases
 
-The latest published version is [0.7.0](https://docs.rs/cbvault/0.7.0/cbvault/). The following 0.6.0 section describes the previous architectural release; benchmark claims retain their original version and test context.
+See [GitHub releases](https://github.com/itshak/cbvault/releases) and [crates.io](https://crates.io/crates/cbvault) for the latest published version. Benchmark claims retain their original version and test context.
 
-### CBVault 0.8.0 release candidate
+### CBVault 0.8.0 — faster native PGN export
 
-The candidate uses published [PgnVault Core 0.2.0](https://crates.io/crates/pgnvault-core/0.2.0) for native PGN emission. CBVault still owns all ChessBase binary decoding. The initial paired prototype measured 23–30% lower export time across the primary one-million-game workloads and up to 2.06× faster richly annotated exports, preserving exact ChessBase-style output bytes. Final registry-pinned results are pending; 0.7.0 remains the published release.
+CBVault uses published [PgnVault Core 0.2.0](https://crates.io/crates/pgnvault-core/0.2.0) for direct native PGN emission while retaining ownership of ChessBase binary decoding and the default ChessBase-style output.
+
+- **24.1% (1.32×) / 28.7% (1.40×) lower export time** on the primary one-million-game workloads (x86-64 / ARM64 respectively; geometric wall-time reduction).
+- **31.1–47.8% lower export time** on rich 100K annotated games, up to **1.91×** the baseline throughput.
+- **Identical output bytes** across all 28 tested cells (392 measured runs); no wall-time or p95 regressions, maximum +2.20% peak RSS.
+
+These results compare published CBVault 0.7.0 against the registry-pinned 0.8.0 runtime, using seven interleaved pairs per cell. See the [qualification report](docs/performance-native-emission-0.8.md) and [raw CI evidence](https://github.com/itshak/cbvault/actions/runs/52000513049). These are PGN export measurements, not a claim of faster queries or universal supremacy.
 
 ### CBVault 0.6.0 — faster search, unified architecture
 
@@ -210,7 +216,7 @@ CBVault is the native ChessBase reader and opening-book library.
 - [PgnVault](https://github.com/forceply/pgnvault) — Parse, validate, stream and edit PGN; optional native ChessDB driver.
 - [ScidVault](https://github.com/forceply/scidvault) — Read SCID v3/v4/v5 and export fresh SI4 databases.
 
-PgnVault is a separate PGN library; the CBVault 0.8 integration is not part of published CBVault 0.7. Choose only the libraries you need. Each is independently distributed; check the compatibility matrix before combining different published Rust versions.
+PgnVault is a separate PGN library; native emission is integrated in CBVault 0.8 and is not part of the 0.7 release. Choose only the libraries you need. Each is independently distributed; check the compatibility matrix before combining different published Rust versions.
 
 [Explore ForcePly](https://forceply.com/libraries) · [Architecture and compatibility](https://forceply.com/developers#compatibility)
 
