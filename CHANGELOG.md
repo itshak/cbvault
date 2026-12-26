@@ -1,3 +1,8 @@
+## [0.9.1] — release candidate
+
+### Fixed
+- Preserve terminal Windows-1252 characters in classic CBH names and related entities across metadata, lookup, and PGN export ([#27](https://github.com/itshak/cbvault/issues/27)). Existing UTF-8 handling and public API remain unchanged.
+
 ## [0.9.0]
 
 ### Added

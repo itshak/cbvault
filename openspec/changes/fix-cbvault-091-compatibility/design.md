@@ -25,3 +25,9 @@ remain in force. The two defects are independent.
 
 No new driver API, broad refactoring, guessing proprietary fields,
 unrelated performance optimization or publication before approval.
+
+## Evidence checkpoint
+
+Issue #27: exhaustive terminal CP1252 coverage reproduced the incomplete-UTF-8 branch in the buffered decoder. The full field now follows the existing owned decoder fallback when the valid prefix contains ASCII only. All 21 targeted unit/integration tests and targeted Clippy passed, including a generated classic CLI fixture and mapped/positioned, single/parallel parity.
+
+Issue #26: no proven 0x0028 framing in the released parser. OpenChessDB v1.9.0 [reader](https://github.com/masodj/openchessdb/blob/371bcc9457ee0164ec86efdb3f8aa9dffad80fdb/openchessdb-core/src/main/java/cz/technecium/openchessdb/db/cbh/Cb2Database.java#L271-L351) and v1.9.6 [reader](https://github.com/masodj/openchessdb/blob/449e08e1aba684bfa219be9c221e8a1646388e6a/openchessdb-core/src/main/java/cz/openchessdb/db/cbh/Cb2Database.java#L357-L359) return from annotation decoding on unrecognized kinds, so success counts do not establish framing or suffix preservation. No source copied. Reporter offered a sample; request posted with owner approval.
