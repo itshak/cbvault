@@ -63,3 +63,57 @@ error. These are decoder counts, not PGN parity measurements.
   reads it.
 - Do not expose the source title, publisher and annotator on `Quotation`:
   adding public fields to that struct would break consumers that build it.
+  Instead, provide additive helpers (`Quotation::chessbase_text_with_source_into`
+  and `Quotation::parse_v2_chessbase_text_into`) so PGN export emits the
+  ChessBase-verified `<source>` and `[<annotator>]` suffix without breaking the
+  `Quotation` struct layout.
+
+## Maintainer qualification and follow-up fixes (Mega Database 2027 + ChessBase 18)
+
+Original revision-6 header and quotation support was contributed by José Antonio
+Aguilar (`jaguilar992`, PR #25). Maintainer qualification on top of CBVault 0.8.0
+(PgnVault Core 0.2.0 native emission) independently reproduced all counts on a
+local licensed Mega Database 2027 (Apple Silicon macOS, December 26, 2026) and
+compared 24 targeted games against ChessBase 18 PGN exports:
+
+- **Record classification (12,605,522 data records):** 12,603,309 active `Game`,
+  1,850 active `Text` (guiding text), 363 active `Analysis`, 0 deleted, 0 unknown.
+- **Full `cbvault verify` (both mapped and `--no-mmap`, 8 threads):** 12,605,522
+  records, 12,603,309 games, 1,850 guiding texts, 363 analysis (`unknown_kind`),
+  6,136 Chess960, 2,721 setup positions, 991,258,401 main-line plies
+  (1,005,053,846 total plies), **0 failures** in both modes (8.80 s mapped cold,
+  4.43 s positioned warm).
+- **Independently reproduced `0x13` quotation counts:** 249,793 walked `0x13`
+  items (249,793 marker 1; 234,647 `[1, 1]`, 15,146 `[1, 2]`), 229,457 with ≥1
+  filled string, 249,634 recognized by `parse_v2` and `parse_v2_with_moves`,
+  15,162 carrying embedded moves (11 with filled strings), 1 carrying a setup
+  board, 158 unnamed `[1, 1]` items, and 1 unnamed `[1, 2]` item.
+- **Three maintainer follow-up fixes verified against ChessBase 18:**
+  1. **Quotation `<source>` and `[<annotator>]` in PGN:** ChessBase 18 exports
+     the non-empty source title and `[annotator]` (`[Last,F]` when
+     comma-separated, verbatim otherwise) after the round, while omitting the
+     publisher and **never** emitting embedded quoted move lines in PGN.
+     Implemented via additive `Quotation::chessbase_text_with_source_into` and
+     `Quotation::parse_v2_chessbase_text_into` (preserving `Quotation` struct
+     compatibility and byte-identical Mega 2026 / classic output).
+  2. **Unnamed `[1, 2]` `0x13` payload:** One Mega 2027 game carries a
+     structurally valid `[1, 2]` `0x13` payload with empty player surnames and
+     10 embedded moves. ChessBase 18 omits it cleanly; CBVault now distinguishes
+     structurally valid unnamed `[1, 2]` items from genuinely malformed ones.
+  3. **`.2cba` type `0x000a` (WDL JSON evaluation):** One Mega 2027 game
+     carries 10 items of type `0x000a` (`i32 LE` byte length + UTF-8 JSON
+     `{"d":...,"l":...,"w":...}` + 4-byte trailer). ChessBase 18 omits it in
+     PGN; CBVault now walks `0x000a` as `Annotation::Other { code: 0x0a, .. }`
+     while rejecting negative/truncated lengths.
+- **Full Mega 2027 PGN export after fixes (8 threads):** 12,605,522 records
+  (12,603,672 games+analysis, 1,850 guiding texts), **8,843,136,403 bytes**,
+  **0 failures** in both mapped (18.64 s, 163.8 MB peak footprint) and
+  positioned `--no-mmap` (39.82 s, 146.9 MB max RSS) modes.
+- **24-game ChessBase 18 semantic comparison:** Zero unexplained semantic
+  differences across all 24 targeted games (quotations with/without filled
+  strings and embedded moves, following annotations, rare `0x03` symbol bytes
+  including `$130`/`$133`/`$136`/`$165`, multilingual comments, training,
+  setup position, analysis record, boundary IDs, and both previously failing
+  games). Only expected ChessBase clipboard differences remain (`[%csl]`/`[%cal]`/
+  `[%mdl]`/`[%tqu]`/`[%evp]`, `[%emt]` format, pinned-piece SAN disambiguation,
+  and `Z0` vs `--` null move).

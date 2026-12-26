@@ -143,19 +143,29 @@ fn stage_one_annotation(
                 }
             }
             0x13 => {
-                let quotation = if is_classic {
-                    Quotation::parse_classic(data).or_else(|| Quotation::parse(data))
+                if is_classic {
+                    if let Some(q) = Quotation::parse_classic(data).or_else(|| Quotation::parse(data)) {
+                        arena.push_quotation_with(pos, |s| q.chessbase_text_into(s));
+                    }
                 } else {
-                    Quotation::parse_v2(data)
-                };
-                if let Some(q) = quotation {
-                    arena.push_quotation_with(pos, |s| q.chessbase_text_into(s));
-                } else if !is_classic && data.starts_with(&[1, 2]) {
-                    return Err(Error::corrupt(
-                        "<.2cba>",
-                        u64::from(offset),
-                        "unhandled 2CBH quoted-game annotation payload",
-                    ));
+                    let mut text = String::new();
+                    match Quotation::parse_v2_chessbase_text_into(data, &mut text) {
+                        Some(true) => {
+                            arena.push_quotation_with(pos, |s| {
+                                s.clear();
+                                s.push_str(&text);
+                            });
+                        }
+                        Some(false) => {}
+                        None if data.starts_with(&[1, 2]) => {
+                            return Err(Error::corrupt(
+                                "<.2cba>",
+                                u64::from(offset),
+                                "unhandled 2CBH quoted-game annotation payload",
+                            ));
+                        }
+                        None => {}
+                    }
                 }
             }
             0x09 => {

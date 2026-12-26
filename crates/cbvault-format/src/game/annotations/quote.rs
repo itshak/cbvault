@@ -148,8 +148,29 @@ fn v2_string<'a>(data: &'a [u8], i: &mut usize) -> Option<&'a [u8]> {
     Some(s.strip_suffix(b"\0").unwrap_or(s))
 }
 
-/// A 2CBH quotation's header and the offset of its self-sized block, `None`
-/// when the quotation ends before its annotator.
+/// Parsed 2CBH quotation header plus its trailing source title, annotator,
+/// and the offset of its self-sized block.
+struct ParsedV2Header {
+    quotation: Quotation,
+    source: String,
+    annotator: String,
+    block_offset: Option<usize>,
+}
+
+/// Outcome of parsing a 2CBH `0x13` payload's header.
+#[allow(clippy::large_enum_variant)]
+enum V2HeaderOutcome {
+    /// A recognized quotation with at least one player surname.
+    Quotation(ParsedV2Header),
+    /// A structurally valid `[1, 1]` or `[1, 2]` payload with both player
+    /// surnames empty (ordinary metadata / unnamed record omitted in PGN).
+    Unnamed,
+    /// Malformed, truncated, or unrecognized prefix.
+    Invalid,
+}
+
+/// A 2CBH quotation's header, source/annotator strings, and the offset of its
+/// self-sized block (`None` when the quotation ends before its annotator).
 ///
 /// After the event come the date, the event type and further fixed bytes, then
 /// the quoted game's source title and publisher, ten bytes, and its annotator:
@@ -157,36 +178,42 @@ fn v2_string<'a>(data: &'a [u8], i: &mut usize) -> Option<&'a [u8]> {
 /// 2026 leaves all three empty (`01 00`), so its ratings, result and rounds sit
 /// at a fixed distance from the event; Mega Database 2027 fills them
 /// (`CBM 059`, `ChessBase`, `Kasparov,Garry`), and those fields follow the
-/// annotator instead. The source title, publisher and annotator are skipped.
-fn parse_v2_header_and_cursor(data: &[u8]) -> Option<(Quotation, Option<usize>)> {
-    // Real 2CBH quotations start `[1, 1]` or `[1, 2]`; ordinary metadata
-    // shares the `[1, 1]` prefix but carries no player names (games
-    // 773687, 831403), so the names decide.
+/// annotator instead. ChessBase emits the source title and `[annotator]` in PGN
+/// when non-empty, and omits the publisher.
+fn parse_v2_header_outcome(data: &[u8]) -> V2HeaderOutcome {
+    // Real 2CBH quotations start `[1, 1]` or `[1, 2]`; ordinary metadata or
+    // unnamed entries share the prefix but carry no player names, so the names
+    // decide whether a quotation label is emitted.
     if data.len() < 16 || !(data.starts_with(&[1, 1]) || data.starts_with(&[1, 2])) {
-        return None;
+        return V2HeaderOutcome::Invalid;
     }
     let mut i = 10; // skip 10-byte prefix
     let mut get_str = || v2_string(data, &mut i).map(decode);
-    let white_last = get_str()?;
-    let white_first = get_str()?;
-    let black_last = get_str()?;
-    let black_first = get_str()?;
+    let Some(white_last) = get_str() else { return V2HeaderOutcome::Invalid };
+    let Some(white_first) = get_str() else { return V2HeaderOutcome::Invalid };
+    let Some(black_last) = get_str() else { return V2HeaderOutcome::Invalid };
+    let Some(black_first) = get_str() else { return V2HeaderOutcome::Invalid };
+    let Some(site) = get_str() else { return V2HeaderOutcome::Invalid };
+    let Some(event) = get_str() else { return V2HeaderOutcome::Invalid };
     if white_last.is_empty() && black_last.is_empty() {
-        return None;
+        return V2HeaderOutcome::Unnamed;
     }
-    let site = get_str()?;
-    let event = get_str()?;
-    let date_bytes: [u8; 4] = data.get(i..i + 4)?.try_into().ok()?;
+    let Some(date_slice) = data.get(i..i + 4) else { return V2HeaderOutcome::Invalid };
+    let Ok(date_bytes): std::result::Result<[u8; 4], _> = date_slice.try_into() else {
+        return V2HeaderOutcome::Invalid;
+    };
     let date = i32::from_le_bytes(date_bytes);
     let kind = *data.get(i + 4).unwrap_or(&0);
     // A quotation cut short before its annotator keeps the fields it has
     // (names, event, date) and reports the rest as unknown, as before.
+    let mut source = String::new();
+    let mut annotator = String::new();
     let after_annotator = (|| {
         let mut j = i.checked_add(V2_BEFORE_SOURCE)?;
-        v2_string(data, &mut j)?;
-        v2_string(data, &mut j)?;
+        source = decode(v2_string(data, &mut j)?);
+        let _publisher = v2_string(data, &mut j)?;
         j = j.checked_add(V2_BEFORE_ANNOTATOR)?;
-        v2_string(data, &mut j)?;
+        annotator = decode(v2_string(data, &mut j)?);
         Some(j)
     })();
     let at = |offset: usize| after_annotator?.checked_add(offset);
@@ -204,8 +231,8 @@ fn parse_v2_header_and_cursor(data: &[u8]) -> Option<(Quotation, Option<usize>)>
         2 => 2, // 1-0
         _ => 3, // unknown / line
     };
-    Some((
-        Quotation {
+    V2HeaderOutcome::Quotation(ParsedV2Header {
+        quotation: Quotation {
             white: QuotedPlayer { last: white_last, first: white_first, elo: white_elo },
             black: QuotedPlayer { last: black_last, first: black_first, elo: black_elo },
             event,
@@ -217,14 +244,45 @@ fn parse_v2_header_and_cursor(data: &[u8]) -> Option<(Quotation, Option<usize>)>
             result,
             eco: Eco::None,
         },
-        at(V2_AFTER_ANNOTATOR),
-    ))
+        source,
+        annotator,
+        block_offset: at(V2_AFTER_ANNOTATOR),
+    })
+}
+
+fn parse_v2_header_and_cursor(data: &[u8]) -> Option<(Quotation, Option<usize>)> {
+    match parse_v2_header_outcome(data) {
+        V2HeaderOutcome::Quotation(parsed) => Some((parsed.quotation, parsed.block_offset)),
+        V2HeaderOutcome::Unnamed | V2HeaderOutcome::Invalid => None,
+    }
 }
 
 impl Quotation {
     /// A 2CBH quotation's data, the bytes after the type code.
     pub fn parse_v2(data: &[u8]) -> Option<Quotation> {
         parse_v2_header_and_cursor(data).map(|(q, _)| q)
+    }
+
+    /// Parses a 2CBH `0x13` payload and formats its ChessBase PGN label into
+    /// `out`, including the source title and `[annotator]` when present.
+    ///
+    /// Returns:
+    /// - `Some(true)` when a quotation label was written into `out`.
+    /// - `Some(false)` when the payload is a structurally valid `[1, 1]` or
+    ///   `[1, 2]` entry with no player names (omitted by ChessBase in PGN).
+    /// - `None` when the payload is malformed or has an unrecognized prefix.
+    pub fn parse_v2_chessbase_text_into(data: &[u8], out: &mut String) -> Option<bool> {
+        match parse_v2_header_outcome(data) {
+            V2HeaderOutcome::Quotation(parsed) => {
+                parsed.quotation.chessbase_text_with_source_into(&parsed.source, &parsed.annotator, out);
+                Some(true)
+            }
+            V2HeaderOutcome::Unnamed => {
+                out.clear();
+                Some(false)
+            }
+            V2HeaderOutcome::Invalid => None,
+        }
     }
 
     /// Parses a native 2CBH `0x13` quotation together with its optional 64-byte
@@ -372,6 +430,32 @@ impl Quotation {
                 push_number(out, u64::from(s));
                 out.push(')');
             }
+        }
+    }
+
+    /// [`Quotation::chessbase_text_into`], followed by the optional source
+    /// title and `[annotator]` as ChessBase writes them for 2CBH quotations
+    /// carrying those fields (e.g. `... (3.1) CBM 059 [Kasparov,G]`).
+    pub fn chessbase_text_with_source_into(&self, source: &str, annotator: &str, out: &mut String) {
+        self.chessbase_text_into(out);
+        let source = source.trim();
+        if !source.is_empty() {
+            out.push(' ');
+            out.push_str(source);
+        }
+        let annotator = annotator.trim();
+        if !annotator.is_empty() {
+            out.push_str(" [");
+            if let Some((last, first)) = annotator.split_once(',') {
+                out.push_str(last.trim());
+                if let Some(initial) = first.trim().chars().next() {
+                    out.push(',');
+                    out.push(initial);
+                }
+            } else {
+                out.push_str(annotator);
+            }
+            out.push(']');
         }
     }
 
@@ -548,9 +632,42 @@ mod tests {
             assert_eq!(qg.setup_state.unwrap(), [0x0f; 13]);
             assert_eq!(qg.moves, [[0x21, 0x23, 0, 0, 0], [0x16, 0x14, 0, 0, 0]]);
             assert_eq!(Quotation::parse_v2(&data).as_ref(), Some(q));
-            // The PGN text does not depend on the source, publisher or annotator.
             assert_eq!(q.chessbase_text(), "1-0 Kasparov,G (2785)-Sveshnikov,E (2560) Match Podolsk 1996 (3.1)");
+            let mut full_text = String::new();
+            assert_eq!(Quotation::parse_v2_chessbase_text_into(&data, &mut full_text), Some(true));
+            let expected_full = if source.is_empty() {
+                "1-0 Kasparov,G (2785)-Sveshnikov,E (2560) Match Podolsk 1996 (3.1)"
+            } else {
+                "1-0 Kasparov,G (2785)-Sveshnikov,E (2560) Match Podolsk 1996 (3.1) CBM 059 [Kasparov,G]"
+            };
+            assert_eq!(full_text, expected_full);
         }
+    }
+
+    #[test]
+    fn v2_quotation_text_formats_source_and_plain_or_split_annotator() {
+        let mut out = String::new();
+        let source_only = v2("EXT 2020", "ChessBase", "", 6);
+        assert_eq!(Quotation::parse_v2_chessbase_text_into(&source_only, &mut out), Some(true));
+        assert_eq!(out, "1-0 Kasparov,G (2785)-Sveshnikov,E (2560) Match Podolsk 1996 (3.1) EXT 2020");
+
+        let plain_ann = v2("EXT 2010", "ChessBase", "ChessBase II", 6);
+        assert_eq!(Quotation::parse_v2_chessbase_text_into(&plain_ann, &mut out), Some(true));
+        assert_eq!(out, "1-0 Kasparov,G (2785)-Sveshnikov,E (2560) Match Podolsk 1996 (3.1) EXT 2010 [ChessBase II]");
+    }
+
+    #[test]
+    fn v2_unnamed_1_2_payload_is_omitted_while_truncated_1_2_is_invalid() {
+        let mut unnamed = vec![1, 2, 0, 0, 0, 1, 0, 0, 0, 0];
+        for _ in 0..6 {
+            unnamed.extend([1, 0]);
+        }
+        let mut out = String::from("stale");
+        assert_eq!(Quotation::parse_v2_chessbase_text_into(&unnamed, &mut out), Some(false));
+        assert!(out.is_empty());
+
+        let truncated = vec![1, 2, 0, 0, 0, 1, 0, 0, 0, 0, 5, b'A'];
+        assert_eq!(Quotation::parse_v2_chessbase_text_into(&truncated, &mut out), None);
     }
 
     #[test]

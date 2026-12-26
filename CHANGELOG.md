@@ -1,10 +1,13 @@
 ## [Unreleased]
 
 ### Added
-- **Mega Database 2027 (2CBH revision 6).** A `.2cbh` stating 208-byte records opens; the first 192 bytes of each record are the revision-5 record. Any other record size is still refused. `twocbh::Headers::mapped_records` borrows packed 192-byte records from the mapping and returns `None` for revision 6, and every batch header reader goes through it.
+- **Mega Database 2027 (2CBH revision 6)** (original support contributed by José Antonio Aguilar in PR #25, with maintainer qualification and follow-up fixes):
+  - `.2cbh` files stating 208-byte records open transparently; the first 192 bytes of each record are read as the revision-5 layout while any other record size is still refused. `twocbh::Headers::mapped_records` borrows packed 192-byte records from the mapping and returns `None` for revision 6, and every batch header reader goes through it.
+  - Additive `Quotation::chessbase_text_with_source_into` and `Quotation::parse_v2_chessbase_text_into` helpers format 2CBH quoted games' source title and `[annotator]` in PGN without changing the `Quotation` struct layout.
+  - `.2cba` WDL JSON evaluation annotations (`0x000a`) are walked cleanly and omitted in PGN, matching ChessBase 18.
 
 ### Fixed
-- 2CBH quoted games with a source title, publisher or annotator (Mega Database 2027): the annotation walk and `Quotation::parse_v2` / `parse_v2_with_moves` read the three strings by their length and the ratings, result and rounds after them, instead of at fixed offsets that only hold when the strings are empty. Mega Database 2026 output is unchanged.
+- 2CBH quoted games (`0x13`) with a source title, publisher or annotator (Mega Database 2027): the annotation walk and `Quotation::parse_v2` / `parse_v2_with_moves` read the three strings by length and the ratings, result and rounds after them; PGN export emits the non-empty source title and `[annotator]` (`[Last,F]` when comma-separated) and omits structurally valid unnamed `[1, 2]` payloads, matching ChessBase 18. Mega Database 2026 and classic CBH output bytes are unchanged.
 
 ## [0.8.0]
 

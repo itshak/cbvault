@@ -434,6 +434,15 @@ fn parse_annotation<'a>(content: &'a [u8], offset: &mut usize, t: u16) -> Result
             let total = r.offset - start;
             Ok(Some(Annotation::Other { code: t, data: &content[start..start + total] }))
         }
+        0x0a => {
+            // ChessBase WDL evaluation payload: i32 LE byte length, UTF-8 JSON
+            // payload (e.g. `{"d":...,"l":...,"w":...}`), and a 4-byte trailer.
+            let start = r.offset;
+            let n = r.len_val()?;
+            r.take(n)?;
+            r.take(4)?;
+            Ok(Some(Annotation::Other { code: t, data: &content[start..r.offset] }))
+        }
         0x15 => {
             let n = r.len_val()?;
             let data = r.take(n)?;
@@ -747,6 +756,49 @@ mod tests {
             body.extend(END_MARKER.to_le_bytes());
             let raw = record_with_tag(ANNOTATION_TAG, body.len() as u32, 0, &body);
             let ann = Annotations::parse(Path::new("quotation.2cba"), &raw).unwrap();
+            assert!(matches!(ann.iter_items().next(), Some(Err(crate::Error::Corrupt { .. }))));
+        }
+    }
+
+    #[test]
+    fn wdl_0x0a_annotation_is_walked_and_preserves_following_items() {
+        let json = br#"{ "d": 990, "l": 5, "w": 5 }"#;
+        let mut body = Vec::new();
+        body.extend(10i32.to_le_bytes());
+        body.extend(2i32.to_le_bytes());
+        body.extend(0x000au16.to_le_bytes());
+        body.extend((json.len() as i32).to_le_bytes());
+        body.extend_from_slice(json);
+        body.extend(1u32.to_le_bytes());
+        body.extend(0x03u16.to_le_bytes());
+        body.extend([1u8, 0, 0]);
+        body.extend(END_MARKER.to_le_bytes());
+        let raw = record_with_tag(ANNOTATION_TAG, body.len() as u32, 0, &body);
+        let ann = Annotations::parse(Path::new("wdl.2cba"), &raw).unwrap();
+        let items: Vec<_> = ann.iter_items().collect::<Result<_>>().unwrap();
+        assert_eq!(items.len(), 2);
+        match items[0].annotation {
+            Annotation::Other { code, data } => {
+                assert_eq!(code, 0x0a);
+                assert_eq!(data.len(), 4 + json.len() + 4);
+            }
+            other => panic!("expected 0x0a opaque item, got {other:?}"),
+        }
+        assert_eq!(items[1].annotation.kind(), crate::game::annotations::Kind::Symbols);
+    }
+
+    #[test]
+    fn malformed_wdl_0x0a_annotation_is_corrupt() {
+        for declared in [-1i32, 1024] {
+            let mut body = Vec::new();
+            body.extend(10i32.to_le_bytes());
+            body.extend(1i32.to_le_bytes());
+            body.extend(0x000au16.to_le_bytes());
+            body.extend(declared.to_le_bytes());
+            body.extend_from_slice(b"{}");
+            body.extend(END_MARKER.to_le_bytes());
+            let raw = record_with_tag(ANNOTATION_TAG, body.len() as u32, 0, &body);
+            let ann = Annotations::parse(Path::new("bad_wdl.2cba"), &raw).unwrap();
             assert!(matches!(ann.iter_items().next(), Some(Err(crate::Error::Corrupt { .. }))));
         }
     }

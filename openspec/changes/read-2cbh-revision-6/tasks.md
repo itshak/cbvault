@@ -29,4 +29,11 @@
 - [x] 5.1 `docs/format-spec-2cbh.md`, corrected quotation row in `docs/research/2cbh-after-mit-facts.md`, unknowns in `SPEC.md`
 - [x] 5.2 `docs/provenance.md`, `CHANGELOG.md`
 - [x] 5.3 `openspec validate read-2cbh-revision-6 --strict`
-- [ ] 5.4 Compare a small annotated sample with a ChessBase export; keep all licensed games and exports private
+- [x] 5.4 Compare a 24-game targeted annotated sample with ChessBase 18 PGN exports; keep all licensed games and exports private
+
+## 6. Maintainer qualification and follow-up fixes (on top of CBVault 0.8.0)
+- [x] 6.1 Merge PR #25 onto CBVault 0.8.0 (preserving PgnVault Core 0.2.0 native emission and contributor commits)
+- [x] 6.2 Emit quotation `<source>` and `[<annotator>]` in PGN via additive `Quotation` helpers; verify ChessBase does not emit embedded quoted moves in PGN
+- [x] 6.3 Handle `.2cba` type `0x000a` WDL JSON payloads and structurally valid unnamed `[1, 2]` `0x13` payloads cleanly (zero failures across all 12,605,522 Mega 2027 records)
+- [x] 6.4 Add synthetic regression tests for source/annotator formatting, `0x000a` WDL, unnamed `[1, 2]` quotations, and revision-6 position/material native query parity
+- [x] 6.5 Run paired synthetic benchmarks (v0.8.0 vs candidate), Mega 2026 SHA-256 byte-parity, full workspace tests, strict Clippy, rustdoc, MSRV 1.88, and OpenSpec strict validation
