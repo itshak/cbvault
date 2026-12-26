@@ -42,6 +42,10 @@ Unlike a workflow that requires importing an entire collection into a new databa
 
 The latest published version is [0.7.0](https://docs.rs/cbvault/0.7.0/cbvault/). The following 0.6.0 section describes the previous architectural release; benchmark claims retain their original version and test context.
 
+### CBVault 0.8.0 release candidate
+
+The candidate uses published [PgnVault Core 0.2.0](https://crates.io/crates/pgnvault-core/0.2.0) for native PGN emission. CBVault still owns all ChessBase binary decoding. The initial paired prototype measured 23–30% lower export time across the primary one-million-game workloads and up to 2.06× faster richly annotated exports, preserving exact ChessBase-style output bytes. Final registry-pinned results are pending; 0.7.0 remains the published release.
+
 ### CBVault 0.6.0 — faster search, unified architecture
 
 [Version 0.6.0](https://github.com/itshak/cbvault/releases/tag/v0.6.0) is published on crates.io. It is a major step forward for native ChessBase database access: a faster query engine, reusable opening exploration, and a common database contract designed for interoperable chess applications.

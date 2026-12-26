@@ -1,3 +1,12 @@
+## [0.8.0] — Release candidate
+
+### Changed
+- Use the published PgnVault Core 0.2.0 for direct native PGN emission and token-aware PGN boundary splitting. CBVault continues to decode its own binary formats and remains a standalone read-only database library.
+- Preserve the default ChessBase-style PGN bytes and worker ordering; the qualification compares the actual file output against published CBVault 0.7.0.
+
+### Performance
+- Initial 7-pair prototype qualification measured 23.46% lower primary 1M export wall time on Linux x86-64 and 30.22% on ARM64; richly annotated 100K workloads improved by 33.48–51.47%, with byte-identical outputs and max +1.58% RSS. Final registry-pinned measurements and package qualification are pending.
+
 ## [0.7.0] — 2026-12-16 — ChessDB 0.5.0, GigaChess 0.6.0 and Annotations search
 
 ### Breaking

@@ -1,7 +1,7 @@
 name: Registry-only package rehearsal
 on:
   push:
-    branches: [release/cbvault-0.7.0]
+    branches: [release/cbvault-0.7.0, release/cbvault-0.8.0]
   workflow_dispatch:
     inputs:
       revision:
@@ -38,7 +38,12 @@ jobs:
                   assert all(not isinstance(v, dict) or "git" not in v for v in deps.values()), p
           lock = tomllib.loads(pathlib.Path("Cargo.lock").read_text())
           assert all(not x.get("source", "").startswith("git+") for x in lock["package"])
-          assert tomllib.loads(pathlib.Path("Cargo.toml").read_text())["workspace"]["package"]["version"] == "0.7.0"
+          version = tomllib.loads(pathlib.Path("Cargo.toml").read_text())["workspace"]["package"]["version"]
+          assert version in {"0.7.0", "0.8.0"}
+          if version == "0.8.0":
+              entry = [x for x in lock["package"] if x["name"] == "pgnvault-core"]
+              assert len(entry) == 1 and entry[0]["version"] == "0.2.0"
+              assert entry[0]["source"].startswith("registry+") and entry[0]["checksum"] == "bb3c861ccdabf4176cfec5f976f4ea2afd76191c7d3e1e6bd4ebe69e9cf1ef96"
           assert tomllib.loads(pathlib.Path("crates/cbvault-fixtures/Cargo.toml").read_text())["package"]["publish"] is False
           assert all(x["version"] != "1.0.229" for x in lock["package"] if x["name"] in {"serde", "serde_core", "serde_derive"})
           for name, version in [("gigachess", "0.6.0"), ("chessdb", "0.5.0"), ("chessdb-exec", "0.5.0")]:
@@ -50,7 +55,8 @@ jobs:
         run: |
           set -euo pipefail
           cargo package --locked --no-verify -p cbvault-format -p cbvault-chess -p cbvault -p cbvault-cli
-          python3 scripts/rehearse-release-packages.py --archives target/package --version 0.7.0 --gigachess 0.6.0 --chessdb 0.5.0 --chessdb-exec 0.5.0 \
+          VERSION="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '[.packages[].version] | unique | if length == 1 then .[0] else error("mixed package versions") end')"
+          python3 scripts/rehearse-release-packages.py --archives target/package --version "$VERSION" --gigachess 0.6.0 --chessdb 0.5.0 --chessdb-exec 0.5.0 \
             --revision "$(git rev-parse HEAD)" --report "$RUNNER_TEMP/package-qualification.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
