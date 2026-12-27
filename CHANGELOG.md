@@ -1,8 +1,9 @@
-## [0.9.1] — release candidate
+## [0.9.1]
 
 ### Fixed
 - Preserve terminal Windows-1252 characters in classic CBH names and related entities across metadata, lookup, and PGN export ([#27](https://github.com/itshak/cbvault/issues/27)). Existing UTF-8 handling and public API remain unchanged.
 - Recover ChessBase Lichess-download 2CBH games containing the game-level 0x0028 annotation ([#26](https://github.com/itshak/cbvault/issues/26)). The four-byte opaque payload is retained, subsequent annotations remain readable, and malformed or unknown items still fail closed. Two independently downloaded databases went from 30/119 to 119/119 exported games; an unaffected 71-game control remained byte-identical. The observed values correspond to 60- and 180-second time controls; ChessBase 18 clipboard PGN omits these GUI-only items, so no new output tag is invented.
+- Combined patch qualification: 12 paired rich-100K export cells (360 observations, x86-64 and ARM64) retained identical output SHA-256 and zero failures versus 0.9.0. Maximum paired wall-time increase 0.33%, maximum p95 increase 4.24%, maximum median peak RSS increase 0.14%. These are bounded regression checks, not a faster-reader claim.
 
 ## [0.9.0]
 

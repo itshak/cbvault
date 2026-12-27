@@ -22,4 +22,15 @@ All patched digests identical across mapped/positioned and 1/3 workers. Unaffect
 
 Generated tests cover a 0x28 item followed by a same-block known annotation, later-position text, realistic subsequent 0x27 framing, malformed payloads, marker-like opaque data, and an unrelated unknown type. The reader and CLI refuse corrupt frames and preserve known suffixes. The CLI move-only verifier checks headers and moves, not annotations; actual full PGN exports and raw native annotation iteration test the annotation path separately.
 
-The interim name-only candidate aa5745a passed CI 52028209881, registry rehearsal 52028209877 and paired rich corpus run 52028209997. Combined candidate hosted qualification is still pending; only exact combined run results can authorize release.
+The interim name-only candidate aa5745a passed CI 52028209881, registry rehearsal 52028209877 and paired rich corpus run 52028209997. Combined code candidate **0c813e1309d6691d6aafa5a1bf6e2c0873304b3f** qualified:
+- [CI 52030787861](https://github.com/itshak/cbvault/actions/runs/52030787861): all 10 jobs passed, including six operating-system/architecture jobs, MSRV/docs, naming guards and fuzz.
+- [Registry rehearsal 52030787868](https://github.com/itshak/cbvault/actions/runs/52030787868): passed, four archives and unpacked consumers, registry-only upstreams. Independently rebuilt locked archives using Rust 1.97.1; every local byte length, SHA-256 and VCS SHA matched the hosted receipt.
+- [Paired benchmark 52030788048](https://github.com/itshak/cbvault/actions/runs/52030788048): both rich-100K x86-64/ARM64 jobs passed; independent recomputation of 12 cells × 15 pairs = 360 measurements confirmed exact output SHA-256 `60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c`, equal bytes and zero failures in every measurement. Worst paired geometric wall increase +0.33% (ARM64 classic positioned), p95 +4.24% (x86-64 modern positioned), median peak RSS +0.14% (ARM64 classic single worker). All within the bounded patch guardrails. No generalized speedup claimed.
+
+Archive SHA-256s for **the qualified code commit 0c813e1 only**:
+- cbvault-format: e820d13469aa1adad5d18b3a9f35f0e72841017fc22c41d98bb6004c7e3464b5
+- cbvault-chess: d1c0a6489b5b18ffbe7e2223cd55371d6737f6d61ca88c660034d79ed805a369
+- cbvault: ec3ea65129fa0fcb7a0391efef0f9a306ed2902e41778312d1d1ff96b82a6a02
+- cbvault-cli: ea46aaffd7f9b1b75a625108eb7745b3c3c06a8d9a82a5df6200ef4563efaee3
+
+This receipt and completed task status are a documentation-only follow-up; no runtime source, manifests, lockfiles, tests or workflow changes. Final release SHA necessarily changes archive VCS metadata, so the release workflow must use the **exact final commit's** successful registry rehearsal; the prior hashes are historical evidence, not final publish checksums. Owner approval and exact final package verification remain separate gates.
