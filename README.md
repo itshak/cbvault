@@ -42,6 +42,11 @@ Unlike a workflow that requires importing an entire collection into a new databa
 
 See [GitHub releases](https://github.com/itshak/cbvault/releases) and [crates.io](https://crates.io/crates/cbvault) for the latest published version. Benchmark claims retain their original version and test context.
 
+### CBVault 0.9.1 — compatibility fixes
+
+- Classic CBH terminal Windows-1252 characters (for example ß and é) are now preserved in metadata, name lookup and PGN ([#27](https://github.com/itshak/cbvault/issues/27)).
+- ChessBase Lichess-download 2CBH games containing the four-byte 0x0028 annotation can be exported without dropping subsequent annotations ([#26](https://github.com/itshak/cbvault/issues/26)). Independently reproduced 89 previously failing games, with all 119 affected-set games now exporting and an additional 71-game control byte-identical. Existing public API and default ChessBase-style output remain unchanged.
+
 ### CBVault 0.9.0 — Mega Database 2027 (2CBH revision 6)
 
 CBVault adds read-only support for **2CBH revision 6** (208-byte `.2cbh` headers and filled-string `0x13` quoted games as shipped in Mega Database 2027), originally contributed by José Antonio Aguilar in [PR #25](https://github.com/itshak/cbvault/pull/25) and completed with maintainer qualification and follow-up fixes on top of CBVault 0.8.0 / PgnVault Core 0.2.0:

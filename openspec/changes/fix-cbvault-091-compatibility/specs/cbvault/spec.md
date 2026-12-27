@@ -16,12 +16,12 @@ and bounded truncation rules SHALL remain intact.
 - **WHEN** a complete UTF-8 name is read
 - **THEN** the name is returned unchanged
 
-### Requirement: Modern annotation compatibility is evidence bounded
+### Requirement: Modern 0x0028 annotation compatibility is evidence bounded
 
 The 2CBA reader SHALL accept a previously unknown annotation kind only
 when its item framing has been independently established. It SHALL never
 infer item boundaries from the enclosing record alone or silently suppress
-an unproven kind.
+an unproven kind. The observed 0x0028 item SHALL consume exactly four payload bytes after its type code and SHALL be preserved as the existing opaque Other representation without inventing PGN output semantics.
 
 #### Scenario: Proven framing followed by supported annotation
 - **GIVEN** an admissible generated fixture for a newly supported item followed by an existing supported annotation
