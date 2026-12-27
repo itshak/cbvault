@@ -350,7 +350,10 @@ fn parse_annotation<'a>(content: &'a [u8], offset: &mut usize, t: u16) -> Result
             Ok(Some(Annotation::Arrows(items)))
         }
         // Other known fixed/variable payloads
-        0x07 | 0x08 | 0x16 | 0x17 | 0x22 | 0x23 | 0x25 => {
+        // 0x28: observed in ChessBase's Lichess download (four payload
+        // bytes). Its framing, not its semantics, is known; keep the bytes
+        // opaque, as ChessBase's own PGN export does not represent the item.
+        0x07 | 0x08 | 0x16 | 0x17 | 0x22 | 0x23 | 0x25 | 0x28 => {
             let data = r.take(4)?;
             Ok(Some(Annotation::Other { code: t, data }))
         }
@@ -609,6 +612,115 @@ mod tests {
         assert!(items.next().is_none());
         assert!(ann.check_positions(5).is_err());
         assert!(ann.try_texts().is_err(), "strict text extraction must not hide unknown annotations");
+    }
+
+    #[test]
+    fn opaque_0x28_is_borrowed_exactly_and_following_items_survive() {
+        for payload in [[0x03, 0, 0xff, 0x7f], [0xff, 0xff, 0xff, 0x7f], [0, 0, 0, 0]] {
+            let mut body = Vec::new();
+            body.extend(GAME_POSITION.to_le_bytes());
+            body.extend(2i32.to_le_bytes());
+            body.extend(0x0028u16.to_le_bytes());
+            body.extend(payload);
+            body.extend(0x03u16.to_le_bytes());
+            body.extend([1u8, 0, 0]);
+            body.extend(0i32.to_le_bytes());
+            body.extend(1i32.to_le_bytes());
+            body.extend(0x02u16.to_le_bytes());
+            body.extend([0u8, 0]);
+            body.extend(1u16.to_le_bytes());
+            body.extend(4i32.to_le_bytes());
+            body.extend(b"next");
+            body.extend(END_MARKER.to_le_bytes());
+            let raw = record_with_tag(ANNOTATION_TAG, body.len() as u32, 0, &body);
+            let ann = Annotations::parse(Path::new("opaque.2cba"), &raw).unwrap();
+            let items: Vec<_> = ann.iter_items().collect::<Result<_>>().unwrap();
+            assert_eq!(items.len(), 3);
+            assert_eq!(items[0].position, GAME_POSITION);
+            assert_eq!(items[0].offset, 8);
+            assert_eq!(items[0].annotation, Annotation::Other { code: 0x28, data: &payload });
+            assert_eq!(ann.annotation_at(8).unwrap(), items[0].annotation);
+            assert_eq!(items[0].annotation.kind(), crate::game::annotations::Kind::Other(0x28));
+            assert_eq!(items[1].offset, 14);
+            assert!(matches!(items[1].annotation, Annotation::Symbols { on_move: 1, .. }));
+            assert_eq!(items[2].position, 0);
+            assert_eq!(ann.try_texts().unwrap(), ["next"]);
+            assert_eq!(ann.check_positions(1).unwrap(), 0);
+        }
+    }
+
+    #[test]
+    fn opaque_0x28_preserves_following_0x27_in_separate_position_block() {
+        // The independently observed two-block Lichess-download shape.
+        // Payload bytes and the later position are synthetic.
+        let payload = [0xab, 0xcd, 0xef, 0x12];
+        let later = [0x6a, 0x42];
+        let mut body = Vec::new();
+        body.extend(GAME_POSITION.to_le_bytes());
+        body.extend(1i32.to_le_bytes());
+        body.extend(0x0028u16.to_le_bytes());
+        body.extend(payload);
+        body.extend(2i32.to_le_bytes());
+        body.extend(1i32.to_le_bytes());
+        body.extend(0x0027u16.to_le_bytes());
+        body.extend(later);
+        body.extend(END_MARKER.to_le_bytes());
+        assert_eq!(body.len(), 30);
+        let raw = record_with_tag(ANNOTATION_TAG, body.len() as u32, 0, &body);
+        let ann = Annotations::parse(Path::new("two-blocks.2cba"), &raw).unwrap();
+        let items: Vec<_> = ann.iter_items().collect::<Result<_>>().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].position, GAME_POSITION);
+        assert_eq!(items[0].offset, 8);
+        assert_eq!(items[0].annotation, Annotation::Other { code: 0x28, data: &payload });
+        assert_eq!(items[1].position, 2);
+        assert_eq!(items[1].offset, 22);
+        assert_eq!(items[1].annotation, Annotation::Other { code: 0x27, data: &later });
+        assert_eq!(ann.annotation_at(22).unwrap(), items[1].annotation);
+        assert_eq!(ann.check_positions(3).unwrap(), 0);
+    }
+
+    #[test]
+    fn malformed_opaque_0x28_is_not_accepted_as_complete() {
+        for n in 0..4 {
+            for terminal in [false, true] {
+                let mut body = Vec::new();
+                body.extend(GAME_POSITION.to_le_bytes());
+                body.extend(1i32.to_le_bytes());
+                body.extend(0x0028u16.to_le_bytes());
+                body.extend(std::iter::repeat_n(0xa5, n));
+                if terminal {
+                    body.extend(END_MARKER.to_le_bytes());
+                }
+                let raw = record_with_tag(ANNOTATION_TAG, body.len() as u32, 0, &body);
+                let ann = Annotations::parse(Path::new("truncated-opaque.2cba"), &raw).unwrap();
+                // The outer frame is valid, but consuming four payload bytes
+                // cannot yield a complete annotation record.
+                assert!(ann.iter_items().collect::<Result<Vec<_>>>().is_err(), "{n} bytes, terminal={terminal}");
+                assert!(ann.try_texts().is_err());
+                if !terminal {
+                    assert!(ann.annotation_at(8).is_err());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_annotation_after_opaque_0x28_is_still_an_error() {
+        let mut body = Vec::new();
+        body.extend(GAME_POSITION.to_le_bytes());
+        body.extend(2i32.to_le_bytes());
+        body.extend(0x0028u16.to_le_bytes());
+        body.extend([0u8; 4]);
+        body.extend(0x7272u16.to_le_bytes());
+        body.extend(END_MARKER.to_le_bytes());
+        let raw = record_with_tag(ANNOTATION_TAG, body.len() as u32, 0, &body);
+        let ann = Annotations::parse(Path::new("unknown-after-opaque.2cba"), &raw).unwrap();
+        let mut items = ann.iter_items();
+        assert!(items.next().unwrap().is_ok());
+        assert!(items.next().unwrap().unwrap_err().to_string().contains("0x7272"));
+        assert_eq!(items.stopped_at, Some((GAME_POSITION, 0x7272)));
+        assert!(items.next().is_none());
     }
 
     #[test]
