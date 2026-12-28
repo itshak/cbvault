@@ -2,6 +2,7 @@
 //! Construct expressions with ChessDB; use NativeQuerySession to scan source
 //! records, page results and collect attributed witnesses.
 
+mod manoeuvre;
 mod material_parse;
 pub(crate) mod names;
 pub(crate) mod native;
@@ -12,6 +13,9 @@ pub use chessdb::metadata::{DateRange, EcoCode, EcoRange, Ending, PartialDate, T
 pub use chessdb::parse::{ParseError, parse_fragment, parse_range};
 pub use chessdb::query as contracts;
 pub use chessdb::{Fragment, GameId, Man, MoveNumbering, OccurrenceRef};
+pub use manoeuvre::{
+    MAX_ORDERED_STEPS, MAX_UNORDERED_STEPS, Manoeuvre, ManoeuvreStep, StepCapture, StepPromotion, parse_manoeuvre,
+};
 pub use material_parse::{parse_material_side, parse_pawn_flags};
 pub use native::{DatabaseFactory, NativeCapabilities, NativeQueryError, NativeQuerySession};
 pub use text::TextMatch;

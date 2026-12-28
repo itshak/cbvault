@@ -97,6 +97,37 @@ fn annotations(criterion: &mut Criterion) {
     group.finish();
 }
 
+/// The "Manoeuvres" page over the replay fixture, on one thread.
+fn manoeuvres(criterion: &mut Criterion) {
+    use cbvault::query::{Manoeuvre, NativeQuerySession, contracts as q, parse_manoeuvre};
+    if std::env::var_os("CBVAULT_QUERY_REPORT").is_some() {
+        return;
+    }
+    let temp = build();
+    let db = Database::open(temp.base()).expect("the fixture set");
+    let session = NativeQuerySession::new(&db).expect("a session");
+    let context = cbvault::bridge::SearchContext::new(1).expect("a context");
+    let every = q::Query::new(q::Expr::True);
+    let mut group = criterion.benchmark_group("query_manoeuvre");
+    group.throughput(Throughput::Elements(u64::from(GAMES)));
+    // None occurs, so every main line is read to its end.
+    for (name, steps, ordered) in [
+        ("ordered", "wN????; bN????; wK??a8", true),
+        ("any_order", "wN????; bN????; wK??a8", false),
+        ("mate", "a?????#; wK??a8", true),
+    ] {
+        let mut m = Manoeuvre::new(parse_manoeuvre(steps).expect("steps"));
+        m.ordered = ordered;
+        group.bench_function(format!("{name}_1_thread"), |b| {
+            b.iter(|| {
+                let found = session.search_manoeuvre(&every, &m, &context, 1, 0, None, q::Cancellation::default());
+                std::hint::black_box(found.expect("a search").1.matches)
+            })
+        });
+    }
+    group.finish();
+}
+
 /// [`GAMES`] games of 1.e4, each with an English text after the move (every
 /// third one says "dramatically", the others "a dramatic finish"), a `!` and a
 /// coloured square or, on odd games, an arrow.
@@ -249,5 +280,5 @@ fn report(_criterion: &mut Criterion) {
     }
 }
 
-criterion_group!(benches, fixture, annotations, report);
+criterion_group!(benches, fixture, annotations, manoeuvres, report);
 criterion_main!(benches);

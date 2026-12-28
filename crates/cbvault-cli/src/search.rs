@@ -15,6 +15,7 @@ use q::{Eligibility, Expr, Field, MetadataAtom, RatingRelation, RecordAtom, Scor
 
 use crate::annotations::AnnotationArgs;
 use crate::json_str;
+use crate::manoeuvres::ManoeuvreArgs;
 
 pub(crate) const USAGE: &str = "usage:
   cbvault search <db> [criteria] [--from ID] [--to ID] [--threads N] [--limit N] [--pgn OUT] [--json] [--ids-only] [--no-mmap]
@@ -419,6 +420,8 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
     let mut ids_only = false;
     let mut read_mode = ReadMode::from_environment();
     let mut elo_mode = None;
+    let mut manoeuvre = ManoeuvreArgs::default();
+    let mut include_variations = false;
 
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} requires a value"));
@@ -538,7 +541,12 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             "--whole-word" => query.annotations.whole_word(),
             "--symbols" => query.annotations.symbols(&value("--symbols")?)?,
             "--annotations" => query.annotations.boxes(&value("--annotations")?)?,
-            "--include-variations" => position(&mut query).include_variations = true,
+            "--manoeuvre" => manoeuvre.steps(value("--manoeuvre")?)?,
+            "--manoeuvre-moves" => manoeuvre.window(&value("--manoeuvre-moves")?)?,
+            "--manoeuvre-length" => manoeuvre.length(&value("--manoeuvre-length")?)?,
+            "--manoeuvre-any-order" => manoeuvre.any_order(),
+            "--manoeuvre-mirror" => manoeuvre.mirror(),
+            "--include-variations" => include_variations = true,
             "--sacrifice" => position(&mut query).sacrifice = true,
             "--from" => first = value("--from")?.parse()?,
             "--to" => last = value("--to")?.parse()?,
@@ -553,6 +561,14 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             _ => return Err(USAGE.into()),
         }
     }
+    // With a manoeuvre the flag does not by itself ask for a position.
+    if include_variations && (query.position.is_some() || !manoeuvre.is_given()) {
+        position(&mut query).include_variations = true;
+    }
+    if manoeuvre.is_given() && numbering == Some(MoveNumbering::Relative) {
+        return Err("--move-numbering relative is not supported with --manoeuvre".into());
+    }
+    let manoeuvre = manoeuvre.compile(include_variations)?;
     if let Some(numbering) = numbering {
         if let Some(p) = &mut query.position {
             p.numbering = numbering;
@@ -580,8 +596,11 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
     let context = cbvault::bridge::SearchContext::new(threads)?;
     let session = NativeQuerySession::new(&db)?;
     let retain = (pgn.is_none() && limit != 0).then_some(limit);
-    let (ids, diagnostics) =
-        session.search_range_u32(&query, &context, first, last, retain, q::Cancellation::default())?;
+    let cancel = q::Cancellation::default();
+    let (ids, diagnostics) = match &manoeuvre {
+        Some(m) => session.search_manoeuvre(&query, m, &context, first, last, retain, cancel)?,
+        None => session.search_range_u32(&query, &context, first, last, retain, cancel)?,
+    };
     let count = diagnostics.matches;
     let last = if last == 0 { db.records() } else { last.min(db.records()) };
     let records = if first.max(1) <= last { u64::from(last - first.max(1) + 1) } else { 0 };
