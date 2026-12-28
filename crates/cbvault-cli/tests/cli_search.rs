@@ -506,6 +506,8 @@ fn manoeuvre_options_reach_the_query() {
     // 1...e5 leads to a position of move 2.
     assert_eq!(ids(&t, &["--manoeuvre", "bPe7e5", "--manoeuvre-moves", "2-2"]), "1,2,3");
     assert_eq!(ids(&t, &["--manoeuvre", "bPe7e5", "--manoeuvre-moves", "0-1"]), "");
+    // The letters of the "Tactics" boxes; 1.e4 is none of them.
+    assert_eq!(ids(&t, &["--manoeuvre", "wPe2e4!pinfrk"]), "");
     // The flag alone does not add a "Position" page.
     assert_eq!(ids(&t, &["--manoeuvre", "wPe2e4", "--include-variations"]), "1,2,3");
     assert_eq!(ids(&t, &["--manoeuvre", "wPe2e4", "--look-for", "Pe4 pe5"]), "1,2,3");
@@ -513,6 +515,7 @@ fn manoeuvre_options_reach_the_query() {
     for (args, reason) in [
         (&["--manoeuvre", ""][..], "Invalid"),
         (&["--manoeuvre", "wNg5"][..], "Invalid"),
+        (&["--manoeuvre", "wPe2e4fork"][..], "Invalid"),
         (&["--manoeuvre", "wPe2e4", "--manoeuvre", "bPe7e5"][..], "Invalid"),
         (&["--manoeuvre-mirror"][..], "Invalid"),
         (&["--manoeuvre-moves", "5-10"][..], "Invalid"),
@@ -532,4 +535,8 @@ fn manoeuvre_options_reach_the_query() {
     }
     let help = Command::new(env!("CARGO_BIN_EXE_cbvault")).args(["search", "--help", "manoeuvres"]).output().unwrap();
     assert!(String::from_utf8_lossy(&help.stdout).contains("--manoeuvre-any-order"));
+    let help = String::from_utf8_lossy(&help.stdout);
+    for (_, letters) in cbvault::query::Themes::ALL {
+        assert!(help.contains(&format!("{letters} ")), "{letters}");
+    }
 }

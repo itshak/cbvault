@@ -5,11 +5,20 @@ use cbvault::query::{Manoeuvre, contracts as q, parse_manoeuvre};
 pub(crate) const USAGE: &str = "manoeuvres (the \"Manoeuvres\" page; replays the games kept by the other pages):
   --manoeuvre STEPS                     moves separated by ; in the notation of ChessBase's list,
                                         e.g. \"wB??h7xP+; bKg8h7xB; wN??g5\"
-      a step is [~]SIDE PIECE FROM TO [xPIECE] [=PIECE] [+ | ++ | # | $]
+      a step is [~]SIDE PIECE FROM TO [xPIECE] [=PIECE] [BOXES]
       SIDE is w, b or a (either); PIECE is one of KQRBNP or ? (any); each character
       of a square may be ? or - (any), so ?3?3 is any move along the third rank;
-      x? any capture, x0 no capture; =? any promotion; + check (mate too),
-      ++ double check, # mate, $ stalemate; castling is the king's move, wKe1g1;
+      x? any capture, x0 no capture; =? any promotion; castling is the king's
+      move, wKe1g1;
+      BOXES is any of + check (mate too), ++ double check, # mate, $ stalemate,
+      ! sacrifice: the exchange on the square loses a pawn or more, and themes,
+      of which one is enough, by CBVault's own definitions:
+        pin  pin                  frk  double attack       skw  skewer
+        dis  discovered attack    rmv  remove defender     ovr  overworked piece
+        dfl  deflection           dec  decoy               trp  trapped piece
+        zwz  zwischenzug          bkr  back rank           clr  clearance
+        prm  promotion            dem  demolition          ray  x-ray attack
+        soh  loses material (the exchange or more)
       ~ the move does not follow within the length (only as the second of two
       ordered steps, without --manoeuvre-moves)
   --manoeuvre-moves N-M                 every step lies in these moves (default 0-200); a move

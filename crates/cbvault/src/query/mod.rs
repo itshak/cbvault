@@ -6,6 +6,7 @@ mod manoeuvre;
 mod material_parse;
 pub(crate) mod names;
 pub(crate) mod native;
+mod tactics;
 mod text;
 
 pub use chessdb::material::{Count, MaterialCondition, PawnFlags, SideMaterial};
@@ -18,4 +19,5 @@ pub use manoeuvre::{
 };
 pub use material_parse::{parse_material_side, parse_pawn_flags};
 pub use native::{DatabaseFactory, NativeCapabilities, NativeQueryError, NativeQuerySession};
+pub use tactics::{Themes, move_themes};
 pub use text::TextMatch;

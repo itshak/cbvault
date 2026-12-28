@@ -3,7 +3,9 @@
 //! game trees against a slow verifier written from the definition.
 
 use cbvault::bridge::{Database, SearchContext};
-use cbvault::query::{Manoeuvre, NativeQueryError, NativeQuerySession, contracts as q, parse_manoeuvre};
+use cbvault::query::{
+    Manoeuvre, NativeQueryError, NativeQuerySession, Themes, contracts as q, move_themes, parse_manoeuvre,
+};
 use cbvault_fixtures::classic::{self, Builder, Tok};
 use cbvault_fixtures::{TempDb, twocbh};
 use gigachess::{Board, Color, Move, Role, Square};
@@ -260,9 +262,12 @@ struct Played {
     checkers: u32,
     stuck: bool,
     number: u32,
+    /// The square a man was taken on.
+    taken_on: Option<Square>,
+    themes: Themes,
 }
 
-fn played(before: &Board, mv: Move) -> (String, Played, Board) {
+fn played(before: &Board, mv: Move, previous: Option<&Played>) -> (String, Played, Board) {
     let mut after = *before;
     after.play(mv).expect("a legal move");
     let side = before.turn();
@@ -296,6 +301,13 @@ fn played(before: &Board, mv: Move) -> (String, Played, Board) {
         checkers: after.checkers_bb().count_ones(),
         stuck: after.legal_moves().is_empty(),
         number: u32::from(after.fullmove_number()),
+        taken_on: captured.map(|_| mv.to()),
+        themes: move_themes(
+            before,
+            mv,
+            previous.and_then(|p| p.taken_on),
+            Themes::ALL.iter().fold(Themes::NONE, |all, &(theme, _)| all.union(theme)),
+        ),
     };
     (token, fact, after)
 }
@@ -315,7 +327,7 @@ fn tree(
     for left in (0..left).rev() {
         let Some(mv) = r.mv(&board) else { break };
         let other = if nested < 3 && r.below(8) == 0 { r.mv(&board).filter(|&o| o != mv) } else { None };
-        let (token, fact, after) = played(&board, mv);
+        let (token, fact, after) = played(&board, mv, line.last());
         let mut main = line.clone();
         main.push(fact);
         let Some(other) = other else {
@@ -326,7 +338,7 @@ fn tree(
         text.extend(["(".to_owned(), token]);
         tree(r, &after, left, nested + 1, &main, text, lines);
         text.push(")".to_owned());
-        let (token, fact, after) = played(&board, other);
+        let (token, fact, after) = played(&board, other, line.last());
         line.push(fact);
         text.push(token);
         let left = r.below(8);
@@ -341,6 +353,8 @@ fn step_holds(step: &str, m: &Played) -> bool {
     let joker = |p: char, v: char| p == '?' || p == '-' || p == v;
     let squares: Vec<char> = m.from.chars().chain(m.to.chars()).collect();
     let mut rest = &c[6..];
+    // Of the themes one is enough, a sacrifice is asked for by itself.
+    let (mut themes, mut shown) = (0, 0);
     let mut ok = (c[0] == 'a' || c[0] == if m.side == Color::White { 'w' } else { 'b' })
         && joker(c[1], m.piece.char_upper())
         && (0..4).all(|i| joker(c[2 + i], squares[i]));
@@ -352,17 +366,24 @@ fn step_holds(step: &str, m: &Played) -> bool {
                 rest = &tail[1..];
                 if wanted == '0' { got.is_none() } else { got.is_some_and(|r| joker(wanted, r.char_upper())) }
             }
-            '+' if tail == ['+'] => {
-                rest = &[];
+            '+' if tail.first() == Some(&'+') => {
+                rest = &tail[1..];
                 m.checkers > 1
             }
             '+' => m.checkers > 0,
             '#' => m.checkers > 0 && m.stuck,
             '$' => m.checkers == 0 && m.stuck,
-            other => panic!("{other}"),
+            '!' => m.themes.contains(Themes::SACRIFICE),
+            letter => {
+                rest = &tail[2..];
+                let letters: String = [*letter, tail[0], tail[1]].into_iter().collect();
+                let theme = Themes::ALL.iter().find(|(_, name)| *name == letters).expect("a theme").0;
+                (themes, shown) = (themes + 1, shown + u32::from(m.themes.contains(theme)));
+                true
+            }
         };
     }
-    ok
+    ok && (themes == 0 || shown > 0)
 }
 
 /// The step for the other side: colours and ranks exchanged, as text.
@@ -435,6 +456,13 @@ fn random_step(r: &mut Random, line: &[Played]) -> String {
             (1, _) => "+",
             _ => "++",
         });
+    }
+    // Up to two of the letters, half the time those of the move itself.
+    for _ in 0..r.below(3) {
+        let (theme, letters) = Themes::ALL[r.below(Themes::ALL.len())];
+        if !step.contains(letters) && (m.themes.contains(theme) || r.below(2) == 0) {
+            step.push_str(letters);
+        }
     }
     step
 }

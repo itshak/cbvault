@@ -163,7 +163,7 @@ AttackQuery { piece: (Color, Role), square: Option<Square>,
   search checks it ❓.
 - Window: the main line, plus variations with "Include lines".
 
-### Manoeuvres: core ✅ done (`search-manoeuvres`), the rest 🔜 planned
+### Manoeuvres: ✅ done (`search-manoeuvres`, `search-manoeuvre-tactics`)
 
 #### The core
 
@@ -178,31 +178,32 @@ a ChessDB proposal, which must also decide how to express Not per step.
 | Check, Double check, Mate, Stalemate | ✅ From `checkers_bb` and `legal_moves`, computed only when asked |
 | Capture, Promotion (and of or to what) | ✅ |
 | Not in other places, or with a move window | ❓ Refused until measured |
-| Sacrifice / Loses material | 🔜* The material swing (P1 N3 B3 R5 Q9) across the window |
+| Sacrifice / Loses material | ✅* The exchange on the destination (P1 N3 B3 R5 Q9) loses at least one pawn / two |
 | Win, Only move | ⛔ They need an engine evaluation |
 
 #### Tactics motifs (explicit definitions)
 
-Each box becomes a move predicate with a documented classical definition:
+✅* Each box is a move predicate with a documented classical definition, stated in
+full, with its measured distance to ChessBase, in
+[search.md](search.md#the-tactics-boxes). In short:
 
-| Motif | Definition (draft) |
+| Motif | Definition |
 |---|---|
-| Pin / Skewer | A line through a less / more valuable man to a target behind it |
+| Pin / Skewer | A line through a less / more valuable man to a target behind it; also a move a pinned man cannot answer |
 | Double attack | The moved man attacks two targets that are more valuable or undefended |
 | Discovered attack | The move opens a line of attack for another man |
-| X-ray attack | An attack through an enemy man along a line |
-| Back rank | Mate or a mating threat on the last rank, with the king hemmed in by its own pawns |
-| Promotion | A promotion is part of the combination |
+| X-ray attack | Support along a line through the enemy man that could take |
+| Back rank | Mate along the king's first rank, now or if the moved man is taken |
+| Promotion | A promotion, now or against any reply |
 | Trapped piece | An attacked piece with no safe square (by SEE) |
 | Remove defender, Deflection, Decoy, Overworked piece | A capture or check that removes, lures or overloads the only defender of a target |
 | Zwischenzug | The move skips an available recapture for a check or a bigger threat |
 | Clearance | A man leaves a square or line that another man uses next |
 | Demolition | A sacrifice on the king's pawn shelter |
-| Loses material | Negative SEE for the move |
+| Loses material | The exchange or more is lost on the destination |
 
-All motifs are 🔜*. They need SEE and pin / x-ray helpers in **gigachess**,
-which is the only chess core allowed (CONTRIBUTING rule 3). A separate
-gigachess PR is proposed.
+GigaChess 0.6 supplies the exchange evaluation, pins and x-rays they need. Most
+motifs also require that the move wins material within three plies.
 
 ### Strategy: 🔜 planned, partly
 
@@ -288,7 +289,7 @@ with N to calibrate ❓.
 | 2 | `search-medals` | Reuses the annotation stage |
 | 3 | `search-attacks` | Static predicate; the attack helpers serve the tactics later |
 | 4 | `search-manoeuvres` | Builds the move events, where the API shape matters most |
-| 5 | `search-manoeuvre-tactics` | Needs the gigachess SEE and pin helpers |
+| 5 | `search-manoeuvre-tactics` | ✅ Uses the SEE and pin helpers of GigaChess 0.6 |
 | 6 | `search-strategy` | Reuses the shared canonical pawn geometry |
 | 7 | `search-repertoire` | Independent; needs a repertoire database |
 
@@ -300,6 +301,6 @@ with N to calibrate ❓.
    branch, or wait for its merge?
 3. **Explicit definitions:** are explicit, documented definitions acceptable
    for the geometric tactics and strategy boxes?
-4. **gigachess:** can SEE and pin / x-ray helpers be added there?
+4. **gigachess:** answered: 0.6 has SEE and pin / x-ray helpers.
 5. **ChessBase's criteria:** is there any way to discover the criteria behind
    the opaque boxes, beyond exact membership and independently verified witnesses?
