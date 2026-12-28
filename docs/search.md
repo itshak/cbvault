@@ -287,6 +287,74 @@ the same snapshot.
 - Training and Any text differ by six records (0.3%), which supports AND for
   ticked boxes.
 
+## The "Manoeuvres" page
+
+`NativeQuerySession::search_manoeuvre` takes a `Manoeuvre` next to the
+canonical query: the query runs first, and only the records it keeps are
+replayed for the manoeuvre. ChessDB 0.5 publishes the vocabulary of move
+sequences (`chessdb::events`) but no predicate a query could hold, so the
+search is a native CBVault stage and `capabilities()` does not announce it.
+`cbvault search` builds it from these options (`search --help manoeuvres`):
+
+| Dialog box | `cbvault search` | Meaning |
+|---|---|---|
+| The list of moves | `--manoeuvre "STEP; STEP"` | Notation below |
+| Moves | `--manoeuvre-moves N-M` (0-200) | Every step lies in the window |
+| Length | `--manoeuvre-length N` (6) | At most N plies from the first step to the last |
+| Check move order | on; `--manoeuvre-any-order` | In the order given, or in any order with a move for each step |
+| Mirror | `--manoeuvre-mirror` | Also with colours and ranks exchanged: `wNg1f3` and `bNg8f6` |
+| Include lines in search | `--include-variations` | Also each variation, as one line from the start of the game without the moves it replaces |
+
+A step is `[~]SIDE PIECE FROM TO [xPIECE] [=PIECE] [SUFFIX]`, the notation
+ChessBase shows in its own list:
+
+- side `w`, `b` or `a` (either); piece `K Q R B N P` or `?`;
+- each character of a square may be `?` or `-`: `wB??h7`, `?3?3`;
+- `xP` captures a pawn (en passant too), `x?` anything, `x0` nothing;
+- `=Q` promotes to a queen, `=?` to anything;
+- `+` check, mate included; `#` mate. `++` double check and `$` stalemate are
+  CBVault's own symbols: ChessBase's were not observed;
+- `~` (Not) negates that step only: the step before it occurs, and no such
+  move follows within the length, or before the game ends;
+- castling is the king's move, `wKe1g1`.
+
+A move has the number of the position it leads to, as in ChessBase: 4.Nf3 is
+move 4 and 4...h6 is move 5. Null moves count as plies and match no step.
+
+Refused as unsupported (exit 1): *Win* (`^`) and *Only move* (`:`), which are
+engine evaluations, and *Not* in any place but the second of two ordered
+steps or with a narrower window, which were not measured. Limits: 16 ordered
+or 8 unordered steps. *Sacrifice*, *Loses material* and the tactical motifs are not
+implemented.
+
+### Contributor measurements (ChessBase '27)
+
+The rules were settled with 31 invented games, each built to separate two or more
+readings of a box. The same games are fixtures in
+`crates/cbvault/tests/query_manoeuvre.rs`, with the memberships below; no
+totals over a licensed database were compared.
+
+| Search | ChessBase found | Settles |
+|---|---|---|
+| `wP????=N; ~b?????xN` | only the games without the recapture and with the promotion | Not negates its step, not the game |
+| `bPh7h6; wNg1f3`, moves 5-10, length 3 | three games of seven | Length is the distance in plies |
+| the same, moves 8-10 and 4-7 | none; three | Both the first and the last step obey the window |
+| `bPh7h6`, moves 4-10 | 3...h6 but not 10...h6 | The number is that of the position after the move |
+| `wKe1g1`, Mirror | both sides' short castling, not the one in a variation | King destination; Mirror; Include lines |
+| `wQ??f7; w?????+`, any order | three games | Any order; check includes mate |
+| `wQ??f7; w?????#`, any order | one game, not the one where Qf7 itself mates | One move never serves two steps |
+
+### Verification and speed (contributor, Mega Database 2027)
+
+- On 6,000 consecutive games, ten manoeuvres covering every kind of condition
+  except stalemate, Not and Mirror returned the same ordered ids as an independent
+  python-chess program reading the exported PGN.
+- On the whole database (12,603,309 games replayed, warm, one run each),
+  `wB??h7xP+; bKg8h7xB; wN??g5` took 6.3 s and other manoeuvres 5.8 to 7.6 s,
+  against 4.5 s for a Position search; with `--elo 2700-`, 0.3 s.
+- The Position search itself is unchanged: 4.48-4.55 s against 4.51-4.54 s for
+  0.9.1, in three alternating pairs with the same matches.
+
 ## How it runs
 
 1. **Name fields are cached lazily.** Canonical readers populate compact folded fields once per database/name table. Both player lines, annotator (native) and any text share the player scan. Cancelled builds are not published; no lock is held during I/O.

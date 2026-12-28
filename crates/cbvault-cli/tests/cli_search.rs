@@ -491,3 +491,45 @@ fn legacy_error_usage_remains_byte_identical_to_help() {
         assert_eq!(error, format!("error: {prefix}{usage}"));
     }
 }
+
+#[test]
+fn manoeuvre_options_reach_the_query() {
+    // 1.e4 e5 in all three games; the moves decide, the players narrow.
+    let t = db("cli_search_manoeuvres");
+    assert_eq!(ids(&t, &["--manoeuvre", "wPe2e4; bPe7e5"]), "1,2,3");
+    assert_eq!(ids(&t, &["--manoeuvre", "bPe7e5; wPe2e4"]), "");
+    assert_eq!(ids(&t, &["--manoeuvre", "bPe7e5; wPe2e4", "--manoeuvre-any-order"]), "1,2,3");
+    assert_eq!(ids(&t, &["--manoeuvre", "wPe2e4", "--white", "Carlsen"]), "3");
+    assert_eq!(ids(&t, &["--manoeuvre", "wPe7e5"]), "");
+    assert_eq!(ids(&t, &["--manoeuvre", "wPe7e5x0; bPe2e4", "--manoeuvre-any-order"]), "");
+    assert_eq!(ids(&t, &["--manoeuvre", "wPe2e4; bPe7e5", "--manoeuvre-length", "1", "--manoeuvre-mirror"]), "1,2,3");
+    // 1...e5 leads to a position of move 2.
+    assert_eq!(ids(&t, &["--manoeuvre", "bPe7e5", "--manoeuvre-moves", "2-2"]), "1,2,3");
+    assert_eq!(ids(&t, &["--manoeuvre", "bPe7e5", "--manoeuvre-moves", "0-1"]), "");
+    // The flag alone does not add a "Position" page.
+    assert_eq!(ids(&t, &["--manoeuvre", "wPe2e4", "--include-variations"]), "1,2,3");
+    assert_eq!(ids(&t, &["--manoeuvre", "wPe2e4", "--look-for", "Pe4 pe5"]), "1,2,3");
+    assert_eq!(ids(&t, &["--manoeuvre", "wPe2e4", "--look-for", "Pd4"]), "");
+    for (args, reason) in [
+        (&["--manoeuvre", ""][..], "Invalid"),
+        (&["--manoeuvre", "wNg5"][..], "Invalid"),
+        (&["--manoeuvre", "wPe2e4", "--manoeuvre", "bPe7e5"][..], "Invalid"),
+        (&["--manoeuvre-mirror"][..], "Invalid"),
+        (&["--manoeuvre-moves", "5-10"][..], "Invalid"),
+        (&["--manoeuvre", "wPe2e4", "--manoeuvre-moves", "9"][..], "Invalid"),
+        (&["--manoeuvre", "wPe2e4", "--manoeuvre-moves", "9-2"][..], "Invalid"),
+        (&["--manoeuvre", "wPe2e4", "--manoeuvre-length", "x"][..], "Invalid"),
+        (&["--manoeuvre", "wNb1a3^"][..], "Unsupported"),
+        (&["--manoeuvre", "bK??e8:"][..], "Unsupported"),
+        (&["--manoeuvre", "~wPe2e4"][..], "Unsupported"),
+        (&["--manoeuvre", "wPe2e4", "--text"][..], "Unsupported"),
+        (&["--manoeuvre", "wPe2e4", "--move-numbering", "relative"][..], "not supported"),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_cbvault")).arg("search").arg(t.base()).args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains(reason), "{args:?}: {:?}", out.stderr);
+    }
+    let help = Command::new(env!("CARGO_BIN_EXE_cbvault")).args(["search", "--help", "manoeuvres"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&help.stdout).contains("--manoeuvre-any-order"));
+}

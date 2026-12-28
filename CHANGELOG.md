@@ -1,3 +1,8 @@
+## [Unreleased]
+
+### Added
+- **Manoeuvres page search**: `cbvault search --manoeuvre "wB??h7xP+; bKg8h7xB; wN??g5"` finds games by a sequence of moves in the notation of ChessBase's own list, with a move window, a length in plies, any order, mirror, a trailing negated step and variations; `search --help manoeuvres` lists the options. In the library, `NativeQuerySession::search_manoeuvre` with `Manoeuvre`, `ManoeuvreStep` and `parse_manoeuvre`. Boxes that need an engine, and combinations whose meaning is not established, are refused as unsupported. `search --help` and existing searches are unchanged.
+
 ## [0.9.1]
 
 ### Fixed

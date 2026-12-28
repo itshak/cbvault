@@ -14,7 +14,7 @@ This document tracks, page by page:
 - For users: [search-guide.md](search-guide.md).
 - Semantics, API and measurements of what is done: [search.md](search.md).
 
-**Status (0.6):** Game data, Position and Material have qualified native implementations. The shared ChessDB 0.4 typed contract and CBVault native annotation inventory, predicates and borrowed visitors are available in the 0.6 release source. The Annotations page is mapped in `cbvault search` (Unreleased, `search-annotations`); the other pages remain future work. Use the [public contract](public-contract-0.6.md) and [migration guide](release-0.6.md); a roadmap proposal is not a supported API.
+**Status (0.6):** Game data, Position and Material have qualified native implementations. The shared ChessDB 0.4 typed contract and CBVault native annotation inventory, predicates and borrowed visitors are available in the 0.6 release source. The Annotations page is mapped in `cbvault search` (`search-annotations`), and the core of the Manoeuvres page is implemented (Unreleased, `search-manoeuvres`); the other pages remain future work. Use the [public contract](public-contract-0.6.md) and [migration guide](release-0.6.md); a roadmap proposal is not a supported API.
 
 ## How we decide what a box means
 
@@ -163,40 +163,21 @@ AttackQuery { piece: (Color, Role), square: Option<Square>,
   search checks it ❓.
 - Window: the main line, plus variations with "Include lines".
 
-### Manoeuvres: 🔜 planned
+### Manoeuvres: core ✅ done (`search-manoeuvres`), the rest 🔜 planned
 
-#### The core (deterministic)
+#### The core
 
-**Query shape:**
-
-```text
-ManoeuvreQuery { steps: Vec<Step>, not, check_move_order, mirror,
-                 first_move, last_move, length }      // dialog defaults 0, 200, 6
-Step { side: White | Black | Any, piece: Option<Role>,
-       from: SquareMask, to: SquareMask,               // "?" per character
-       capture: Any | Nothing | Role, promotion: Option<Option<Role>>,
-       check, double_check, mate, stalemate }
-```
-
-**Wildcards:** ChessBase's per-character `?` (`??h7`: any square to h7;
-`?3?3`: any move along the 3rd rank) compiles to a 64-bit square mask.
-
-**Matching, allocation-free:**
-- Each ply computes the mask of the steps it satisfies (at most 16 steps).
-- A ring buffer keeps the last `length` plies.
-- **Check move order:** the steps must appear in order inside the window.
-- **Without order:** each step needs a distinct ply. This is a small bitmask
-  dynamic program, cheap because there are few steps.
-- **Not:** negates the game's result.
-- **Mirror (g1 = g8):** also tries the colour-mirrored steps.
-
-**CLI:** ChessBase 15's expert notation, e.g. `--manoeuvre "wB??-h7xP+"`,
-with steps separated by `;`.
+Steps, Moves, Length, Check move order, Mirror, Include lines and Not per
+step, with the semantics measured in ChessBase: see
+[search.md](search.md#the-manoeuvres-page). It is a native stage next to the
+query (`NativeQuerySession::search_manoeuvre`). A shared predicate is left to
+a ChessDB proposal, which must also decide how to express Not per step.
 
 | Box | Plan |
 |---|---|
-| Check, Double check, Mate, Stalemate | 🔜 From `checkers_bb` and `legal_moves`, computed only when asked |
-| Promotion (and to what) | 🔜 |
+| Check, Double check, Mate, Stalemate | ✅ From `checkers_bb` and `legal_moves`, computed only when asked |
+| Capture, Promotion (and of or to what) | ✅ |
+| Not in other places, or with a move window | ❓ Refused until measured |
 | Sacrifice / Loses material | 🔜* The material swing (P1 N3 B3 R5 Q9) across the window |
 | Win, Only move | ⛔ They need an engine evaluation |
 

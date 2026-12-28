@@ -5,6 +5,7 @@
 
 mod annotations;
 mod book;
+mod manoeuvres;
 mod search;
 
 use std::io::Write;
@@ -78,13 +79,17 @@ fn main() -> ExitCode {
             let args: Vec<String> = args.collect();
             if args.iter().any(|a| a == "--help" || a == "-h") {
                 // `search --help` stays byte-identical to the 0.6 contract; the
-                // "Annotations" page has its own topic: `search --help annotations`.
-                if matches!(args.as_slice(), [flag, topic] if (flag == "--help" || flag == "-h") && topic == "annotations")
-                {
-                    println!("{}", annotations::USAGE);
-                } else {
-                    println!("{}", search::USAGE);
-                }
+                // later pages have their own topics: `search --help annotations`.
+                let topic = match args.as_slice() {
+                    [flag, topic] if flag == "--help" || flag == "-h" => topic.as_str(),
+                    _ => "",
+                };
+                let usage = match topic {
+                    "annotations" => annotations::USAGE,
+                    "manoeuvres" => manoeuvres::USAGE,
+                    _ => search::USAGE,
+                };
+                println!("{usage}");
                 return ExitCode::SUCCESS;
             }
             search::run(args.into_iter())

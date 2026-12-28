@@ -9,7 +9,7 @@ page by page. If you know where a box is in ChessBase, you can find its
   measurements are in [search.md](search.md).
 - What is done and what is planned: see [search-roadmap.md](search-roadmap.md).
 
-**0.6 documentation:** Game data, Position and Material are available in the 0.6 release source. The shared native Rust API also supports qualified stored-annotation predicates, and `cbvault search` maps the Annotations page onto them (Unreleased). Use the matching release and capability discovery. Other pages remain roadmap items.
+**0.6 documentation:** Game data, Position and Material are available in the 0.6 release source. The shared native Rust API also supports qualified stored-annotation predicates, and `cbvault search` maps the Annotations page onto them. The Manoeuvres page is available without its tactical boxes (Unreleased). Use the matching release and capability discovery. Other pages remain roadmap items.
 
 ## Contents
 
@@ -18,6 +18,7 @@ page by page. If you know where a box is in ChessBase, you can find its
 - [Position page](#position-page)
 - [Material page](#material-page)
 - [Annotations page](#annotations-page)
+- [Manoeuvres page](#manoeuvres-page)
 - [Combining pages](#combining-pages)
 - [Pages and boxes not available yet](#pages-and-boxes-not-available-yet)
 - [Differences from ChessBase you may notice](#differences-from-chessbase-you-may-notice)
@@ -237,6 +238,32 @@ cbvault search db.2cbh --annotations training,any-text
 `cbvault search --help annotations`. Critical positions by phase, Variations,
 Position, 960 and Deleted are refused.
 
+## Manoeuvres page
+
+Finds games in which a sequence of moves was played, not necessarily one right
+after the other.
+
+```bash
+# The Greek gift: Bxh7+, the king takes, a knight reaches g5.
+cbvault search db.2cbh --manoeuvre "wB??h7xP+; bKg8h7xB; wN??g5"
+
+# The knight's walk f3-e1-c2-e3-d5, within 20 plies, between moves 5 and 50.
+cbvault search db.2cbh --manoeuvre "wNf3e1; wNe1c2; wNc2e3; wNe3d5" --manoeuvre-length 20 --manoeuvre-moves 5-50
+
+# A queen on the g-file and a bishop on h6, in either order, by either side.
+cbvault search db.2cbh --manoeuvre "wQ??g?; wB??h6" --manoeuvre-any-order --manoeuvre-mirror
+
+# White promotes to a knight and Black does not take a knight in the next 6 plies.
+cbvault search db.2cbh --manoeuvre "wP????=N; ~b?????xN"
+```
+
+Each step is the side (`w`, `b`, or `a` for either), the piece, the square it
+leaves and the square it reaches; `?` stands for anything. Then, if wanted,
+the captured piece (`xP`), the promotion (`=Q`) and a sign: `+` check, `#` mate.
+`--manoeuvre-length` is counted in plies (half-moves) from the first step to
+the last, 6 by default. The full notation is in
+`cbvault search --help manoeuvres`.
+
 ## Combining pages
 
 All pages can be used together. Each page keeps its own move window, and all
@@ -258,7 +285,8 @@ cbvault search db.2cbh --year 2020- --elo 2700- --elo-mode both \
 |---|---|
 | Annotations: critical position by phase, Variations, Position, 960, Deleted | Refused: the shared contract cannot express them |
 | **Medals** page | Planned |
-| **Manoeuvres** page | Planned |
+| Manoeuvres: Sacrifice, Loses material, tactical motifs | Planned |
+| Manoeuvres: Win, Only move | Refused: they need an engine |
 | **Strategy** page | Planned, partly (see the roadmap) |
 | **Attacks** page | Planned |
 | In repertoire (Game data) | Planned |

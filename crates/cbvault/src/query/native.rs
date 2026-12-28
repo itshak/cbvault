@@ -1,5 +1,6 @@
 //! Native ChessDB query execution over classic CBH and 2CBH databases.
 //! Header-first execution, selective native replay and borrowed annotation facts.
+use super::manoeuvre::Compiled as Manoeuvres;
 use super::names::{self, EntityPart, EntityTruthMap, FoldedTable, Table};
 use crate::bridge::{
     Database, GameHeaderRef,
@@ -1510,6 +1511,87 @@ impl<'db> NativeQuerySession<'db> {
         Ok((ids, total))
     }
 
+    /// Exact membership of the records that satisfy `query` and in which
+    /// `manoeuvre` was played, over an inclusive record range. The manoeuvre is
+    /// refused before any record is read when it is invalid or not defined.
+    ///
+    /// The manoeuvre is a second stage: only the records `query` keeps are
+    /// replayed for it. The diagnostics count the full range even when only the
+    /// first `retain` matches are returned.
+    #[allow(clippy::too_many_arguments)]
+    pub fn search_manoeuvre(
+        &self,
+        query: &q::Query,
+        manoeuvre: &super::Manoeuvre,
+        context: &crate::bridge::SearchContext,
+        first: u32,
+        last: u32,
+        retain: Option<usize>,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<(Vec<u32>, chessdb_exec::query::ExecutionDiagnostics)> {
+        let compiled = Manoeuvres::new(manoeuvre)?;
+        if query.eligibility() == q::Eligibility::GuidingTexts {
+            return Err(q::QueryError::Unsupported("manoeuvres in guiding texts").into());
+        }
+        let (candidates, mut total) = self.search_range_u32(query, context, first, last, None, cancel)?;
+        let span = candidates.len().div_ceil(context.threads().saturating_mul(16)).clamp(256, 8192);
+        let count = u32::try_from(candidates.len()).map_err(|_| q::QueryError::ResourceLimit)?;
+        let parts: Vec<(u32, u32)> =
+            (0..count).step_by(span).map(|lo| (lo, lo.saturating_add(span as u32).min(count))).collect();
+        let found = context.collect_query_ranges(&parts, |&(lo, hi)| {
+            self.replay_manoeuvre(&compiled, &candidates[lo as usize..hi as usize], cancel)
+        })?;
+        cancel.check()?;
+        total.replayed_records += u64::from(count);
+        total.matches = found.iter().map(|ids| ids.len() as u64).sum();
+        let ids = found.into_iter().flatten().take(retain.unwrap_or(usize::MAX)).collect();
+        Ok((ids, total))
+    }
+
+    /// The records of ascending `ids` in which the manoeuvre was played.
+    fn replay_manoeuvre(&self, compiled: &Manoeuvres, ids: &[u32], cancel: q::Cancellation<'_>) -> Result<Vec<u32>> {
+        let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
+        let mut sink = ManoeuvreSink::new(compiled, cancel);
+        let mut header_bytes = Vec::new();
+        let mut found = Vec::new();
+        let mut rest = ids;
+        while let (Some(&lo), Some(&end)) = (rest.first(), rest.last()) {
+            cancel.check()?;
+            let hi = lo.saturating_add(4095).min(end);
+            let (now, later) = rest.split_at(rest.partition_point(|&id| id <= hi));
+            rest = later;
+            let mut error = None;
+            let (_, complete) = visit_query_records_with_scratch(
+                self.db,
+                lo,
+                hi,
+                &mut header_bytes,
+                &Selected(now),
+                || cancel.check().is_err(),
+                |h| match sink.replay(&mut replay, h) {
+                    Ok(matched) => {
+                        if matched {
+                            found.push(h.id());
+                        }
+                        true
+                    }
+                    Err(e) => {
+                        error = Some(e);
+                        false
+                    }
+                },
+            )?;
+            if let Some(e) = error {
+                return Err(e);
+            }
+            cancel.check()?;
+            if !complete {
+                return Err(q::QueryError::Backend("native query execution").into());
+            }
+        }
+        Ok(found)
+    }
+
     fn scan_ids_fast(
         &self,
         query: &q::Query,
@@ -2665,6 +2747,122 @@ fn replay_mainline(
         return Err(e.into());
     }
     Ok(())
+}
+
+/// The records of an ascending list, already accepted by the header stage.
+struct Selected<'a>(&'a [u32]);
+impl HeaderPredicate for Selected<'_> {
+    fn accepts<H: Head>(&self, id: u32, _: &H) -> bool {
+        self.0.binary_search(&id).is_ok()
+    }
+}
+
+/// Replays records for a manoeuvre. Its buffers are reused between records.
+struct ManoeuvreSink<'m, 'c> {
+    compiled: &'m Manoeuvres,
+    cancel: q::Cancellation<'c>,
+    /// The state of the current line, and of the same line one move earlier.
+    state: Vec<u32>,
+    before: Vec<u32>,
+    /// The open alternatives: their ply here, their states in `saved`.
+    pending: Vec<u32>,
+    saved: Vec<u32>,
+    hits: u32,
+    ply: u32,
+    found: bool,
+    done: bool,
+    overflow: bool,
+}
+impl<'m, 'c> ManoeuvreSink<'m, 'c> {
+    fn new(compiled: &'m Manoeuvres, cancel: q::Cancellation<'c>) -> Self {
+        Self {
+            compiled,
+            cancel,
+            state: Vec::new(),
+            before: Vec::new(),
+            pending: Vec::new(),
+            saved: Vec::new(),
+            hits: 0,
+            ply: 0,
+            found: false,
+            done: false,
+            overflow: false,
+        }
+    }
+    fn replay(&mut self, replay: &mut crate::bridge::search::SelectedReplay<'_>, h: GameHeaderRef<'_>) -> Result<bool> {
+        self.compiled.reset(&mut self.state);
+        self.pending.clear();
+        self.saved.clear();
+        (self.hits, self.ply) = (0, 0);
+        (self.found, self.done, self.overflow) = (false, false, false);
+        replay.walk(h, self)?;
+        self.cancel.check()?;
+        if self.overflow {
+            return Err(q::QueryError::ResourceLimit.into());
+        }
+        self.line_end();
+        Ok(self.found)
+    }
+    fn line_end(&mut self) {
+        self.found |= !self.done && self.compiled.line_end(&self.state);
+    }
+}
+impl MoveSink for ManoeuvreSink<'_, '_> {
+    #[inline]
+    fn play(&mut self, board: &Board, mv: u16, _: bool) {
+        if self.stopped() {
+            return;
+        }
+        if self.compiled.variations {
+            self.before.clone_from(&self.state);
+        }
+        self.hits = self.compiled.before(board, mv);
+    }
+    #[inline]
+    fn played(&mut self, board: &Board) {
+        if self.stopped() {
+            return;
+        }
+        let Some(ply) = self.ply.checked_add(1).filter(|&n| n != u32::MAX) else {
+            self.overflow = true;
+            return;
+        };
+        self.ply = ply;
+        self.found = self.compiled.after(&mut self.state, self.hits, board, ply);
+        self.done = !self.compiled.variations && self.compiled.exhausted(&self.state, board);
+    }
+    fn branch(&mut self) {
+        if self.compiled.variations && !self.stopped() {
+            self.pending.push(self.ply - 1);
+            self.saved.extend_from_slice(&self.before);
+        }
+    }
+    fn resume(&mut self) {
+        if self.stopped() {
+            return;
+        }
+        self.line_end();
+        if !self.compiled.variations {
+            self.done = true;
+        } else if let Some(ply) = self.pending.pop() {
+            let at = self.saved.len() - self.state.len();
+            self.state.copy_from_slice(&self.saved[at..]);
+            self.saved.truncate(at);
+            self.ply = ply;
+        } else {
+            self.overflow = true;
+        }
+    }
+    #[inline]
+    fn stopped(&self) -> bool {
+        self.found || self.done || self.overflow || self.cancel.check().is_err()
+    }
+    fn wants_checkers(&self) -> bool {
+        self.compiled.checkers
+    }
+    fn wants_variation_caches(&self) -> bool {
+        self.compiled.variations
+    }
 }
 
 #[derive(Default)]
