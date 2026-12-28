@@ -1,6 +1,6 @@
 //! Native ChessDB query execution over classic CBH and 2CBH databases.
 //! Header-first execution, selective native replay and borrowed annotation facts.
-use super::manoeuvre::Compiled as Manoeuvres;
+use super::manoeuvre::{Compiled as Manoeuvres, Tactical};
 use super::names::{self, EntityPart, EntityTruthMap, FoldedTable, Table};
 use crate::bridge::{
     Database, GameHeaderRef,
@@ -2768,6 +2768,7 @@ struct ManoeuvreSink<'m, 'c> {
     pending: Vec<u32>,
     saved: Vec<u32>,
     hits: u32,
+    tactical: Box<Tactical>,
     ply: u32,
     found: bool,
     done: bool,
@@ -2783,6 +2784,7 @@ impl<'m, 'c> ManoeuvreSink<'m, 'c> {
             pending: Vec::new(),
             saved: Vec::new(),
             hits: 0,
+            tactical: Box::default(),
             ply: 0,
             found: false,
             done: false,
@@ -2816,7 +2818,7 @@ impl MoveSink for ManoeuvreSink<'_, '_> {
         if self.compiled.variations {
             self.before.clone_from(&self.state);
         }
-        self.hits = self.compiled.before(board, mv);
+        self.hits = self.compiled.before(&mut self.tactical, board, mv);
     }
     #[inline]
     fn played(&mut self, board: &Board) {
@@ -2828,7 +2830,7 @@ impl MoveSink for ManoeuvreSink<'_, '_> {
             return;
         };
         self.ply = ply;
-        self.found = self.compiled.after(&mut self.state, self.hits, board, ply);
+        self.found = self.compiled.after(&mut self.state, self.hits, &self.tactical, board, ply);
         self.done = !self.compiled.variations && self.compiled.exhausted(&self.state, board);
     }
     fn branch(&mut self) {

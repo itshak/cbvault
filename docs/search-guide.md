@@ -255,11 +255,22 @@ cbvault search db.2cbh --manoeuvre "wQ??g?; wB??h6" --manoeuvre-any-order --mano
 
 # White promotes to a knight and Black does not take a knight in the next 6 plies.
 cbvault search db.2cbh --manoeuvre "wP????=N; ~b?????xN"
+
+# Black takes a protected knight on c3 with a rook (soh: loses at least the exchange).
+cbvault search db.2cbh --manoeuvre "bR??c3xNsoh"
+
+# A knight check that is a double attack.
+cbvault search db.2cbh --manoeuvre "aN????+frk"
 ```
 
 Each step is the side (`w`, `b`, or `a` for either), the piece, the square it
 leaves and the square it reaches; `?` stands for anything. Then, if wanted,
-the captured piece (`xP`), the promotion (`=Q`) and a sign: `+` check, `#` mate.
+the captured piece (`xP`), the promotion (`=Q`) and signs: `+` check, `#` mate,
+`!` sacrifice, or the letters of a tactical theme such as `pin` or `frk`.
+
+**The tactical themes are CBVault's own.** ChessBase does not publish its
+rules, so these searches find other games than ChessBase does, usually more. The
+[definitions and the measured distance](search.md#the-tactics-boxes) are documented.
 `--manoeuvre-length` is counted in plies (half-moves) from the first step to
 the last, 6 by default. The full notation is in
 `cbvault search --help manoeuvres`.
@@ -285,7 +296,7 @@ cbvault search db.2cbh --year 2020- --elo 2700- --elo-mode both \
 |---|---|
 | Annotations: critical position by phase, Variations, Position, 960, Deleted | Refused: the shared contract cannot express them |
 | **Medals** page | Planned |
-| Manoeuvres: Sacrifice, Loses material, tactical motifs | Planned |
+| Manoeuvres: Sacrifice, Loses material, tactical motifs | Available, by CBVault's own definitions; not ChessBase's results |
 | Manoeuvres: Win, Only move | Refused: they need an engine |
 | **Strategy** page | Planned, partly (see the roadmap) |
 | **Attacks** page | Planned |

@@ -2,6 +2,7 @@
 
 ### Added
 - **Manoeuvres page search**: `cbvault search --manoeuvre "wB??h7xP+; bKg8h7xB; wN??g5"` finds games by a sequence of moves in the notation of ChessBase's own list, with a move window, a length in plies, any order, mirror, a trailing negated step and variations; `search --help manoeuvres` lists the options. In the library, `NativeQuerySession::search_manoeuvre` with `Manoeuvre`, `ManoeuvreStep` and `parse_manoeuvre`. Boxes that need an engine, and combinations whose meaning is not established, are refused as unsupported. `search --help` and existing searches are unchanged.
+- **Tactics boxes of the Manoeuvres page**: a step may ask for a sacrifice (`!`), for *Loses material* (`soh`) or for one of fifteen themes, such as `pin`, `frk` (double attack) or `skw` (skewer): `--manoeuvre "aN????+frk"`. ChessBase does not publish its rules, so these are CBVault's own documented definitions and find other games than ChessBase; [docs/search.md](docs/search.md#the-tactics-boxes) states them and the measured distance. In the library: `Themes`, `move_themes`, `ManoeuvreStep::themes` and `ManoeuvreStep::sacrifice`.
 
 ## [0.9.1]
 

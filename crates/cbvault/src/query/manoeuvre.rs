@@ -7,7 +7,9 @@
 
 use chessdb::query::{QueryError, Result};
 use gigachess::move_event::{MoveAction, MoveEvent};
-use gigachess::{Board, Color, Move, Role};
+use gigachess::{Board, Color, Move, Role, Square};
+
+use super::tactics::{Themes, themes_between};
 
 /// Most steps of an ordered manoeuvre.
 pub const MAX_ORDERED_STEPS: usize = 16;
@@ -67,6 +69,11 @@ pub struct ManoeuvreStep {
     pub mate: bool,
     /// The move stalemates.
     pub stalemate: bool,
+    /// The move has at least one of these tactical themes, as CBVault defines
+    /// them; an empty set asks for none.
+    pub themes: Themes,
+    /// The move offers material, as [`Themes::SACRIFICE`] defines it.
+    pub sacrifice: bool,
 }
 
 impl Default for ManoeuvreStep {
@@ -83,13 +90,30 @@ impl Default for ManoeuvreStep {
             double_check: false,
             mate: false,
             stalemate: false,
+            themes: Themes::NONE,
+            sacrifice: false,
         }
     }
 }
 
 impl ManoeuvreStep {
     fn needs_checkers(&self) -> bool {
-        self.check || self.double_check || self.mate || self.stalemate
+        self.check || self.double_check || self.mate || self.stalemate || self.is_tactical()
+    }
+
+    fn is_tactical(&self) -> bool {
+        self.sacrifice || !self.themes.is_empty()
+    }
+
+    /// The themes that decide this step.
+    fn wanted(&self) -> Themes {
+        if self.sacrifice { self.themes.union(Themes::SACRIFICE) } else { self.themes }
+    }
+
+    /// The tactical conditions, given the themes the move was found to have.
+    fn holds_tactics(&self, found: Themes) -> bool {
+        (!self.sacrifice || found.contains(Themes::SACRIFICE))
+            && (self.themes.is_empty() || !self.themes.intersection(found).is_empty())
     }
 
     /// The same step for the other side of the board: g1 becomes g8.
@@ -190,6 +214,8 @@ impl Manoeuvre {
     }
 }
 
+const ROLES: [Role; 6] = [Role::Pawn, Role::Knight, Role::Bishop, Role::Rook, Role::Queen, Role::King];
+
 /// No partial match.
 const NONE: u32 = u32::MAX;
 
@@ -201,6 +227,15 @@ enum Mode {
     Unordered,
     /// Cell 0: the earliest first step not yet followed by the absent one.
     Absent,
+}
+
+/// What a tactical step needs from before the move.
+#[derive(Debug, Default)]
+pub(crate) struct Tactical {
+    /// The position and move of the last hit of a tactical step.
+    played: Option<(Board, Move)>,
+    /// The square the last move captures on, for [`Themes::ZWISCHENZUG`].
+    capture: Option<Square>,
 }
 
 /// A validated manoeuvre, ready to test moves.
@@ -215,6 +250,14 @@ pub(crate) struct Compiled {
     length: u32,
     pub(crate) variations: bool,
     pub(crate) checkers: bool,
+    /// Where the moves of some step may start, by colour and role.
+    origins: [[u64; 6]; 2],
+    /// The bits of the tactical steps, as in [`Self::before`].
+    tactical: u32,
+    /// Whether a move that no step matches leaves the state as it is.
+    skips_misses: bool,
+    /// Whether the last cell of the state holds the square of the last capture.
+    captures: bool,
 }
 
 impl Compiled {
@@ -232,7 +275,25 @@ impl Compiled {
             _ if m.ordered => Mode::Ordered,
             _ => Mode::Unordered,
         };
+        let mut origins = [[0; 6]; 2];
+        for step in tracks.iter().flatten() {
+            for color in [Color::White, Color::Black].into_iter().filter(|&c| step.side.is_none_or(|s| s == c)) {
+                let roles = ROLES.into_iter().filter(|&r| step.piece.is_none_or(|p| p == r));
+                roles.for_each(|role| origins[color.index()][role.index()] |= step.from);
+            }
+        }
+        let mut tactical = 0;
+        for (t, steps) in tracks.iter().enumerate() {
+            for (i, _) in steps.iter().enumerate().filter(|(_, s)| s.is_tactical()) {
+                tactical |= 1 << (16 * t + i);
+            }
+        }
+        let captures = m.steps.iter().any(|s| s.themes.contains(Themes::ZWISCHENZUG));
         Ok(Self {
+            origins,
+            tactical,
+            skips_misses: !captures && !matches!(mode, Mode::Absent),
+            captures,
             tracks,
             mode,
             cells: match mode {
@@ -251,21 +312,43 @@ impl Compiled {
     /// The state of a line on which nothing has been played.
     pub(crate) fn reset(&self, state: &mut Vec<u32>) {
         state.clear();
-        state.resize(self.cells * self.tracks.len(), NONE);
+        state.resize(self.cells * self.tracks.len() + usize::from(self.captures), NONE);
     }
 
-    /// The steps `mv` may match, as one bit per step and 16 bits per track.
+    /// The steps `mv` may match in `board`, as one bit per step and 16 bits per
+    /// track. Only a tactical step writes to `tactical`.
     #[inline]
-    pub(crate) fn before(&self, board: &Board, mv: u16) -> u32 {
-        let mv = Move(mv);
+    pub(crate) fn before(&self, tactical: &mut Tactical, board: &Board, mv: u16) -> u32 {
+        let hits = self.hits(board, Move(mv));
+        if hits & self.tactical != 0 || self.captures {
+            self.before_tactics(tactical, hits, board, Move(mv));
+        }
+        hits
+    }
+
+    /// Out of line, so that searches without a theme do not pay for it.
+    #[inline(never)]
+    fn before_tactics(&self, tactical: &mut Tactical, hits: u32, board: &Board, mv: Move) {
+        if hits & self.tactical != 0 {
+            tactical.played = Some((*board, mv));
+        }
+        if self.captures {
+            let event = MoveEvent::from_validated(board, mv);
+            tactical.capture = event.and_then(|e| match e.action {
+                MoveAction::Piece { to, captured: Some(_), .. } => Some(to),
+                _ => None,
+            });
+        }
+    }
+
+    #[inline]
+    fn hits(&self, board: &Board, mv: Move) -> u32 {
         if mv.is_null() {
             return 0;
         }
-        // Origins are the cheap filter; castling's destination needs the event.
-        let origin = 1u64 << mv.from().index();
-        let side = board.turn();
-        let near = |s: &ManoeuvreStep| s.from & origin != 0 && s.side.is_none_or(|c| c == side);
-        if !self.tracks.iter().flatten().any(near) {
+        // The cheap filter; castling's destination needs the event.
+        let Some(mover) = board.piece_at(mv.from()) else { return 0 };
+        if self.origins[mover.color.index()][mover.role.index()] & mv.from().bit() == 0 {
             return 0;
         }
         let Some(event) = MoveEvent::from_validated(board, mv) else { return 0 };
@@ -283,7 +366,10 @@ impl Compiled {
     /// Records the move that led to `after`, the position at `ply`. Returns
     /// whether the manoeuvre is complete.
     #[inline]
-    pub(crate) fn after(&self, state: &mut [u32], mut hits: u32, after: &Board, ply: u32) -> bool {
+    pub(crate) fn after(&self, state: &mut [u32], mut hits: u32, tactical: &Tactical, after: &Board, ply: u32) -> bool {
+        if hits == 0 && self.skips_misses {
+            return false;
+        }
         if self.checkers && hits != 0 {
             let mut left = hits;
             while left != 0 {
@@ -293,6 +379,13 @@ impl Compiled {
                     hits &= !(1 << bit);
                 }
             }
+        }
+        let (state, last_capture) = state.split_at_mut(self.cells * self.tracks.len());
+        if hits & self.tactical != 0 {
+            hits = self.tactics(hits, tactical, last_capture, after);
+        }
+        if let [last] = last_capture {
+            *last = tactical.capture.map_or(NONE, |s| s.index() as u32);
         }
         if hits == 0 && !matches!(self.mode, Mode::Absent) {
             return false;
@@ -305,6 +398,29 @@ impl Compiled {
             }
         }
         false
+    }
+
+    /// `hits` without the tactical steps whose themes the move has not.
+    #[inline(never)]
+    fn tactics(&self, mut hits: u32, tactical: &Tactical, last_capture: &[u32], after: &Board) -> u32 {
+        let asked = |hits: u32| {
+            let tracks = self.tracks.iter().enumerate();
+            tracks
+                .flat_map(move |(t, steps)| steps.iter().enumerate().map(move |(i, s)| (1u32 << (16 * t + i), s)))
+                .filter(move |(bit, s)| hits & bit != 0 && s.is_tactical())
+        };
+        let wanted = asked(hits).fold(Themes::NONE, |all, (_, s)| all.union(s.wanted()));
+        let previous = last_capture.first().and_then(|&s| u8::try_from(s).ok()).and_then(Square::try_new);
+        let found = match &tactical.played {
+            Some((before, mv)) => themes_between(before, after, *mv, previous, wanted),
+            None => Themes::NONE,
+        };
+        for (bit, step) in asked(hits) {
+            if !step.holds_tactics(found) {
+                hits &= !bit;
+            }
+        }
+        hits
     }
 
     #[inline]
@@ -369,7 +485,8 @@ impl Compiled {
     /// Whether the end of a line completes the manoeuvre: the absent step can
     /// no longer occur.
     pub(crate) fn line_end(&self, state: &[u32]) -> bool {
-        matches!(self.mode, Mode::Absent) && state.iter().any(|&c| c != NONE)
+        let cells = &state[..self.cells * self.tracks.len()];
+        matches!(self.mode, Mode::Absent) && cells.iter().any(|&c| c != NONE)
     }
 
     /// Whether no later move of the line can complete the manoeuvre.
@@ -384,8 +501,10 @@ impl Compiled {
 /// A step is `[~]SIDE PIECE FROM TO [xPIECE] [=PIECE] [SUFFIX]` without
 /// blanks: the side is `w`, `b` or `a` (either); a piece is one of `KQRBNP` or
 /// `?`; a square is two characters of which each may be `?` or `-` (any);
-/// `x0` means "captures nothing". The suffix is `+` check, `#` mate or, in
-/// CBVault only, `++` double check and `$` stalemate.
+/// `x0` means "captures nothing". The suffixes are `+` check, `#` mate, `!`
+/// sacrifice, the three letters of any of [`Themes::ALL`] and, in CBVault only,
+/// `++` double check and `$` stalemate. Of several themes one is enough; every
+/// other suffix must hold.
 pub fn parse_manoeuvre(text: &str) -> Result<Vec<ManoeuvreStep>> {
     text.split(';').map(|s| parse_step(s.trim())).collect()
 }
@@ -454,15 +573,37 @@ fn parse_step(text: &str) -> Result<ManoeuvreStep> {
         };
         rest = tail;
     }
-    match rest {
-        b"" => {}
-        b"+" => step.check = true,
-        b"++" => step.double_check = true,
-        b"#" => step.mate = true,
-        b"$" => step.stalemate = true,
-        b"^" => return Err(QueryError::Unsupported("the Win box (^) needs an engine evaluation")),
-        b":" => return Err(QueryError::Unsupported("the Only move box (:) needs an engine evaluation")),
-        _ => return Err(BAD),
+    while !rest.is_empty() {
+        let tactic = Themes::ALL
+            .iter()
+            .find(|(theme, name)| rest.starts_with(name.as_bytes()) && !step.wanted().contains(*theme));
+        let known = if let Some(&(theme, name)) = tactic {
+            if theme == Themes::SACRIFICE {
+                step.sacrifice = true;
+            } else {
+                step.themes = step.themes.union(theme);
+            }
+            name.len()
+        } else {
+            let (flag, length) = match rest {
+                [b'+', b'+', ..] => (&mut step.double_check, 2),
+                [b'+', ..] => (&mut step.check, 1),
+                [b'#', ..] => (&mut step.mate, 1),
+                [b'$', ..] => (&mut step.stalemate, 1),
+                [b'^', ..] => {
+                    return Err(QueryError::Unsupported("the Win box (^) needs an engine evaluation"));
+                }
+                [b':', ..] => {
+                    return Err(QueryError::Unsupported("the Only move box (:) needs an engine evaluation"));
+                }
+                _ => return Err(BAD),
+            };
+            if std::mem::replace(flag, true) {
+                return Err(BAD);
+            }
+            length
+        };
+        rest = &rest[known..];
     }
     Ok(step)
 }
@@ -495,9 +636,31 @@ mod tests {
     }
 
     #[test]
+    fn suffixes_add_up() {
+        let s = steps("wB??h7xP+pinfrk!")[0];
+        assert!(s.check && s.sacrifice && s.themes == Themes::PIN.union(Themes::DOUBLE_ATTACK));
+        assert_eq!(steps("w?????!soh"), steps("w?????soh!"));
+        assert!(s.mirrored().sacrifice && s.mirrored().themes == s.themes);
+    }
+
+    #[test]
     fn malformed_steps_are_invalid_and_engine_boxes_unsupported() {
         for bad in [
-            "", "w", "wN??g", "xN??g5", "wX??g5", "wN??i5", "wN??g9", "wN??g5!", "wN??g5;", "wNçg5", "wP????=K",
+            "",
+            "w",
+            "wN??g",
+            "xN??g5",
+            "wX??g5",
+            "wN??i5",
+            "wN??g9",
+            "wN??g5!!",
+            "wN??g5pinpin",
+            "wN??g5xyz",
+            "wN??g5pi",
+            "wN??g5#+#",
+            "wN??g5;",
+            "wNçg5",
+            "wP????=K",
             "wQ????xK",
         ] {
             assert!(matches!(parse_manoeuvre(bad), Err(QueryError::Invalid(_))), "{bad:?}");

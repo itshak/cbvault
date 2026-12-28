@@ -115,6 +115,8 @@ fn manoeuvres(criterion: &mut Criterion) {
         ("ordered", "wN????; bN????; wK??a8", true),
         ("any_order", "wN????; bN????; wK??a8", false),
         ("mate", "a?????#; wK??a8", true),
+        ("sacrifice", "a?????!; wK??a8", true),
+        ("double_attack", "a?????frk; wK??a8", true),
     ] {
         let mut m = Manoeuvre::new(parse_manoeuvre(steps).expect("steps"));
         m.ordered = ordered;

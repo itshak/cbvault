@@ -305,7 +305,7 @@ search is a native CBVault stage and `capabilities()` does not announce it.
 | Mirror | `--manoeuvre-mirror` | Also with colours and ranks exchanged: `wNg1f3` and `bNg8f6` |
 | Include lines in search | `--include-variations` | Also each variation, as one line from the start of the game without the moves it replaces |
 
-A step is `[~]SIDE PIECE FROM TO [xPIECE] [=PIECE] [SUFFIX]`, the notation
+A step is `[~]SIDE PIECE FROM TO [xPIECE] [=PIECE] [SUFFIXES]`, the notation
 ChessBase shows in its own list:
 
 - side `w`, `b` or `a` (either); piece `K Q R B N P` or `?`;
@@ -314,6 +314,9 @@ ChessBase shows in its own list:
 - `=Q` promotes to a queen, `=?` to anything;
 - `+` check, mate included; `#` mate. `++` double check and `$` stalemate are
   CBVault's own symbols: ChessBase's were not observed;
+- `!` sacrifice, and the three letters of the "Tactics" boxes, defined
+  [below](#the-tactics-boxes). Of several letters one is enough; every other
+  suffix must hold: `w?????+pinfrk` is a check that is a pin or a double attack;
 - `~` (Not) negates that step only: the step before it occurs, and no such
   move follows within the length, or before the game ends;
 - castling is the king's move, `wKe1g1`.
@@ -324,15 +327,87 @@ move 4 and 4...h6 is move 5. Null moves count as plies and match no step.
 Refused as unsupported (exit 1): *Win* (`^`) and *Only move* (`:`), which are
 engine evaluations, and *Not* in any place but the second of two ordered
 steps or with a narrower window, which were not measured. Limits: 16 ordered
-or 8 unordered steps. *Sacrifice*, *Loses material* and the tactical motifs are not
-implemented.
+or 8 unordered steps.
+
+### The Tactics boxes
+
+ChessBase does not publish what these boxes test, and its answers behave like
+the output of a small engine search. **CBVault does not reproduce them.** Each box has
+the explicit definition below, computed from the position before and after the move
+(`cbvault::query::move_themes`); the rest of the game is never consulted. A search
+therefore returns other games than ChessBase, usually more.
+
+Terms: pieces are worth 1, 3, 3, 5 and 9 pawns. The *balance* of a move is what it
+captures and gains by promoting, less what the best exchange on its square
+then loses (GigaChess's legal static exchange evaluation). A *target* is the
+enemy king, a piece worth more than its attacker, or one without a defender. A move *wins*
+if it mates or if, after every reply, one more move mates or leaves its side at least a
+pawn ahead, exchanges on the last square included.
+
+| Box | Letters | The move | Must win |
+|---|---|---|---|
+| Sacrifice | `!` | has a balance of −1 pawn or less; whether it is sound is not judged | |
+| Loses material | `soh` | has a balance of −2 pawns or less: the exchange or more | |
+| Pin | `pin` | attacks along a line a piece with the king, or a piece worth more than it and than the attacker, behind it; or goes where only the pin to its king stops an enemy piece from taking | yes |
+| Double Attack | `frk` | leaves the moved piece attacking two targets | yes |
+| Skewer | `skw` | attacks along a line a king or a piece worth more than the attacker, with a target of no greater worth behind it | yes |
+| Discovered Attack | `dis` | opens another piece's line to a target | yes |
+| Remove Defender | `rmv` | captures a defender of a piece that can now be taken at a profit, and could not before | yes |
+| Overworked Piece | `ovr` | captures something whose defender is also the only defender of another attacked piece | yes |
+| Deflection | `dfl` | offers a piece to, or attacks as a target, the only defender of another attacked piece | yes |
+| Decoy | `dec` | offers a piece to the king or a piece worth more; taking it allows mate or a safe double attack that includes the taker | |
+| Trapped Piece | `trp` | leaves an enemy piece attacked at a profit, with every move of it losing material; not with check | yes |
+| Zwischenzug | `zwz` | gives check or attacks something bigger, when the piece that has just captured could have been taken without loss | yes |
+| Back Rank | `bkr` | mates with a rook or queen along the king's first rank, or allows that mate if the moved piece is taken | |
+| Clearance | `clr` | is a sacrifice; against every reply another piece mates or wins through or on the square it left | |
+| Promotion | `prm` | promotes, or against every reply a pawn promotes at a profit | |
+| Demolition | `dem` | is a sacrifice, not by a pawn, for a pawn next to a king on its first two ranks | |
+| X-Ray Attack | `ray` | is supported by a bishop, rook or queen through the enemy piece that could take | yes |
+
+#### Distance to ChessBase '27
+
+The contributor ran each box over 19,990 single moves sampled from a licensed
+database (8,000 at random, the rest chosen for tactical features) and compared the games
+within the pages of results read. *Both* counts the moves with both labels. No database
+content is in this repository, and the definitions were not tuned to these counts.
+
+| Box | ChessBase | CBVault | Both |
+|---|--:|--:|--:|
+| Loses material | 160 | 142 | 124 |
+| Sacrifice | 207 | 2607 | 205 |
+| Double Attack | 240 | 734 | 193 |
+| Discovered Attack | 130 | 524 | 94 |
+| Skewer | 75 | 129 | 30 |
+| Pin | 119 | 729 | 45 |
+| Trapped Piece | 5 | 212 | 4 |
+| Back Rank | 35 | 95 | 14 |
+| Decoy | 40 | 121 | 9 |
+| Deflection | 31 | 462 | 12 |
+| Remove Defender | 39 | 562 | 11 |
+| Promotion | 38 | 191 | 3 |
+| Overworked Piece | 31 | 193 | 0 |
+| Demolition | 6 | 123 | 0 |
+| Clearance | 19 | 24 | 0 |
+| Zwischenzug | 0 | 247 | 0 |
+| X-Ray Attack | 1 | 1 | 1 |
+
+- *Loses material* is close. *Sacrifice* holds nearly every move ChessBase
+  marks, and many it leaves out: it appears to drop sacrifices it judges unsound.
+- *Double Attack* and *Discovered Attack* hold most of ChessBase's moves among several times as many.
+- *Clearance* and *Zwischenzug* are too rare in ChessBase's answers to compare: 19 moves, all of which
+  CBVault calls sacrifices, and none.
+- The other boxes agree little. ChessBase marks, for instance, quiet moves long before a
+  pawn promotes as *Promotion*, few of the actual promotions, and exactly the same
+  moves for *Overworked Piece* as for *Deflection*.
+- With two themes ticked, ChessBase found the moves of either (35 of 36), and with a theme and
+  Check only checks: CBVault does the same. With a theme and *Sacrifice* it found no move that
+  *Sacrifice* alone finds; CBVault requires both, as with any other box.
 
 ### Contributor measurements (ChessBase '27)
 
 The rules were settled with 31 invented games, each built to separate two or more
 readings of a box. The same games are fixtures in
-`crates/cbvault/tests/query_manoeuvre.rs`, with the memberships below; no
-totals over a licensed database were compared.
+`crates/cbvault/tests/query_manoeuvre.rs`, with the memberships below.
 
 | Search | ChessBase found | Settles |
 |---|---|---|
@@ -344,8 +419,40 @@ totals over a licensed database were compared.
 | `wQ??f7; w?????+`, any order | three games | Any order; check includes mate |
 | `wQ??f7; w?????#`, any order | one game, not the one where Qf7 itself mates | One move never serves two steps |
 
+Totals over Mega Database 2027 (12,605,522 records), run by the contributor:
+
+| Search | ChessBase | CBVault |
+|---|--:|--:|
+| `wB??h7xP+; bKg8h7xB; wN??g5` | 10,643 | 10,643 |
+| the same, mirrored | 14,109 | 14,109 |
+| `wNf3e1; wNe1c2; wNc2e3; wNe3d5`, length 20 | 9,901 | 9,901 |
+| `aQ??g?; aB??h6` | 132,068 | 132,068 |
+| `w?????#` | 516,955 | 516,954 |
+| `wP????=N; ~b?????xN` | 4,482 | 4,494 |
+| the first search, any order | 11,087 | 11,039 |
+| the first search, with variations | 11,013 | 11,055 |
+
+The one game of `w?????#` was not identified. In the last three searches the programs
+differ, and CBVault keeps the meaning documented above:
+
+- **Not**: ChessBase decides on the first move that fits the first step. CBVault also finds a
+  later promotion that is not recaptured: exactly the 12 games.
+- **Any order**: after a move that fits a step, ChessBase tries the next move only on the steps
+  further down the list and then skips it. It misses `a3 d3 h6` for `wPa2a3; bPh7h6; wPd2d3`,
+  and can accept one ply more than the length (104 games here). This was measured over 150 invented
+  games; it does not explain another 56 games that ChessBase leaves out. An independent
+  verifier confirms all 11,039 of CBVault's.
+- **Variations**: ChessBase finds a manoeuvre inside one line, not one that starts before
+  the branch and continues in the variation: none of 46 such games, and all of 10 controls. Four
+  games that only ChessBase finds were not identified. ChessBase ignores variations altogether when it
+  searches a PGN file.
+
 ### Verification and speed (contributor, Mega Database 2027)
 
+- The themes agree with an independent python-chess prototype on 1,800 moves for four boxes, except on one
+  castling move, where the prototype wrongly took the rook's move for a discovered attack. Searches without a
+  theme did not slow down (Greek gift: 6.40-6.46 s before, 5.94-5.97 s after, interleaved). On 200,000 games
+  a sacrifice takes 0.18 s and a double attack 0.34 s.
 - On 6,000 consecutive games, ten manoeuvres covering every kind of condition
   except stalemate, Not and Mirror returned the same ordered ids as an independent
   python-chess program reading the exported PGN.
