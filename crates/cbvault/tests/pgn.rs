@@ -575,7 +575,7 @@ fn shared_checked_legacy_policy_classic_source_text_is_gui_only_and_atomic() {
     bytes[37..37 + bad.len()].copy_from_slice(bad);
     std::fs::write(&path, bytes).unwrap();
     for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
-        let native = Database::open_with_mode(&db.base(), mode).unwrap();
+        let native = Database::open_with_mode(db.base(), mode).unwrap();
         let mut buf = GameBuf::new();
         assert!(native.game_pgn_with_options(1, &mut buf, true, PgnOptions::default()).is_ok());
         assert!(

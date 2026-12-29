@@ -14,7 +14,18 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Prove test-only rerun has no runtime or benchmark changes
+        if: contains(github.event.head_commit.message, '[test-only]')
+        run: |
+          set -euo pipefail
+          git diff --name-only "${{ github.event.before }}" HEAD | while IFS= read -r file; do
+            case "$file" in
+              crates/cbvault/tests/pgn.rs|.github/workflows/checked-legacy-pgn-qualification.yml) ;;
+              *) echo "unexpected test-only change: $file" >&2; exit 1 ;;
+            esac
+          done
       - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt
       - run: cargo +1.97.1 fmt --all -- --check
       - run: cargo +1.97.1 test --workspace --locked
@@ -24,6 +35,9 @@ jobs:
         run: cargo +1.97.1 test --locked -p cbvault --test pgn shared_checked_legacy_policy -- --nocapture
       - run: cargo +1.97.1 clippy --workspace --all-targets --locked -- -D warnings
   paired:
+    # A verified lint-only fixture rerun does not supersede the original
+    # immutable runtime/harness triad. The tests job checks the exact diff.
+    if: ${{ !contains(github.event.head_commit.message, '[test-only]') }}
     name: Checked legacy ${{ matrix.tier }} (${{ matrix.runner }})
     strategy:
       fail-fast: false
