@@ -1,4 +1,4 @@
-name: Publish approved npm archive
+name: Publish approved first npm archive (one-time token bootstrap)
 on:
   workflow_dispatch:
     inputs:
@@ -11,17 +11,14 @@ on:
         required: true
         type: string
       approval:
-        description: Enter PUBLISH_NPM to publish the exact tested archive
+        description: Enter PUBLISH_NPM_BOOTSTRAP to publish the exact tested first archive
         required: true
         type: string
 permissions:
   contents: read
 jobs:
   npm:
-    # No publication before the separately authorized repository transfer,
-    # final release tag and explicit approval. The rehearsal path has no
-    # credentials and this path uses only the qualified immutable tarball.
-    if: inputs.approval == 'PUBLISH_NPM' && github.repository == 'forceply/cbvault' && startsWith(github.ref, 'refs/tags/v')
+    if: inputs.approval == 'PUBLISH_NPM_BOOTSTRAP' && github.repository == 'forceply/cbvault' && github.ref == 'refs/heads/bootstrap/npm-010'
     runs-on: ubuntu-24.04
     environment: npm-registry
     permissions:
@@ -36,7 +33,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.13.0'
-      - name: Verify exact owner-approved repository, tag and successful consumer rehearsal
+          registry-url: 'https://registry.npmjs.org'
+      - name: Verify repository, exact release tag, candidate and qualified artifact
         env:
           APPROVED_REVISION: ${{ inputs.revision }}
           REHEARSAL_RUN: ${{ inputs.rehearsal_run }}
@@ -44,17 +42,38 @@ jobs:
         run: |
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .id)" = 1390974230
-          test "$(git rev-parse HEAD)" = "$APPROVED_REVISION"
-          git merge-base --is-ancestor HEAD refs/remotes/origin/main
-          test "$GITHUB_REF" = refs/tags/v0.10.0
-          [[ "$REHEARSAL_RUN" =~ ^[0-9]+$ ]]
+          test "$APPROVED_REVISION" = 63b1d7c1b9552ed0c74fdff50fb1fb4a0f4a423b
+          test "$REHEARSAL_RUN" = 52596935767
+          test "$(git rev-parse 'refs/tags/v0.10.0^{}')" = "$APPROVED_REVISION"
+          git merge-base --is-ancestor "$APPROVED_REVISION" refs/remotes/origin/main
+          git merge-base --is-ancestor "$APPROVED_REVISION" HEAD
+          test "$(git diff --name-only "$APPROVED_REVISION" HEAD)" = .github/workflows/npm-release.yml
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REHEARSAL_RUN" |
             jq -e --arg sha "$APPROVED_REVISION" '.head_sha==$sha and .conclusion=="success" and .path==".github/workflows/cbvault-portable-consumers.yml"'
           gh run download "$REHEARSAL_RUN" -n npm-release-rehearsal -D "$RUNNER_TEMP/npm"
           cd "$RUNNER_TEMP/npm"
           jq -e --arg sha "$APPROVED_REVISION" '.revision==$sha and .publication==false and .filename=="cbvault-0.10.0.tgz"' pack.json
-          test "$(sha256sum cbvault-0.10.0.tgz | cut -d' ' -f1)" = "$(jq -r .sha256 pack.json)"
+          test "$(sha256sum cbvault-0.10.0.tgz | cut -d' ' -f1)" = 456dbc795ad2863004b6cce161091c03888e14869be40025a7fd820483409502
+          test "$(jq -r .sha256 pack.json)" = 456dbc795ad2863004b6cce161091c03888e14869be40025a7fd820483409502
           tar -xOf cbvault-0.10.0.tgz package/package.json |
             jq -e '.name=="cbvault" and .version=="0.10.0" and (.private != true) and .repository.url=="git+https://github.com/forceply/cbvault.git"'
-      - name: Publish exact qualified tarball through npm trusted publishing
-        run: npm publish "$RUNNER_TEMP/npm/cbvault-0.10.0.tgz" --access public --provenance --ignore-scripts
+          # Fail closed if a name exists or public registry state is ambiguous.
+          status=$(curl -sS --location -o "$RUNNER_TEMP/npm-before.json" -w '%{http_code}' https://registry.npmjs.org/cbvault)
+          test "$status" = 404
+      - name: Publish the actual first version, not a placeholder
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$NODE_AUTH_TOKEN"
+          npm publish "$RUNNER_TEMP/npm/cbvault-0.10.0.tgz" --access public --provenance --ignore-scripts
+      - name: Verify actual public registry bytes
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 30); do
+            if curl -fsSL https://registry.npmjs.org/cbvault/0.10.0 > "$RUNNER_TEMP/npm-after.json"; then break; fi
+            sleep 10
+          done
+          jq -e '.version=="0.10.0" and .repository.url=="git+https://github.com/forceply/cbvault.git"' "$RUNNER_TEMP/npm-after.json"
+          curl -fsSL "$(jq -r .dist.tarball "$RUNNER_TEMP/npm-after.json")" -o "$RUNNER_TEMP/published.tgz"
+          cmp "$RUNNER_TEMP/published.tgz" "$RUNNER_TEMP/npm/cbvault-0.10.0.tgz"
