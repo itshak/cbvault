@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory(prefix="cbvault-external-") as tmp:
     (consumer / "src").mkdir()
     shutil.copyfile(fixture, consumer / "src/main.rs")
     dependencies = "\n".join(
-        f'{n} = {{ version = "=0.6.0", path = {json.dumps(str(root / "crates" / n))} }}'
+        f'{n} = {{ version = "=0.10.0", path = {json.dumps(str(root / "crates" / n))} }}'
         for n in ("cbvault", "cbvault-chess", "cbvault-format")
     )
     # Temporary pre-publication source override is explicit and isolated.
@@ -33,14 +33,14 @@ with tempfile.TemporaryDirectory(prefix="cbvault-external-") as tmp:
     (consumer / "Cargo.toml").write_text(
         '[package]\nname = "cbvault-external-contract"\nversion = "0.0.0"\n'
         'edition = "2024"\nrust-version = "1.88"\n[workspace]\nresolver = "3"\n'
-        '[dependencies]\n' + dependencies + '\nchessdb = "=0.4.0"\ngigachess = "=0.5.1"\n' + staging
+        '[dependencies]\n' + dependencies + '\nchessdb = "=0.5.0"\ngigachess = "=0.6.1"\n' + staging
     )
     # Reuse resolution from the exact candidate where possible.
     shutil.copyfile(root / "Cargo.lock", consumer / "Cargo.lock")
     subprocess.run(cargo + ["check"], cwd=consumer, check=True)
     subprocess.run(cargo + ["check", "--locked"], cwd=consumer, check=True)
     meta = json.loads(subprocess.check_output(cargo + ["metadata", "--locked", "--format-version", "1"], cwd=consumer))
-    for name, version in (("chessdb", "0.4.0"), ("chessdb-exec", "0.4.0"), ("gigachess", "0.5.1")):
+    for name, version in (("chessdb", "0.5.0"), ("chessdb-exec", "0.5.0"), ("gigachess", "0.6.1")):
         matches = [x for x in meta["packages"] if x["name"] == name]
         assert len(matches) == 1 and matches[0]["version"] == version, (name, matches)
     assert not any(x["name"] == "cbvault-fixtures" for x in meta["packages"])
