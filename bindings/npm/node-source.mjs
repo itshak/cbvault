@@ -19,7 +19,7 @@ function same(a, b) {
     a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
 }
 
-export async function openFiles(primary, files) {
+export async function openFiles(primary, files,codepage=1252) {
   if (!Array.isArray(files) || files.length > 32) throw fail("invalid_argument");
   await ready();
   files = files.map(file=>path.resolve(file));
@@ -56,23 +56,25 @@ export async function openFiles(primary, files) {
         const read = cachedRead(snapshot.size, (offset, length) => {
           if (length > 1048576 || offset < 0n || offset + BigInt(length) > snapshot.size)
             throw fail("resource_limit");
-          check(entry);
           const data = new Uint8Array(length);
           for (let done=0;done<length;) {
             const read=fs.readSync(fd,data,done,length-done,offset+BigInt(done));
             if(read===0)throw fail("truncated");
             done+=read;
           }
-          check(entry);
           return data;
         });
-        return [name, snapshot.size, (offset,length)=>{check(entry);return read(offset,length);}];
+        return [name, snapshot.size, read];
       } catch (error) {
         if (!entries.some(entry=>entry.fd===fd)) fs.closeSync(fd);
         throw error;
       }
     });
-    session = new Session(primary, sources);
+    // Every operation (including open) verifies all companion identities
+    // before and after. Reads stay private until the second check passes.
+    // Per-read stat calls would repeat the same validation millions of times.
+    entries.forEach(check);
+    session = new Session(primary, sources,codepage);
     entries.forEach(check);
     const api = {
       info: () => run(()=>session.info()),
@@ -83,6 +85,7 @@ export async function openFiles(primary, files) {
       openingStatistics: (board,atoms=[]) => {if(!(board instanceof Uint8Array)||board.length!==96)throw fail("invalid_argument");return run(()=>session.openingStatistics(board,JSON.stringify(atoms)));},
       liveGameIds:(first,last)=>run(()=>session.liveGameIds(first,last)),
       getPgnBatch: (ids) => run(()=>session.getPgnBatch(ids)),
+      importBatch:(first,limit)=>run(()=>session.importBatch(first,limit)),
       getRecordJson: (id) => {requireId(id);return run(()=>session.getRecordJson(id));},
       getMoves: (id) => {requireId(id);return run(()=>session.getMoves(id));},
       pageIds: (offset, limit) => {requirePage(offset,limit);return run(()=>session.pageIds(offset, limit));},

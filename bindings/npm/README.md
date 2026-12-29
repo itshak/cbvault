@@ -18,3 +18,22 @@ budgets, cooperative progress/cancellation, browser
 engine test matrix, release packaging and native performance matrix remain
 open. Both Node and browser APIs are async (one request at a time). Session cancellation terminates only its Worker and releases its owned resources.
 No production compatibility or performance claim is made yet.
+
+
+## Explicit legacy text fallback
+
+`openFiles(primary, files, { legacyEncoding: "windows-1253" })` selects the
+Greek single-byte fallback for that one immutable source. The default remains
+the historical UTF-8-first / Windows-1252 policy. Valid UTF-8 always wins.
+Undefined CP1253 bytes produce U+FFFD; underlying bytes remain read-only.
+A mixture of ambiguous Western and Greek *single-byte* fields cannot be
+disambiguated without source metadata: the binding does not guess. Native
+2CBH entity fields defined as UTF-8 retain their native semantics. The explicit
+fallback propagates through classic namebases, query/metadata resolution,
+PGN annotation text, structured quotations/training and guiding text.
+
+`importBatch(first, limit)` visits at most 128 raw record slots and returns
+the first available native PGN games plus explicit deleted, non-game and
+isolated invalid-record counts. It never treats source I/O or truncation as
+an ordinary skipped game. This independently generated consumer workflow is
+not an announcement of any downstream migration.

@@ -14,7 +14,7 @@ async function handle({id, method, args}) {
       case "open": {
         if (session) throw fail("already_open");
         if (typeof FileReaderSync !== "function") throw fail("unsupported_host");
-        const [primary, files] = args;
+        const [primary, files, codepage] = args;
         if (!Array.isArray(files) || files.length > 32) throw fail("invalid_argument");
         const reader = new FileReaderSync();
         const sources = files.map(file=>{
@@ -27,7 +27,7 @@ async function handle({id, method, args}) {
             return bytes;
           })];
         });
-        session=new Session(primary,sources);
+        session=new Session(primary,sources,codepage);
         break;
       }
       case "close": session?.free(); session=undefined; break;
@@ -39,6 +39,7 @@ async function handle({id, method, args}) {
       case "openingStatistics": if(!session)throw fail("closed"); result=session.openingStatistics(...args); break;
       case "liveGameIds": if(!session)throw fail("closed"); result=session.liveGameIds(...args); break;
       case "getPgnBatch": if(!session)throw fail("closed"); result=session.getPgnBatch(...args); break;
+      case "importBatch": if(!session)throw fail("closed"); result=session.importBatch(...args); break;
       case "getRecordJson": if(!session)throw fail("closed"); result=session.getRecordJson(...args); break;
       case "getMoves": if(!session)throw fail("closed"); result=session.getMoves(...args); break;
       case "pageIds": if(!session)throw fail("closed"); result=session.pageIds(...args); break;

@@ -165,24 +165,36 @@ impl ReadAt for HostRead {
         if dst.len() > MAX_ENGINE_READ {
             return Err(std::io::Error::other("engine read size limit exceeded"));
         }
-        let mut staging = Vec::new();
-        staging.try_reserve_exact(dst.len()).map_err(|_| std::io::Error::other("read allocation failed"))?;
-        staging.resize(dst.len(), 0);
         let callback = HOSTS
             .with_borrow(|(_, hosts)| hosts.get(&self.id).cloned())
             .ok_or_else(|| std::io::Error::other("closed source"))?;
-        for (n, chunk) in staging.chunks_mut(MAX_READ).enumerate() {
-            let at =
-                offset.checked_add((n * MAX_READ) as u64).ok_or_else(|| std::io::Error::other("offset overflow"))?;
+        let read = |at: u64, chunk: &mut [u8]| -> std::io::Result<()> {
             let value = callback
                 .call2(&JsValue::NULL, &JsValue::from(at), &JsValue::from(chunk.len() as u32))
                 .map_err(|_| std::io::Error::other("host read failed"))?;
             let bytes =
                 value.dyn_into::<Uint8Array>().map_err(|_| std::io::Error::other("host read did not return bytes"))?;
             if bytes.length() as usize != chunk.len() {
-                return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof));
+                return Err(std::io::ErrorKind::UnexpectedEof.into());
             }
+            // Once length has been checked, this copy cannot fail.
             bytes.copy_to(chunk);
+            Ok(())
+        };
+        if dst.len() <= MAX_READ {
+            // No staging copy or allocation for the overwhelmingly common
+            // bounded single host read; destination is untouched on failure.
+            return read(offset, dst);
+        }
+        // Multi-chunk reads still stage atomically so a later host failure
+        // never changes the caller's partially filled destination.
+        let mut staging = Vec::new();
+        staging.try_reserve_exact(dst.len()).map_err(|_| std::io::Error::other("read allocation failed"))?;
+        staging.resize(dst.len(), 0);
+        for (n, chunk) in staging.chunks_mut(MAX_READ).enumerate() {
+            let at =
+                offset.checked_add((n * MAX_READ) as u64).ok_or_else(|| std::io::Error::other("offset overflow"))?;
+            read(at, chunk)?;
         }
         dst.copy_from_slice(&staging);
         Ok(())
@@ -224,7 +236,13 @@ pub struct Session {
 impl Session {
     /// Open explicit companion tuples `[name, bigint size, read(offset,len)]`.
     #[wasm_bindgen(constructor)]
-    pub fn new(primary: String, sources: Array) -> Result<Session, JsValue> {
+    pub fn new(primary: String, sources: Array, legacy_codepage: u16) -> Result<Session, JsValue> {
+        use cbvault_format::codepage::CodePage;
+        let codepage = match legacy_codepage {
+            1252 => CodePage::WESTERN,
+            1253 => CodePage::GREEK,
+            _ => return Err(js_error("unsupported_encoding", "unsupported legacy encoding")),
+        };
         if sources.length() > MAX_FILES {
             return Err(js_error("resource_limit", "too many companions"));
         }
@@ -242,7 +260,8 @@ impl Session {
                 .map_err(|_| js_error("invalid_argument", "invalid read callback"))?;
             items.push((name, Arc::new(HostRead::new(size, read)?)));
         }
-        let db = Database::open_source(CompanionSet::new(&primary, items).map_err(engine)?).map_err(engine)?;
+        let db = Database::open_source_with_codepage(CompanionSet::new(&primary, items).map_err(engine)?, codepage)
+            .map_err(engine)?;
         let db = Arc::new(db);
         let query = cbvault::query::OwnedNativeQuerySession::new(db.clone())
             .map_err(|_| js_error("query_failed", "query initialization failed"))?;
@@ -254,6 +273,7 @@ impl Session {
         let obj = Object::new();
         set(&obj, "generation", &self.db.generation().as_str().into())?;
         set(&obj, "records", &self.db.records().into())?;
+        set(&obj, "legacyCodepage", &self.db.legacy_codepage().number().into())?;
         Ok(obj)
     }
 
@@ -292,6 +312,68 @@ impl Session {
         let result = Object::new();
         set(&result, "bytes", &Uint8Array::from(bytes.as_slice()).into())?;
         set(&result, "consumed", &JsValue::from(consumed))?;
+        Ok(result)
+    }
+
+    /// Bounded import-oriented raw slot scan. Deleted and non-game records,
+    /// and isolated invalid move/content records, are explicitly counted;
+    /// source I/O/truncation is fatal rather than falsely reported as skipped.
+    #[wasm_bindgen(js_name = importBatch)]
+    pub fn import_batch(&mut self, first: u32, limit: u32) -> Result<Object, JsValue> {
+        use cbvault_format::{error::Error, game::RecordKind};
+        if first == 0 || limit == 0 || limit > 128 {
+            return Err(js_error("invalid_argument", "invalid import batch"));
+        }
+        let end = first.saturating_add(limit - 1).min(self.db.records());
+        let games = Array::new();
+        let failures = Array::new();
+        let (mut deleted, mut non_game, mut invalid, mut scanned, mut size) = (0u32, 0u32, 0u32, 0u32, 0usize);
+        for id in first..=end {
+            let header = self.db.header_ref(id).map_err(engine)?;
+            if header.is_deleted() {
+                deleted += 1;
+            } else if header.kind() != RecordKind::Game {
+                non_game += 1;
+            } else {
+                match self.db.game_pgn_with(id, &mut self.game, true) {
+                    Ok(pgn) => {
+                        if pgn.len() > MAX_PGN {
+                            return Err(js_error("resource_limit", "single game exceeds import budget"));
+                        }
+                        if size.checked_add(pgn.len()).is_none_or(|n| n > MAX_PGN) {
+                            break;
+                        }
+                        size += pgn.len();
+                        let game = Object::new();
+                        set(&game, "id", &id.into())?;
+                        set(&game, "pgn", &pgn.into())?;
+                        games.push(&game);
+                    }
+                    Err(Error::Move { .. } | Error::Corrupt { .. }) => {
+                        invalid += 1;
+                        let error = Object::new();
+                        set(&error, "id", &id.into())?;
+                        set(&error, "code", &"invalid_record".into())?;
+                        failures.push(&error);
+                    }
+                    Err(error) => return Err(engine(error)),
+                }
+            }
+            scanned += 1;
+        }
+        let result = Object::new();
+        let next = u64::from(first) + u64::from(scanned);
+        set(
+            &result,
+            "next",
+            &if next > u64::from(self.db.records()) { JsValue::NULL } else { JsValue::from(next as u32) },
+        )?;
+        set(&result, "scanned", &scanned.into())?;
+        set(&result, "games", &games.into())?;
+        set(&result, "deleted", &deleted.into())?;
+        set(&result, "nonGame", &non_game.into())?;
+        set(&result, "invalid", &invalid.into())?;
+        set(&result, "failures", &failures.into())?;
         Ok(result)
     }
 

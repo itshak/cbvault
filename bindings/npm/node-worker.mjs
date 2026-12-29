@@ -13,7 +13,7 @@ parentPort.on("message",async ({id,method,args})=>{
       parentPort.postMessage({id});parentPort.close();return;
     }else{
       if(!db)throw Object.assign(new Error("closed"),{code:"closed"});
-      if(!["info","getPgn","getMoves","getRecordJson","getStartBoard96","pageIds","queryFirstPage","queryNextPage","openingStatistics","liveGameIds","getPgnBatch"].includes(method))
+      if(!["info","getPgn","getMoves","getRecordJson","getStartBoard96","pageIds","queryFirstPage","queryNextPage","openingStatistics","liveGameIds","getPgnBatch","importBatch"].includes(method))
         throw Object.assign(new Error("unsupported"),{code:"unsupported"});
       result=db[method](...args);
     }

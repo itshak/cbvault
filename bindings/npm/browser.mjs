@@ -4,7 +4,9 @@ import {exportPgn} from "./export.mjs";
 const fail=(code)=>Object.assign(new Error(code),{code});
 const validId=id=>Number.isInteger(id)&&id>0&&id<=0xffffffff;
 const validPage=(offset,limit)=>typeof offset==="bigint"&&offset>=0n&&offset<=0xffffffffffffffffn&&Number.isInteger(limit)&&limit>=0&&limit<=1024;
-export async function openFiles(primary,files,{signal}={}){
+export async function openFiles(primary,files,{signal,legacyEncoding="windows-1252"}={}){
+  const codepage={"windows-1252":1252,"windows-1253":1253}[legacyEncoding];
+  if(!codepage)throw fail("unsupported_encoding");
   const worker=new Worker(new URL("./worker.mjs",import.meta.url),{type:"module"});
   let pending, closed=false, next=1;
   function close(code="closed"){
@@ -31,7 +33,7 @@ export async function openFiles(primary,files,{signal}={}){
   }
   signal?.addEventListener("abort",abort,{once:true});
   if(signal?.aborted){close("cancelled");throw fail("cancelled");}
-  try{await call("open",[primary,[...files]]);}
+  try{await call("open",[primary,[...files],codepage]);}
   catch(error){close();throw error;}
   const api = {
     info:()=>call("info"),
@@ -41,6 +43,7 @@ export async function openFiles(primary,files,{signal}={}){
     getStartBoard96:id=>validId(id)?call("getStartBoard96",[id]):Promise.reject(fail("invalid_argument")),
     openingStatistics:(board,atoms=[])=>board instanceof Uint8Array&&board.length===96?call("openingStatistics",[board,JSON.stringify(atoms)]):Promise.reject(fail("invalid_argument")),
     liveGameIds:(first,last)=>validId(first)&&validId(last)&&last>=first&&last-first<1024?call("liveGameIds",[first,last]):Promise.reject(fail("invalid_argument")),
+    importBatch:(first,limit)=>validId(first)&&Number.isInteger(limit)&&limit>=1&&limit<=128?call("importBatch",[first,limit]):Promise.reject(fail("invalid_argument")),
     getRecordJson:id=>validId(id)?call("getRecordJson",[id]):Promise.reject(fail("invalid_argument")),
     getMoves:id=>validId(id)?call("getMoves",[id]):Promise.reject(fail("invalid_argument")),
     pageIds:(offset,limit)=>validPage(offset,limit)?call("pageIds",[offset,limit]):Promise.reject(fail("invalid_argument")),

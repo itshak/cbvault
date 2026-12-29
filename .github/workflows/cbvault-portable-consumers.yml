@@ -39,11 +39,24 @@ jobs:
         run: |
           bindings/npm/build-dev.sh
           cargo +1.97.1 run --locked -p cbvault --example portable_fixture -- "${RUNNER_TEMP}/cbvault-portable-fixtures"
+          cargo +1.97.1 run --locked -p cbvault --example portable_consumer_fixture -- "${RUNNER_TEMP}/cbvault-consumer-fixtures"
       - name: Node consumer parity
         if: matrix.kind == 'node'
         run: |
           node bindings/npm/test/read-cache.mjs
           node bindings/npm/test/parity.mjs "${RUNNER_TEMP}/cbvault-portable-fixtures"
+          node bindings/npm/test/source-race.mjs "${RUNNER_TEMP}/cbvault-portable-fixtures"
+      - name: Install exact private tarball in clean consumer
+        if: matrix.kind == 'node'
+        run: |
+          set -euo pipefail
+          mkdir "${RUNNER_TEMP}/consumer"
+          npm pack ./bindings/npm --pack-destination "${RUNNER_TEMP}/consumer" --json > "${RUNNER_TEMP}/consumer/pack.json"
+          cp bindings/npm/test/installed-consumer.mjs "${RUNNER_TEMP}/consumer/"
+          cd "${RUNNER_TEMP}/consumer"
+          printf '{"private":true,"type":"module"}\n' > package.json
+          npm install --ignore-scripts --no-audit --no-fund ./cbvault-0.10.0-dev.tgz
+          node installed-consumer.mjs "${RUNNER_TEMP}/cbvault-consumer-fixtures"
       - name: Browser consumer parity
         if: matrix.kind == 'browser'
         working-directory: bindings/npm

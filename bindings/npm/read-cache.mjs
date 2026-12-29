@@ -5,7 +5,8 @@ export function cachedRead(size, read){
   const blocks=new Map();
   return (offset,length)=>{
     if(length>BLOCK)return read(offset,length);
-    const result=new Uint8Array(length);
+    if(length===0)return new Uint8Array(0);
+    let result;
     let done=0;
     while(done<length){
       const at=offset+BigInt(done), start=(at/BLOCK_BIG)*BLOCK_BIG;
@@ -20,6 +21,10 @@ export function cachedRead(size, read){
       if(blocks.size>MAX_BLOCKS)blocks.delete(blocks.keys().next().value);
       const n=Math.min(length-done,bytes.length-inner);
       if(n<=0)throw Object.assign(new Error("truncated"),{code:"truncated"});
+      // Private callback view: Rust validates and copies synchronously before
+      // the next host invocation. A cross-block read alone needs assembly.
+      if(done===0&&n===length)return bytes.subarray(inner,inner+n);
+      result??=new Uint8Array(length);
       result.set(bytes.subarray(inner,inner+n),done);
       done+=n;
     }

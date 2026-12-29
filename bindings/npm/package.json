@@ -21,5 +21,24 @@
   },
   "devDependencies": {
     "playwright": "1.66.1"
-  }
+  },
+  "files": [
+    "README.md",
+    "browser.mjs",
+    "browser.d.mts",
+    "worker.mjs",
+    "node.mjs",
+    "node.d.mts",
+    "node-source.mjs",
+    "node-worker.mjs",
+    "export.mjs",
+    "read-cache.mjs",
+    "generated/cbvault_wasm.js",
+    "generated/cbvault_wasm.d.ts",
+    "generated/cbvault_wasm_bg.wasm",
+    "generated/cbvault_wasm_bg.wasm.d.ts",
+    "generated/LICENSE",
+    "generated/THIRD_PARTY_NOTICES.md",
+    "generated/licenses"
+  ]
 }
