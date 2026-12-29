@@ -235,6 +235,7 @@ impl Segment {
             return self.mapped_record_bytes(mapping, offset);
         }
         let total = self.checked_record_len(offset)?;
+        self.file.preflight_read(offset, total)?;
         if total > scratch.len() {
             scratch
                 .try_reserve(total - scratch.len())

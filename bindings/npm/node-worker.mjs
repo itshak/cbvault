@@ -15,14 +15,16 @@ parentPort.on("message",async ({id,method,args})=>{
       if(!db)throw Object.assign(new Error("closed"),{code:"closed"});
       if(!["info","getPgn","getMoves","getRecordJson","getStartBoard96","pageIds","queryFirstPage","queryNextPage","openingStatistics","liveGameIds","getPgnBatch","importBatch"].includes(method))
         throw Object.assign(new Error("unsupported"),{code:"unsupported"});
-      result=db[method](...args);
+      const operation=method==="queryFirstPage"?"queryFirstPageJson":method==="openingStatistics"?"openingStatisticsJson":method;
+      result=db[operation](...args);
     }
     const transfer=(result instanceof Uint16Array||result instanceof Uint8Array||result instanceof Uint32Array)?[result.buffer]:result?.ids instanceof Uint32Array?[result.ids.buffer]:result?.bytes instanceof Uint8Array?[result.bytes.buffer]:[];
     parentPort.postMessage({id,result},transfer);
   }catch(error){
-    db?.close();db=undefined;
+    const trap=error instanceof WebAssembly.RuntimeError;
+    if(!trap){try{db?.close();}catch{}}db=undefined;
     // Do not expose platform path, local filename or provider error text.
-    parentPort.postMessage({id,error:{code:error.code??"internal_error"}});
+    parentPort.postMessage({id,error:{code:trap?"engine_trap":error.code??"internal_error"}});
     parentPort.close();
   }
 });

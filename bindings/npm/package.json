@@ -20,7 +20,8 @@
     "node": ">=20"
   },
   "devDependencies": {
-    "playwright": "1.66.1"
+    "playwright": "1.66.1",
+    "vite": "8.4.6"
   },
   "files": [
     "README.md",
@@ -39,6 +40,7 @@
     "generated/cbvault_wasm_bg.wasm.d.ts",
     "generated/LICENSE",
     "generated/THIRD_PARTY_NOTICES.md",
-    "generated/licenses"
+    "generated/licenses",
+    "host-validation.mjs"
   ]
 }

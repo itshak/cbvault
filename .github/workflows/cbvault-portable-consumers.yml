@@ -64,3 +64,7 @@ jobs:
           npm ci --ignore-scripts
           npx --no-install playwright install --with-deps "${{ matrix.runner }}"
           node test/browser.mjs "${RUNNER_TEMP}/cbvault-portable-fixtures" "${{ matrix.runner }}"
+          mkdir "${RUNNER_TEMP}/browser-consumer"
+          npm pack . --pack-destination "${RUNNER_TEMP}/browser-consumer" --json > "${RUNNER_TEMP}/browser-consumer/pack.json"
+          (cd "${RUNNER_TEMP}/browser-consumer"; printf '{"private":true,"type":"module"}\n'>package.json; npm install --ignore-scripts --no-audit --no-fund ./cbvault-0.10.0-dev.tgz)
+          node test/browser-installed.mjs "${RUNNER_TEMP}/browser-consumer" "${RUNNER_TEMP}/cbvault-portable-fixtures" "${{ matrix.runner }}"

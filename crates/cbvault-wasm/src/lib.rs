@@ -212,6 +212,9 @@ fn engine(error: cbvault_format::error::Error) -> JsValue {
     let code = match error {
         cbvault_format::error::Error::MissingFile { .. } => "missing_companion",
         cbvault_format::error::Error::Truncated { .. } => "truncated",
+        cbvault_format::error::Error::Io { source, .. } if source.kind() == std::io::ErrorKind::InvalidInput => {
+            "resource_limit"
+        }
         cbvault_format::error::Error::Io { .. } => "source_read",
         _ => "invalid_database",
     };
@@ -274,6 +277,9 @@ impl Session {
         set(&obj, "generation", &self.db.generation().as_str().into())?;
         set(&obj, "records", &self.db.records().into())?;
         set(&obj, "legacyCodepage", &self.db.legacy_codepage().number().into())?;
+        let memory = wasm_bindgen::memory().dyn_into::<js_sys::WebAssembly::Memory>()?;
+        let buffer = memory.buffer().dyn_into::<js_sys::ArrayBuffer>()?;
+        set(&obj, "linearMemoryBytes", &buffer.byte_length().into())?;
         Ok(obj)
     }
 
@@ -388,11 +394,31 @@ impl Session {
             .db
             .playable_record(chessdb::GameId::from(id), &chessdb::record::Cancel::default())
             .map_err(|_| js_error("record_unavailable", "record unavailable"))?;
-        let json =
-            serde_json::to_string(&record).map_err(|_| js_error("record_unavailable", "serialization failed"))?;
-        if json.len() > MAX_PGN {
-            return Err(js_error("resource_limit", "record response exceeds limit"));
+        // Stream serialization into a capped writer before any response
+        // allocation beyond the admitted byte budget.
+        struct Capped(Vec<u8>);
+        impl std::io::Write for Capped {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                if self.0.len().checked_add(bytes.len()).is_none_or(|n| n > MAX_PGN) {
+                    return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "record response exceeds limit"));
+                }
+                self.0.try_reserve(bytes.len()).map_err(|_| std::io::Error::other("allocation failed"))?;
+                self.0.extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
         }
+        let mut output = Capped(Vec::new());
+        serde_json::to_writer(&mut output, &record).map_err(|e| {
+            if e.is_io() {
+                js_error("resource_limit", "record response exceeds limit")
+            } else {
+                js_error("record_unavailable", "serialization failed")
+            }
+        })?;
+        let json = String::from_utf8(output.0).map_err(|_| js_error("record_unavailable", "invalid serialization"))?;
         Ok(json)
     }
 

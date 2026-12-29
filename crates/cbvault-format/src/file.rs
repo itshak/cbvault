@@ -271,6 +271,21 @@ impl DbFile {
         &self.path
     }
 
+    /// Check a portable host span before allocating caller-owned scratch.
+    /// Native handles retain their existing read policy and fast path.
+    #[inline]
+    pub fn preflight_read(&self, offset: u64, len: usize) -> Result<()> {
+        #[cfg(feature = "portable-source")]
+        {
+            self.validate_source_read(offset, len)
+        }
+        #[cfg(not(feature = "portable-source"))]
+        {
+            let _ = (offset, len);
+            Ok(())
+        }
+    }
+
     #[cfg(feature = "portable-source")]
     fn validate_source_read(&self, offset: u64, len: usize) -> Result<()> {
         if let Some(source) = &self.source {
@@ -283,7 +298,7 @@ impl DbFile {
             if len > source.max_read_span() {
                 return Err(Error::Io {
                     path: self.path.to_path_buf(),
-                    source: std::io::Error::other("portable read span exceeded"),
+                    source: std::io::Error::new(std::io::ErrorKind::InvalidInput, "portable read span exceeded"),
                 });
             }
             let available = self.source_size.saturating_sub(offset);

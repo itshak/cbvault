@@ -1,4 +1,4 @@
-export interface DatabaseInfo { generation: "classic" | "2CBH"; records: number; legacyCodepage: 1252 | 1253 }
+export interface DatabaseInfo { generation: "classic" | "2CBH"; records: number; legacyCodepage: 1252 | 1253; linearMemoryBytes:number }
 export interface IdPage { ids: Uint32Array; total: bigint }
 export type QueryAtom = { kind: "position"; board96: number[]; all_variations: boolean } | { kind: "elo"; side: "white" | "black"; min?: number; max?: number } | { kind: "text"; field: "white" | "black" | "event" | "site" | "eco" | "annotator" | "source"; mode: "prefix" | "contains" | "exact"; value: string };
 export interface QueryPage extends IdPage { hasMore: boolean }

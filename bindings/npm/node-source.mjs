@@ -42,7 +42,7 @@ export async function openFiles(primary, files,codepage=1252) {
       const result = call();
       entries.forEach(check);
       return result;
-    } catch (error) {close(); throw error;}
+    } catch (error) {try{close();}catch{} throw error;}
   };
   try {
     const sources = files.map(file => {
@@ -80,9 +80,11 @@ export async function openFiles(primary, files,codepage=1252) {
       info: () => run(()=>session.info()),
       getPgn: (id, annotations=true) => {requireId(id);if(typeof annotations!=="boolean")throw fail("invalid_argument");return run(()=>session.getPgn(id, annotations));},
       queryFirstPage: (atoms,limit) => {requirePage(0n,limit);return run(()=>session.queryFirstPage(JSON.stringify(atoms),limit));},
+      queryFirstPageJson: (json,limit) => {requirePage(0n,limit);return run(()=>session.queryFirstPage(json,limit));},
       queryNextPage: (limit) => {requirePage(0n,limit);return run(()=>session.queryNextPage(limit));},
       getStartBoard96: (id) => {requireId(id);return run(()=>session.getStartBoard96(id));},
       openingStatistics: (board,atoms=[]) => {if(!(board instanceof Uint8Array)||board.length!==96)throw fail("invalid_argument");return run(()=>session.openingStatistics(board,JSON.stringify(atoms)));},
+      openingStatisticsJson: (board,json) => run(()=>session.openingStatistics(board,json)),
       liveGameIds:(first,last)=>run(()=>session.liveGameIds(first,last)),
       getPgnBatch: (ids) => run(()=>session.getPgnBatch(ids)),
       importBatch:(first,limit)=>run(()=>session.importBatch(first,limit)),

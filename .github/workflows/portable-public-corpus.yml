@@ -49,7 +49,7 @@ jobs:
           curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
           python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > qualification/member-hashes.json
           { rustc +1.97.1 --version; node --version; uname -a; lscpu; git rev-parse HEAD; } > qualification/environment.txt
-      - name: Node full-output parity and resource observations
+      - name: Node full-output parity and bounded linear-memory observations
         run: |
           set -o pipefail
           for ext in cbh 2cbh; do

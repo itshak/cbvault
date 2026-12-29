@@ -8,7 +8,7 @@ for(const [name,ext] of [["portable-classic","cbh"],["portable-v2","2cbh"]]){
   const files=fs.readdirSync(dir).map(n=>path.join(dir,n));
   const db=await openFiles(name+"."+ext,files);
   try{
-    assert.equal((await db.info()).records,3);
+    const info=await db.info();assert.equal(info.records,3);assert(info.linearMemoryBytes<=268435456);
     assert.equal(await db.getPgn(1),fs.readFileSync(dir+".pgn","utf8"));
     assert.equal(await db.getRecordJson(1),fs.readFileSync(dir+".json","utf8"));
     const mv=fs.readFileSync(dir+".moves");

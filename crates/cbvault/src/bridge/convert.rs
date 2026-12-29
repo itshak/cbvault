@@ -90,6 +90,7 @@ pub(crate) fn move_record<'a>(moves: &'a DbFile, at: u64, scratch: &'a mut Vec<u
     if let Some(slice) = moves.slice_at(at, size) {
         return Ok(slice);
     }
+    moves.preflight_read(at, size)?;
     scratch.clear();
     scratch.resize(size, 0);
     moves.read_into(at, scratch)?;

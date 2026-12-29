@@ -38,9 +38,10 @@ for(const family of selectedFamily?[selectedFamily]:["cbh","2cbh"]){
       hash.update(chunk);bytes+=chunk.length;observe();
     }
     const exportMs=performance.now()-exportStart, sha256=hash.digest("hex");
+    const linearMemoryBytes=(await db.info()).linearMemoryBytes;
     console.log(JSON.stringify({family,tier,games,bytes,sha256,expectedSha256:manifest.export_sha256[family],
       openMs,firstPageMs,openingMs,openingTotal:String(opening.total),exportMs,pageScans,
-      peakRss,mainThreadPeakHeap:peakHeap,mainThreadPeakExternal:peakExternal,processMaxRssKiB:process.resourceUsage().maxRSS,node:process.version}));
+      linearMemoryBytes,peakRss,mainThreadPeakHeap:peakHeap,mainThreadPeakExternal:peakExternal,processMaxRssKiB:process.resourceUsage().maxRSS,node:process.version}));
     assert.equal(games,manifest.games);
     assert.equal(sha256,manifest.export_sha256[family]);
   }finally{await db.close();}

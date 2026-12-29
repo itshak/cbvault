@@ -67,7 +67,7 @@ try{
         return {info,pgn,logical,moves,total,ids,busy,closed,queryTotal,queryIds,nextIds,board,positionIds,bulk,openingTotal,openingMove,openingJson,live};
       }finally{db.close();}
     },{name,ext,sources});
-    assert.equal(out.info.records,3);
+    assert.equal(out.info.records,3);assert(out.info.linearMemoryBytes<=268435456);
     assert.equal(out.pgn,fs.readFileSync(dir+".pgn","utf8"));
     assert.equal(out.logical,fs.readFileSync(dir+".json","utf8"));
     const mv=fs.readFileSync(dir+".moves");

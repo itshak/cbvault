@@ -48,8 +48,9 @@ async function handle({id, method, args}) {
     const transfers=(result instanceof Uint16Array||result instanceof Uint8Array||result instanceof Uint32Array) ? [result.buffer] : result?.ids instanceof Uint32Array ? [result.ids.buffer] : result?.bytes instanceof Uint8Array ? [result.bytes.buffer] : [];
     self.postMessage({id,result},transfers);
   } catch (error) {
-    session?.free(); session=undefined;
-    self.postMessage({id,error:{code:error.code??"internal_error"}});
+    const trap=error instanceof WebAssembly.RuntimeError;
+    if(!trap){try{session?.free();}catch{}}session=undefined;
+    self.postMessage({id,error:{code:trap?"engine_trap":error.code??"internal_error"}});
   }
 }
 self.onmessage=event=>{queue=queue.then(()=>handle(event.data));};

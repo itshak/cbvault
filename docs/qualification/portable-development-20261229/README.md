@@ -46,3 +46,14 @@ file output. These numbers must not be represented as an exact ratio
 without a more tightly matched timing boundary. Browser large datasets
 have not been independently qualified. Exact 24a74a7 consumer matrix run
 52549851195 also passed 6/6.
+
+Later local observations on the same admitted 25k source (one run/family):
+`batched-node-isolated.jsonl` at 24a74a7 (native raw span + PGN batching)
+and `optimized-node-isolated.jsonl` at abff519 (same native batching,
+bounded host copy/cache/stat optimization and contributor integration).
+Exact output hashes remained unchanged. The observed export times dropped
+from 2.537s to 1.264s (CBH) and 4.855s to 2.469s (2CBH). These are not
+paired CI estimates. The abff519 private optimized tarball was locally
+installed and passed all three generated desktop-import cases; SHA-256
+`0db1c99a803736f27d779e8d1f880749c9b9da8ee72bc08972f3deec2d1bcf1e`
+(no publication and not a final candidate archive).

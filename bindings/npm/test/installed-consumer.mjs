@@ -1,6 +1,6 @@
 // This source is copied into a clean outside consumer directory; it imports
 // the actual installed local npm tarball, not the source workspace.
-import {openFiles} from "cbvault/node";
+import {openFiles,openPath} from "cbvault/node";
 import fs from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ for(const [name,extension,legacyEncoding] of [
   ["consumer-greek","cbh","windows-1253"]
 ]){
   const dir=path.join(fixtures,name),files=fs.readdirSync(dir).map(n=>path.join(dir,n));
-  const db=await openFiles(name+"."+extension,files,{legacyEncoding});
+  const db=name==="consumer-classic"?await openPath(path.join(dir,name+"."+extension),{legacyEncoding}):await openFiles(name+"."+extension,files,{legacyEncoding});
   try{
     assert.equal((await db.info()).legacyCodepage,legacyEncoding==="windows-1253"?1253:1252);
     const first=await db.importBatch(1,2);
