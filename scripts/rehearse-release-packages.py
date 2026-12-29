@@ -91,7 +91,7 @@ def main():
             consumer = t / "consumer"
             (consumer / "src").mkdir(parents=True)
             (consumer / "Cargo.toml").write_text(
-                '[package]\nname = "cbvault-archive-consumer"\nversion = "0.0.0"\nedition = "2024"\n'
+                '[package]\nname = "cbvault-archive-consumer"\nversion = "0.0.0"\nedition = "2024"\nrust-version = "1.88"\n'
                 f'[dependencies]\ncbvault = "={a.version}"\nchessdb = "={a.chessdb}"\ngigachess = "={a.gigachess}"\n')
             (consumer / "src/main.rs").write_text(r'''
 use cbvault::{bridge::{Database, ReadMode}, query::NativeQuerySession};
@@ -146,7 +146,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 core = [x for x in lock["package"] if x["name"] == "pgnvault-core"]
                 assert len(core) == 1 and core[0]["checksum"] == "bb3c861ccdabf4176cfec5f976f4ea2afd76191c7d3e1e6bd4ebe69e9cf1ef96"
                 report["pgnvault_core_registry_checksum"] = core[0]["checksum"]
-            assert all(x["name"] != "cbvault-fixtures" for x in metadata["packages"])
+            if a.version == "0.10.0":
+                lock = tomllib.loads((consumer / "Cargo.lock").read_text())
+                expected = {"pgnvault-core": ("0.4.1", "eead62be2d818474542d0c86118c09c04bcac3e20fcd31df858c07d11d10998a"),
+                            "gigachess": ("0.6.1", "5f9ff3718e0c56f3d515cf0902da08e223bf465470cbab7373160b65adad9e7f")}
+                for name, (version, checksum) in expected.items():
+                    entries = [x for x in lock["package"] if x["name"] == name]
+                    assert len(entries) == 1 and entries[0]["version"] == version and entries[0]["checksum"] == checksum
+                    assert entries[0]["source"].startswith("registry+")
+                report["pgnvault_core_registry_checksum"] = expected["pgnvault-core"][1]
+                report["gigachess_registry_checksum"] = expected["gigachess"][1]
+            assert all(x["name"] not in {"cbvault-fixtures", "cbvault-wasm"} for x in metadata["packages"])
             report["consumer_lock_sha256"] = hashlib.sha256((consumer / "Cargo.lock").read_bytes()).hexdigest()
             # Generate deterministic, noncommercial databases from the source
             # workspace. They never enter the package archives.

@@ -1,13 +1,13 @@
 # cbvault-format
 
-Release family: 0.6.0. All CBVault crates must use the same release family.
+Release family: 0.10.0. All CBVault crates must use the same release family.
 
 **Read-only binary-format parser for classic `.cbh` and modern `.2cbh` ChessBase databases, `.ctg` opening books, and `.cbv`/password-protected `.cbz` archives.** This crate handles byte-level headers, framed move records, annotations, entities and archive codecs. Chess move legality and SAN live in `cbvault-chess`/`gigachess`.
 
 | Input | What is decoded |
 |---|---|
 | Classic `.cbh`, `.cbg`, `.cba`, namebases and extended offsets | Header metadata, move records, annotations and supporting binary structures |
-| Modern `.2cbh`, `.2cbg`, `.2cba`, `.2lid` | 192-byte headers, framed 16-bit move words, structured annotations and entity names |
+| Modern `.2cbh`, `.2cbg`, `.2cba`, `.2lid` | 192/208-byte headers (revisions 5/6), framed 16-bit move words, structured annotations and entity names |
 | `.cbv` / `.cbz` | All four archive compression modes, including stored, LZ, Huffman and Huffman+LZ |
 | `.ctg` | Opening-book pages, position keys, raw move codes, annotations and statistics (chess legality and move mapping are handled by `cbvault-chess`) |
 

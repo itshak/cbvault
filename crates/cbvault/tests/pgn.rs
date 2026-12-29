@@ -347,3 +347,251 @@ fn valid_legacy_tag_bytes_survive_both_generations_and_workers() {
         }
     }
 }
+
+/// Scratch qualification of the unpublished immutable shared policy. The
+/// native producer uses only its checked methods; all semantic/escape
+/// assertions independently reparse emitted PGN through the shared scanner.
+#[test]
+fn shared_checked_legacy_policy_reaches_real_names_and_atomic_workers() {
+    use cbvault::bridge::{Database, GameBuf, ReadMode};
+    use cbvault::pgn::{PgnOptions, export_span_report_with_options};
+    use cbvault_fixtures::twocbh;
+    use pgnvault_core::{ParseOptions, compute_stats, extract_record_tags};
+    // Valid historical, corrected formerly malformed/lossy, rejected unsafe,
+    // and valid surname-before-comma case. First name stays part of the writer's
+    // established initial punctuation behavior.
+    let samples = [
+        (r"Staunton\Owen", "", Some(r"Staunton\Owen")),
+        (r"Terminal\", "", Some(r"Terminal\")),
+        ("Line\n[Result \"0-1\"]", "", None),
+        (r"A\\B", "", Some(r"A\\B")),
+        (r#"A\"B"#, "", Some(r#"A\"B"#)),
+        ("Carriage\rReturn", "", None),
+        ("A\0B", "", None), // classic fixed-width NUL means actual decoded text is "A"
+        (r"Tail\", "A", Some(r"Tail\, A.")),
+        ("Normal", "", Some("Normal")),
+    ];
+    let mut classic = Builder::new();
+    let mut modern = twocbh::Builder::new();
+    let record = classic::move_record(
+        0,
+        None,
+        None,
+        &classic::encode(&gigachess::Board::startpos(), &[Tok::Mv("e2e4"), Tok::End], 0, false),
+    );
+    let at = modern.moves(1, &twocbh::words(&mut gigachess::Board::startpos(), "e2e4"));
+    for (i, &(last, first, _)) in samples.iter().enumerate() {
+        let w = classic.player(last, first);
+        classic.game(&record)[0x09..0x0c].copy_from_slice(&w.to_be_bytes()[1..]);
+        let m = modern.player(last, first);
+        // Exercise both fused and captured-tree paths, including invalid
+        // header text after a successfully decoded annotated move stream.
+        if i == 2 || i == 3 || i == 8 {
+            classic.annotations(&classic::annotation_items((i + 1) as u32, &[classic::symbols_item(0, 1, 0, 0)]));
+            let ann = modern.annotations(&twocbh::annotations(&[(0, vec![twocbh::symbols_annotation(1, 0, 0)])]));
+            twocbh::set_entities(modern.annotated_game(at, ann), m, -1, -1);
+        } else {
+            twocbh::set_entities(modern.game(at), m, -1, -1);
+        }
+    }
+    let c = classic.write("legacy-checked-native-cbh");
+    let m = TempDb::create("legacy-checked-native-2cbh");
+    modern.write_to(&m);
+    {
+        let headers = Headers::open(&c.base()).unwrap();
+        let entities = Entities::open(&c.base()).unwrap();
+        let mut writer = PgnWriter::new();
+        let mut out = b"preexisting bytes".to_vec();
+        let bytes = record_of(&c, &headers, 3);
+        let game = GameMoves::parse(&c.path(".cbg"), &bytes).unwrap();
+        let header = headers.record(3).unwrap();
+        let err = writer.write_game(&mut out, &header, &entities, &game, None).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        assert!(err.get_ref().unwrap().downcast_ref::<pgnvault_core::NativeEmissionError>().is_some());
+        assert_eq!(out, b"preexisting bytes");
+        let bytes = record_of(&c, &headers, 1);
+        let game = GameMoves::parse(&c.path(".cbg"), &bytes).unwrap();
+        writer.write_game(&mut out, &headers.record(1).unwrap(), &entities, &game, None).unwrap();
+        assert!(String::from_utf8(out).unwrap().starts_with("preexisting bytes[Event"));
+    }
+    for (base, is_classic) in [(c.path(".cbh"), true), (m.path(".2cbh"), false)] {
+        for read in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+            let db = Database::open_with_mode(&base, read).unwrap();
+            let mut buf = GameBuf::new();
+            for gui_tags in [false, true] {
+                let opts = PgnOptions { gui_tags };
+                let mut expected = String::new();
+                let mut failed = Vec::new();
+                for (i, &(_, _, want)) in samples.iter().enumerate() {
+                    let id = (i + 1) as u32;
+                    let want = if is_classic && id == 7 { Some("A") } else { want };
+                    let output = db.game_pgn_with_options(id, &mut buf, true, opts);
+                    if let Some(want) = want {
+                        let actual = output.unwrap();
+                        let (tags, d, had) =
+                            extract_record_tags(actual.as_bytes(), 0, None, &ParseOptions::default()).unwrap();
+                        assert!(d.is_empty() && !had, "id={id}: {actual}");
+                        assert_eq!(tags.iter().find(|x| x.name == "White").unwrap().value, want, "id={id}: {actual}");
+                        let (_, coverage) = compute_stats(actual.as_bytes(), &ParseOptions::default());
+                        assert_eq!(coverage.error_records, 0);
+                        assert_eq!(coverage.committed_records, 1);
+                        if id == 1 {
+                            assert!(actual.contains("[White \"Staunton\\Owen\"]\n"));
+                        }
+                        if id == 8 {
+                            assert!(actual.contains("[White \"Tail\\, A.\"]\n"));
+                        }
+                        expected.push_str(&actual);
+                    } else {
+                        let e = output.unwrap_err().to_string();
+                        assert!(e.contains("invalid native PGN tag"), "{e}");
+                        failed.push(id);
+                    }
+                }
+                for workers in [1, 2, 4] {
+                    let mut actual = b"sentinel\n".to_vec();
+                    let (stats, errors) = export_span_report_with_options(
+                        &base,
+                        &mut actual,
+                        workers,
+                        1,
+                        32,
+                        1,
+                        samples.len() as u32,
+                        opts,
+                    )
+                    .unwrap();
+                    assert_eq!(stats.failures, failed.len() as u64);
+                    assert_eq!(stats.games, (samples.len() - failed.len()) as u64);
+                    assert_eq!(errors.len(), failed.len());
+                    for (e, id) in errors.iter().zip(&failed) {
+                        assert!(e.starts_with(&format!("game {id}:")), "{e}");
+                        assert!(e.contains("invalid native PGN tag"), "{e}");
+                    }
+                    assert_eq!(&actual[..9], b"sentinel\n");
+                    assert_eq!(&actual[9..], expected.as_bytes());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn shared_checked_legacy_policy_reaches_event_site_and_gui_text() {
+    use cbvault::bridge::{Database, GameBuf, ReadMode};
+    use cbvault::pgn::{PgnOptions, export_span_report_with_options};
+    use cbvault_fixtures::twocbh;
+    use pgnvault_core::{ParseOptions, compute_stats};
+    let record = classic::move_record(
+        0,
+        None,
+        None,
+        &classic::encode(&gigachess::Board::startpos(), &[Tok::Mv("e2e4"), Tok::End], 0, false),
+    );
+    let mut c = Builder::new();
+    let event = c.tournament("Bad\nEvent", "Paris");
+    let site = c.tournament("Good", "Bad\rSite");
+    let ann = c.annotator("Bad\nAnnotator");
+    for (t, a) in [(0, 0), (event, 0), (site, 0), (0, ann), (0, 0)] {
+        let h = c.game(&record);
+        h[0x0f..0x12].copy_from_slice(&t.to_be_bytes()[1..]);
+        h[0x12..0x15].copy_from_slice(&a.to_be_bytes()[1..]);
+    }
+    let old = c.write("checked-all-fields-cbh");
+    let mut m = twocbh::Builder::new();
+    let at = m.moves(1, &twocbh::words(&mut gigachess::Board::startpos(), "e2e4"));
+    let good = m.player("Good", "Name");
+    let a = m.player("Bad\nAnnotator", "");
+    let event = m.tournament("Bad\nEvent", "Paris", 0);
+    let site = m.tournament("Good", "Bad\rSite", 0);
+    let source = m.source("Bad\nSource");
+    let team = m.team("Bad\nTeam", 2025, 0);
+    for (t, ann, s, te) in [
+        (-1, -1, -1, -1),
+        (event, -1, -1, -1),
+        (site, -1, -1, -1),
+        (-1, a, -1, -1),
+        (-1, -1, source, -1),
+        (-1, -1, -1, team),
+        (-1, -1, -1, -1),
+    ] {
+        let h = m.game(at);
+        twocbh::set_entities(h, good, -1, t);
+        twocbh::set_annotator(h, ann);
+        twocbh::set_source(h, s);
+        twocbh::set_teams(h, te, -1);
+    }
+    let new = TempDb::create("checked-all-fields-2cbh");
+    m.write_to(&new);
+    for (path, records, gui_bad) in [(old.path(".cbh"), 5, vec![2, 3, 4]), (new.path(".2cbh"), 7, vec![2, 3, 4, 5, 6])]
+    {
+        for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+            let db = Database::open_with_mode(&path, mode).unwrap();
+            let mut buf = GameBuf::new();
+            for gui_tags in [false, true] {
+                let opts = PgnOptions { gui_tags };
+                let failed = if gui_tags { gui_bad.clone() } else { vec![2, 3] };
+                let mut expected = String::new();
+                for id in 1..=records {
+                    let pgn = db.game_pgn_with_options(id, &mut buf, true, opts);
+                    if failed.contains(&id) {
+                        assert!(pgn.unwrap_err().to_string().contains("invalid native PGN tag"));
+                    } else {
+                        let pgn = pgn.unwrap();
+                        assert_eq!(compute_stats(pgn.as_bytes(), &ParseOptions::default()).1.error_records, 0);
+                        expected.push_str(&pgn);
+                    }
+                }
+                let mut out = Vec::new();
+                let (stats, errors) =
+                    export_span_report_with_options(&path, &mut out, 4, 1, 32, 1, records, opts).unwrap();
+                assert_eq!(stats.failures, failed.len() as u64);
+                assert_eq!(stats.games, records as u64 - failed.len() as u64);
+                assert_eq!(errors.len(), failed.len());
+                assert_eq!(out, expected.as_bytes());
+            }
+        }
+    }
+}
+
+#[test]
+fn shared_checked_legacy_policy_classic_source_text_is_gui_only_and_atomic() {
+    use cbvault::bridge::{Database, GameBuf, ReadMode};
+    use cbvault::pgn::{PgnOptions, export_span_report_with_options};
+    let mut b = Builder::new();
+    let rec = classic::move_record(
+        0,
+        None,
+        None,
+        &classic::encode(&gigachess::Board::startpos(), &[Tok::Mv("e2e4"), Tok::End], 0, false),
+    );
+    b.game(&rec); // default source ID zero
+    let db = b.write("checked-classic-source");
+    // Independently authored fixture geometry: 28-byte entity header, 9-byte
+    // tree links/deletion flag, then 25-byte source title.
+    let path = db.path(".cbs");
+    let mut bytes = std::fs::read(&path).unwrap();
+    let bad = b"Bad\nSource";
+    bytes[37..37 + bad.len()].copy_from_slice(bad);
+    std::fs::write(&path, bytes).unwrap();
+    for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+        let native = Database::open_with_mode(db.base(), mode).unwrap();
+        let mut buf = GameBuf::new();
+        assert!(native.game_pgn_with_options(1, &mut buf, true, PgnOptions::default()).is_ok());
+        assert!(
+            native
+                .game_pgn_with_options(1, &mut buf, true, PgnOptions { gui_tags: true })
+                .unwrap_err()
+                .to_string()
+                .contains("invalid native PGN tag")
+        );
+        let mut out = b"prior".to_vec();
+        let (stats, errors) =
+            export_span_report_with_options(&db.path(".cbh"), &mut out, 2, 1, 8, 1, 1, PgnOptions { gui_tags: true })
+                .unwrap();
+        assert_eq!(stats.games, 0);
+        assert_eq!(stats.failures, 1);
+        assert_eq!(errors.len(), 1);
+        assert_eq!(out, b"prior");
+    }
+}

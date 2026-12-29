@@ -11,3 +11,13 @@ Published Core 0.4.0 introduces checked native writer APIs, but `ChessBaseChecke
 ## Qualification
 
 Use existing audited public native corpus manifest, including its per-member and export hashes. Source is CC0 plus original annotations; do not upload licensed or private ChessBase files. Use exact published 0.9.1 release baseline, pair identical release builds with the candidate in both Linux architectures, existing native-emission harness 7 interleaved pairs and actual game/failure/output SHA. Compare medians, p95, paired log-ratio CIs, CPU/RSS; old release-improvement target is not the objective of a dependency convergence. Investigate any material adverse cell, not silently waive it. Validate actual assigned player/event metadata (classic+2CBH) and read/worker modes, and strict scanner/legacy valid byte equivalence. Retain existing independent private-local gold requirements before final publication if owner requests; no redistribution.
+
+
+## Final dependency decision (2026-12-29)
+
+The pure 0.4.0 pin and earlier isolated Git-revision experiment are
+historical evidence only. The authorized combined 0.10 candidate uses the
+published 0.4.1 checked legacy policy and GigaChess 0.6.1; exact registry
+checksums, bounded/native adapter ownership, complete parity and actual
+consumer packaging are enforced by the final qualification workflows.
+No Git patch or local escaping duplication comes into the release.

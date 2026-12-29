@@ -32,7 +32,7 @@ jobs:
     timeout-minutes: 90
     env:
       TIER: ${{ matrix.tier }}
-      BASE_SHA: 24a74a7ddad010e848f754b60b5799f1a3ec12a4
+      BASE_SHA: 08fa0cf8f1d7eaada9ae72ccc33d017c790daeac # published v0.9.1
       PR_SHA: 53d3de34544595007f24e54c455cb5a3270f7b3e
       CARGO_INCREMENTAL: "0"
     steps:
@@ -51,7 +51,11 @@ jobs:
           python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > benchmark-report/member-hashes.json
           rm -f "$RUNNER_TEMP/fixture.tar.zst"
           { rustc +1.97.1 --version; uname -a; lscpu; echo "base=$BASE_SHA"; git rev-parse HEAD; df -h "$RUNNER_TEMP"; } > benchmark-report/environment.txt
-      - name: Build immutable prior native, original contributor and current native binaries
+      - name: Verify released checked-tag atomicity in native positioned mode
+        env:
+          CBVAULT_NO_MMAP: '1'
+        run: cargo +1.97.1 test --locked -p cbvault --test pgn shared_checked_legacy_policy -- --nocapture
+      - name: Build immutable published native, original contributor and current native binaries
         run: |
           set -euo pipefail
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"

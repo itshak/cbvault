@@ -1,4 +1,4 @@
-name: Portable WASM consumers (development only)
+name: Portable WASM consumers and non-publishing npm rehearsal
 on:
   push:
     branches: [feat/cbvault-010-flagship]
@@ -6,7 +6,29 @@ on:
 permissions:
   contents: read
 jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.97.1
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.13.0'
+      - run: cargo +1.97.1 install wasm-bindgen-cli --version 0.2.131 --locked
+      - run: |
+          bindings/npm/build-dev.sh
+          node bindings/npm/pack-rehearsal.mjs "$RUNNER_TEMP/npm-archive"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: npm-release-rehearsal
+          path: ${{ runner.temp }}/npm-archive/
   generated-consumers:
+    needs: archive
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -46,16 +68,25 @@ jobs:
           node bindings/npm/test/read-cache.mjs
           node bindings/npm/test/parity.mjs "${RUNNER_TEMP}/cbvault-portable-fixtures"
           node bindings/npm/test/source-race.mjs "${RUNNER_TEMP}/cbvault-portable-fixtures"
-      - name: Install exact private tarball in clean consumer
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-release-rehearsal
+          path: ${{ runner.temp }}/npm-archive
+      - name: Verify identical non-publishing distribution archive
+        run: |
+          cd "$RUNNER_TEMP/npm-archive"
+          test "$(sha256sum cbvault-0.10.0.tgz | cut -d' ' -f1)" = "$(jq -r .sha256 pack.json)"
+          test "$(jq -r .revision pack.json)" = "$GITHUB_SHA"
+      - name: Install exact staged tarball in clean consumer
         if: matrix.kind == 'node'
         run: |
           set -euo pipefail
           mkdir "${RUNNER_TEMP}/consumer"
-          npm pack ./bindings/npm --pack-destination "${RUNNER_TEMP}/consumer" --json > "${RUNNER_TEMP}/consumer/pack.json"
+          cp "${RUNNER_TEMP}/npm-archive/cbvault-0.10.0.tgz" "${RUNNER_TEMP}/consumer/"
           cp bindings/npm/test/installed-consumer.mjs "${RUNNER_TEMP}/consumer/"
           cd "${RUNNER_TEMP}/consumer"
           printf '{"private":true,"type":"module"}\n' > package.json
-          npm install --ignore-scripts --no-audit --no-fund ./cbvault-0.10.0-dev.tgz
+          npm install --ignore-scripts --no-audit --no-fund ./cbvault-0.10.0.tgz
           node installed-consumer.mjs "${RUNNER_TEMP}/cbvault-consumer-fixtures"
       - name: Browser consumer parity
         if: matrix.kind == 'browser'
@@ -65,6 +96,6 @@ jobs:
           npx --no-install playwright install --with-deps "${{ matrix.runner }}"
           node test/browser.mjs "${RUNNER_TEMP}/cbvault-portable-fixtures" "${{ matrix.runner }}"
           mkdir "${RUNNER_TEMP}/browser-consumer"
-          npm pack . --pack-destination "${RUNNER_TEMP}/browser-consumer" --json > "${RUNNER_TEMP}/browser-consumer/pack.json"
-          (cd "${RUNNER_TEMP}/browser-consumer"; printf '{"private":true,"type":"module"}\n'>package.json; npm install --ignore-scripts --no-audit --no-fund ./cbvault-0.10.0-dev.tgz)
+          cp "${RUNNER_TEMP}/npm-archive/cbvault-0.10.0.tgz" "${RUNNER_TEMP}/browser-consumer/"
+          (cd "${RUNNER_TEMP}/browser-consumer"; printf '{"private":true,"type":"module"}\n'>package.json; npm install --ignore-scripts --no-audit --no-fund ./cbvault-0.10.0.tgz)
           node test/browser-installed.mjs "${RUNNER_TEMP}/browser-consumer" "${RUNNER_TEMP}/cbvault-portable-fixtures" "${{ matrix.runner }}"

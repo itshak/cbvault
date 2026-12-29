@@ -5,7 +5,7 @@
 <h1 align="center">CBVault</h1>
 
 <p align="center">
-  <strong>Read ChessBase databases and opening books directly from Rust.</strong><br />
+  <strong>Read ChessBase databases and opening books directly. Native Rust and portable JavaScript bindings.</strong><br />
   Native, read-only .cbh, .2cbh and .ctg · search · PGN export · parallel conversion · .cbv/.cbz extraction.
 </p>
 
@@ -42,6 +42,15 @@ Unlike a workflow that requires importing an entire collection into a new databa
 
 See [GitHub releases](https://github.com/itshak/cbvault/releases) and [crates.io](https://crates.io/crates/cbvault) for the latest published version. Benchmark claims retain their original version and test context.
 
+### CBVault 0.10.0 — native and portable release candidate
+
+- **Node.js and browser workers:** the same Rust reader for classic CBH and modern 2CBH; local read-only file access, bounded memory and streaming annotated PGN, metadata/position queries and opening statistics. No JS binary decoder or server upload. See the [JavaScript API](bindings/npm/README.md).
+- **Native manoeuvre search:** multi-step, variation-aware patterns and tactical themes, contributed by Tulio Vianna ([PR #28](https://github.com/itshak/cbvault/pull/28)); bounded intermediate storage and exact ordered result counts.
+- **Text fidelity:** explicit Windows-1253 fallback for legacy Greek data (UTF-8 first, Windows-1252 remains the default); checked legacy PGN tag emission via published PgnVault Core 0.4.1 and one GigaChess 0.6.1 identity. Native binary decoding remains CBVault's job.
+- **Measured development evidence:** byte-identical complete 100K rich and 1M standard PGN output for both database families on Linux x86-64 and ARM64. Portable operation is slower than native Rust; see [raw results and limitations](docs/qualification/portable-development-20261229/README.md). Release qualification of the final dependency-pinned revision is tracked separately.
+
+The portable API is intentionally read-only CBH/2CBH. Native CTG, archive extraction and the complete native query grammar are not advertised as portable features. See registry links for actual published availability.
+
 ### CBVault 0.9.1 — compatibility fixes
 
 - Classic CBH terminal Windows-1252 characters (for example ß and é) are now preserved in metadata, name lookup and PGN ([#27](https://github.com/itshak/cbvault/issues/27)).
@@ -57,7 +66,7 @@ CBVault adds read-only support for **2CBH revision 6** (208-byte `.2cbh` headers
 
 ### CBVault 0.8.0 — faster native PGN export
 
-Published CBVault 0.9.1 uses [PgnVault Core 0.2.0](https://crates.io/crates/pgnvault-core/0.2.0) for direct native PGN emission while retaining ownership of ChessBase binary decoding and the default ChessBase-style output. The separate development convergence candidate pins published Core 0.4.0 and qualifies exact historical output before a new release; it does not introduce a duplicate PGN parser, a PGN storage driver or an unpublished dependency. Checked legacy-tag fidelity remains a distinct [upstream policy proposal](https://github.com/forceply/pgnvault/tree/e0a9e68d3a5ef0ccf0c2bb5bbde52b895fcdc583/openspec/changes/preserve-checked-chessbase-legacy-tags).
+Published CBVault 0.9.1 uses [PgnVault Core 0.2.0](https://crates.io/crates/pgnvault-core/0.2.0) for direct native PGN emission while retaining ownership of ChessBase binary decoding and the default ChessBase-style output. The 0.10.0 candidate adopts published Core 0.4.1 and its checked native tag API without introducing a second PGN parser, a PGN storage driver or a Git dependency.
 
 - **24.1% (1.32×) / 28.7% (1.40×) lower export time** on the primary one-million-game workloads (x86-64 / ARM64 respectively; geometric wall-time reduction).
 - **31.1–47.8% lower export time** on rich 100K annotated games, up to **1.91×** the baseline throughput.
@@ -79,11 +88,11 @@ This is a breaking pre-1.0 release. See the [migration guide](docs/release-0.6.m
 
 ## Get started
 
-Requires **Rust 1.88+**. Installation commands for the 0.6.0 release family:
+Requires **Rust 1.88+**. Install the latest published matching release family:
 
 ```bash
-cargo add cbvault@0.6.0
-cargo install cbvault-cli --version 0.6.0 --locked
+cargo add cbvault
+cargo install cbvault-cli --locked
 ```
 
 For an earlier published version, use its matching documentation.

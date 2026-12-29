@@ -55,7 +55,7 @@ checksum = "37b2a672a2cb129a2e41c10b1224bb368f9f37a2b16b612598138befd7b37eb5"
 
 [[package]]
 name = "cbvault"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "cbvault-chess",
  "cbvault-fixtures",
@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "cbvault-chess"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "cbvault-fixtures",
  "cbvault-format",
@@ -83,7 +83,7 @@ dependencies = [
 
 [[package]]
 name = "cbvault-cli"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "cbvault",
  "cbvault-chess",
@@ -94,7 +94,7 @@ dependencies = [
 
 [[package]]
 name = "cbvault-fixtures"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "cbvault-chess",
  "cbvault-format",
@@ -103,7 +103,7 @@ dependencies = [
 
 [[package]]
 name = "cbvault-format"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "cbvault-fixtures",
  "memmap2",
@@ -111,7 +111,7 @@ dependencies = [
 
 [[package]]
 name = "cbvault-wasm"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "cbvault",
  "cbvault-format",
@@ -303,9 +303,9 @@ dependencies = [
 
 [[package]]
 name = "gigachess"
-version = "0.6.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b09ff077ebd66cddb3a28e73fc522fce514b41f7322c371d50dd74d60deca77"
+checksum = "5f9ff3718e0c56f3d515cf0902da08e223bf465470cbab7373160b65adad9e7f"
 dependencies = [
  "arrayvec",
 ]
@@ -418,9 +418,9 @@ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 
 [[package]]
 name = "pgnvault-core"
-version = "0.4.0"
+version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6f4ff0814d06919a9f4f06d92788814ced55e373c34490f62b793e91d9bfca81"
+checksum = "eead62be2d818474542d0c86118c09c04bcac3e20fcd31df858c07d11d10998a"
 dependencies = [
  "flate2",
  "gigachess",

@@ -62,7 +62,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REHEARSAL_RUN" |
             jq -e --arg sha "$APPROVED_REVISION" '.head_sha==$sha and .conclusion=="success" and .path==".github/workflows/registry-rehearsal.yml"'
           gh run download "$REHEARSAL_RUN" -n registry-only-rehearsal -D "$RUNNER_TEMP/approved"
-          jq -e --arg sha "$APPROVED_REVISION" '.passed==true and .revision==$sha and .mode=="registry-upstream" and (.packages|length)==4' "$RUNNER_TEMP/approved/package-qualification.json"
+          jq -e --arg sha "$APPROVED_REVISION" '.passed==true and .revision==$sha and .mode=="registry-upstream" and (.packages|length)==4 and (.version!="0.10.0" or (.msrv.passed==true and .msrv.packages==.packages))' "$RUNNER_TEMP/approved/package-qualification.json"
           # Registry releases may never ship experimental git dependencies.
           python3 - <<'PYVERIFY'
           import pathlib, tomllib
@@ -89,6 +89,10 @@ jobs:
           esac
           echo "Release version: $TAG_VERSION"
           echo "Cargo version: $CARGO_VERSIONS"
+          if [ "$TAG_VERSION" = 0.10.0 ]; then
+            test "$GITHUB_REPOSITORY" = forceply/cbvault
+            test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .id)" = 1390974230
+          fi
           if [ "$TAG_VERSION" != "$CARGO_VERSIONS" ]; then
             echo "::error::Tag version ($TAG_VERSION) does not match Cargo.toml version ($CARGO_VERSIONS)"
             exit 1

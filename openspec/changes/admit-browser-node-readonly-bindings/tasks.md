@@ -34,3 +34,16 @@
 ## Desktop import interoperability and legacy text
 - [ ] Qualify explicit immutable per-source Windows-1253 fallback (default UTF-8/Windows-1252 unchanged); verify native namebase/entity, metadata, query, annotation/PGN, guiding-text and structured text semantics, mixed valid UTF-8 labels, undefined/ambiguous bytes and both file generations.
 - [ ] Rehearse the exact private npm tarball from a clean external Node consumer with generated paged import fixture, first useful batch, explicit deleted/non-game/corrupt counts, Greek and Western labels, native parity and no archive or third-party source reuse.
+
+
+## 0.10 candidate qualification checkpoint
+
+- [x] Exact registry pin Core 0.4.1 and GigaChess 0.6.1, no Git patches;
+  native MSRV workspace tests and strict Clippy, local checked output,
+  Worker parity and hard 256 MiB WASM cap verification.
+- [x] Source manifest remains private; stage a non-publishing distributable
+  tarball and exact version metadata; require one identical artifact across
+  the six Node/browser installed consumer jobs.
+- [ ] Final immutable same-commit native, portable, performance and archive
+  hosted results; independent review and explicit owner decisions on
+  unresolved larger real-device/private-data/scope cells.

@@ -1,9 +1,9 @@
 {
   "name": "cbvault",
-  "version": "0.10.0-dev",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
-  "description": "Development preview of CBVault read-only WebAssembly bindings",
+  "description": "Read-only native ChessBase CBH and 2CBH databases in Node.js and browser workers, powered by Rust and WebAssembly",
   "license": "MIT",
   "exports": {
     ".": {
@@ -42,5 +42,23 @@
     "generated/THIRD_PARTY_NOTICES.md",
     "generated/licenses",
     "host-validation.mjs"
+  ],
+  "homepage": "https://forceply.com/libraries/cbvault",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/forceply/cbvault.git",
+    "directory": "bindings/npm"
+  },
+  "bugs": {
+    "url": "https://github.com/forceply/cbvault/issues"
+  },
+  "keywords": [
+    "chess",
+    "chessbase",
+    "cbh",
+    "2cbh",
+    "pgn",
+    "wasm",
+    "database"
   ]
 }

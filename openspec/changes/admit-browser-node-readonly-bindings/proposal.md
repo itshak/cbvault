@@ -47,7 +47,7 @@ feature/target boundaries, npm packaging, CI and docs. Native path APIs and
 default native mmap behavior remain supported. Follow CBVault ADR-001–004,
 008, 009 and the shared ForcePly [ADR-001](https://github.com/forceply/.github/blob/main/docs/adr/001-single-pgn-implementation.md)
 and [ADR-006](https://github.com/forceply/.github/blob/main/docs/adr/006-native-upstream-first-and-versioning.md).
-Separate prerequisite: independently adopt published PgnVault 0.4.0 in
+Separate prerequisite: independently adopt the owner-approved latest published PgnVault 0.4.1 in
 CBVault and qualify exact native PGN output and performance before binding
 release admission. No browser-specific PGN parser/emitter, no new chess core,
 no runtime patch to a maintained dependency.

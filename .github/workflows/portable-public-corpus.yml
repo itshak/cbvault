@@ -34,9 +34,18 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "24.13.0"
       - name: Build one immutable release WASM and native CLI
         run: |
+          python3 - <<'PYVERIFY'
+          import tomllib
+          lock=tomllib.load(open("Cargo.lock","rb"))["package"]
+          for name, version, checksum in [
+              ("pgnvault-core","0.4.1","eead62be2d818474542d0c86118c09c04bcac3e20fcd31df858c07d11d10998a"),
+              ("gigachess","0.6.1","5f9ff3718e0c56f3d515cf0902da08e223bf465470cbab7373160b65adad9e7f")]:
+              entries=[p for p in lock if p["name"]==name]
+              assert len(entries)==1 and entries[0]["version"]==version and entries[0]["checksum"]==checksum
+          PYVERIFY
           cargo +1.97.1 install wasm-bindgen-cli --version 0.2.131 --locked
           bindings/npm/build-dev.sh
           cargo +1.97.1 build --locked --release -p cbvault-cli

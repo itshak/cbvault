@@ -63,6 +63,10 @@ fn as_io(e: Error) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, e)
 }
 
+fn tag_as_io(e: pgnvault_core::NativeEmissionError) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, e)
+}
+
 #[inline]
 fn str_from_bytes(bytes: &[u8; 10]) -> &str {
     std::str::from_utf8(bytes).unwrap_or("????.??.??")
@@ -404,13 +408,19 @@ struct Names {
     place: NameBuf,
 }
 
-fn push_team_gui_tags(tags: &mut ChessBaseTagWriter<'_>, team_head: &[u8], country_head: &[u8], team: &Team) {
+fn push_team_gui_tags(
+    tags: &mut ChessBaseTagWriter<'_>,
+    team_head: &[u8],
+    country_head: &[u8],
+    team: &Team,
+) -> io::Result<()> {
     if !team.name.is_empty() {
-        tags.push_escaped_tag(team_head, &team.name);
+        tags.try_push_legacy_escaped_tag(team_head, &team.name).map_err(tag_as_io)?;
     }
     if let Some(cc) = team.country_code() {
         tags.push_raw_tag(country_head, cc);
     }
+    Ok(())
 }
 
 fn push_tournament_gui_tags(tags: &mut ChessBaseTagWriter<'_>, t: &Tournament) {
@@ -431,12 +441,12 @@ fn push_tournament_gui_tags(tags: &mut ChessBaseTagWriter<'_>, t: &Tournament) {
     }
 }
 
-fn push_source_gui_tags(tags: &mut ChessBaseTagWriter<'_>, s: &Source) {
+fn push_source_gui_tags(tags: &mut ChessBaseTagWriter<'_>, s: &Source) -> io::Result<()> {
     if !s.title.is_empty() {
-        tags.push_escaped_tag(b"[SourceTitle \"", &s.title);
+        tags.try_push_legacy_escaped_tag(b"[SourceTitle \"", &s.title).map_err(tag_as_io)?;
     }
     if !s.publisher.is_empty() {
-        tags.push_escaped_tag(b"[Source \"", &s.publisher);
+        tags.try_push_legacy_escaped_tag(b"[Source \"", &s.publisher).map_err(tag_as_io)?;
     }
     if s.date.0 != 0 {
         tags.push_raw_tag(b"[SourceDate \"", str_from_bytes(&s.date.text()));
@@ -450,11 +460,12 @@ fn push_source_gui_tags(tags: &mut ChessBaseTagWriter<'_>, s: &Source) {
     if s.quality > 0 {
         tags.push_u32_tag(b"[SourceQuality \"", u32::from(s.quality));
     }
+    Ok(())
 }
 
-fn push_timing_gui_tags(tags: &mut ChessBaseTagWriter<'_>, timing_tags: &TimingGuiTags) {
+fn push_timing_gui_tags(tags: &mut ChessBaseTagWriter<'_>, timing_tags: &TimingGuiTags) -> io::Result<()> {
     if let Some(ref tc) = timing_tags.time_control {
-        tags.push_escaped_tag(b"[TimeControl \"", tc);
+        tags.try_push_legacy_escaped_tag(b"[TimeControl \"", tc).map_err(tag_as_io)?;
     }
     if let Some(wc) = timing_tags.white_clock {
         let (h, m, s) = timing::clock_hms(wc);
@@ -464,6 +475,7 @@ fn push_timing_gui_tags(tags: &mut ChessBaseTagWriter<'_>, timing_tags: &TimingG
         let (h, m, s) = timing::clock_hms(bc);
         tags.push_clock_tag(b"[BlackClock \"", h, m, s);
     }
+    Ok(())
 }
 
 /// Write classic CBH tags directly into `out`. Returns the byte offset where
@@ -481,12 +493,13 @@ fn write_tags_classic<H: Head>(
     timing_tags: &TimingGuiTags,
     cbj: Option<&CbjEntry>,
     options: PgnOptions,
-) -> Result<usize> {
+) -> io::Result<usize> {
     let mut tags = ChessBaseTagWriter::new(out);
     let id = |v: i64| -> Option<u32> { (v >= 0).then_some(v as u32) };
     let (event, place) = match id(header.tournament())
         .map(|id| entities.tournament_into(id, &mut names.title, &mut names.place))
-        .transpose()?
+        .transpose()
+        .map_err(as_io)?
         .flatten()
     {
         Some((_start, title, place)) => {
@@ -494,21 +507,23 @@ fn write_tags_classic<H: Head>(
         }
         None => ("?", "?"),
     };
-    tags.push_escaped_tag(b"[Event \"", event);
-    tags.push_escaped_tag(b"[Site \"", place);
+    tags.try_push_legacy_escaped_tag(b"[Event \"", event).map_err(tag_as_io)?;
+    tags.try_push_legacy_escaped_tag(b"[Site \"", place).map_err(tag_as_io)?;
     tags.push_raw_tag(b"[Date \"", str_from_bytes(&header.played_date().text()));
     let (r, sub) = header.round();
     tags.push_round_tag(r, sub);
     let white = id(header.white())
         .map(|id| entities.player_into(id, &mut names.white_last, &mut names.white_first))
-        .transpose()?
+        .transpose()
+        .map_err(as_io)?
         .flatten();
-    tags.push_player_tag(b"[White \"", white);
+    tags.try_push_legacy_player_tag(b"[White \"", white).map_err(tag_as_io)?;
     let black = id(header.black())
         .map(|id| entities.player_into(id, &mut names.black_last, &mut names.black_first))
-        .transpose()?
+        .transpose()
+        .map_err(as_io)?
         .flatten();
-    tags.push_player_tag(b"[Black \"", black);
+    tags.try_push_legacy_player_tag(b"[Black \"", black).map_err(tag_as_io)?;
     tags.push_raw_tag(b"[Result \"", result_tag(header.result()));
     if let Some(eco) = header.eco().code_text() {
         tags.push_ascii_tag(b"[ECO \"", &eco);
@@ -522,49 +537,49 @@ fn write_tags_classic<H: Head>(
     }
     if options.gui_tags {
         if let Some(ann_id) = id(header.annotator())
-            && let Some(ann) = entities.annotator(ann_id)?
+            && let Some(ann) = entities.annotator(ann_id).map_err(as_io)?
             && !ann.is_empty()
         {
-            tags.push_escaped_tag(b"[Annotator \"", &ann);
+            tags.try_push_legacy_escaped_tag(b"[Annotator \"", &ann).map_err(tag_as_io)?;
         }
         if let Some(cbj) = cbj {
             if let Some(wt) = cbj.white_team
-                && let Some(team) = entities.team_info(wt)?
+                && let Some(team) = entities.team_info(wt).map_err(as_io)?
             {
-                push_team_gui_tags(&mut tags, b"[WhiteTeam \"", b"[WhiteTeamCountry \"", &team);
+                push_team_gui_tags(&mut tags, b"[WhiteTeam \"", b"[WhiteTeamCountry \"", &team)?;
             }
             if let Some(bt) = cbj.black_team
-                && let Some(team) = entities.team_info(bt)?
+                && let Some(team) = entities.team_info(bt).map_err(as_io)?
             {
-                push_team_gui_tags(&mut tags, b"[BlackTeam \"", b"[BlackTeamCountry \"", &team);
+                push_team_gui_tags(&mut tags, b"[BlackTeam \"", b"[BlackTeamCountry \"", &team)?;
             }
             if cbj.game_id > 0 {
                 tags.push_u64_tag(b"[GameId \"", cbj.game_id);
             }
         }
         if let Some(wid) = id(header.white())
-            && let Some(p) = entities.player(wid)?
+            && let Some(p) = entities.player(wid).map_err(as_io)?
             && p.fide_id > 0
         {
             tags.push_u32_tag(b"[WhiteFideId \"", p.fide_id);
         }
         if let Some(bid) = id(header.black())
-            && let Some(p) = entities.player(bid)?
+            && let Some(p) = entities.player(bid).map_err(as_io)?
             && p.fide_id > 0
         {
             tags.push_u32_tag(b"[BlackFideId \"", p.fide_id);
         }
         if let Some(tid) = id(header.tournament())
-            && let Some(t) = entities.tournament(tid)?
+            && let Some(t) = entities.tournament(tid).map_err(as_io)?
         {
             push_tournament_gui_tags(&mut tags, &t);
         }
         if let Some(sid) = id(header.source())
-            && let Some(s) = entities.source_info(sid)?
+            && let Some(s) = entities.source_info(sid).map_err(as_io)?
         {
-            push_source_gui_tags(&mut tags, &s);
+            push_source_gui_tags(&mut tags, &s)?;
         }
-        push_timing_gui_tags(&mut tags, timing_tags);
+        push_timing_gui_tags(&mut tags, timing_tags)?;
     }
     let ply_insert_idx = tags.buffer().len();
     if let Some(plies) = total_plies
@@ -595,25 +610,29 @@ fn write_tags_v2(
     names: &mut Names,
     timing_tags: &TimingGuiTags,
     options: PgnOptions,
-) -> Result<usize> {
+) -> io::Result<usize> {
     let mut tags = ChessBaseTagWriter::new(out);
     let analysis = header.kind() == RecordKind::Analysis;
     let tournament = if !analysis && header.tournament() >= 0 {
-        entities.tournament_name_into(header.tournament(), &mut names.native_entity_scratch)?
+        entities.tournament_name_into(header.tournament(), &mut names.native_entity_scratch).map_err(as_io)?
     } else {
         None
     };
     let (event, place) = tournament.as_ref().map_or(("?", "?"), |(title, place)| {
         (if title.is_empty() { "?" } else { title.as_ref() }, if place.is_empty() { "?" } else { place.as_ref() })
     });
-    tags.push_escaped_tag(b"[Event \"", event);
-    tags.push_escaped_tag(b"[Site \"", place);
+    tags.try_push_legacy_escaped_tag(b"[Event \"", event).map_err(tag_as_io)?;
+    tags.try_push_legacy_escaped_tag(b"[Site \"", place).map_err(tag_as_io)?;
     tags.push_raw_tag(b"[Date \"", str_from_bytes(&header.played_date().text()));
     tags.push_round_tag(i32::from(header.round()), i32::from(header.subround()));
     for (head, id) in [(&b"[White \""[..], header.white()), (&b"[Black \""[..], header.black())] {
-        let player =
-            if !analysis && id >= 0 { entities.player_name_into(id, &mut names.native_entity_scratch)? } else { None };
-        tags.push_player_tag(head, player.as_ref().map(|(last, first)| (last.as_ref(), first.as_ref())));
+        let player = if !analysis && id >= 0 {
+            entities.player_name_into(id, &mut names.native_entity_scratch).map_err(as_io)?
+        } else {
+            None
+        };
+        tags.try_push_legacy_player_tag(head, player.as_ref().map(|(last, first)| (last.as_ref(), first.as_ref())))
+            .map_err(tag_as_io)?;
     }
     tags.push_raw_tag(b"[Result \"", result_tag(header.result()));
     if let Some(eco) = header.eco().code_text() {
@@ -628,44 +647,44 @@ fn write_tags_v2(
     }
     if options.gui_tags {
         if header.annotator() >= 0
-            && let Some((last, first)) = entities.player_name(header.annotator())?
+            && let Some((last, first)) = entities.player_name(header.annotator()).map_err(as_io)?
             && (!last.is_empty() || !first.is_empty())
         {
-            tags.push_player_tag(b"[Annotator \"", Some((&last, &first)));
+            tags.try_push_legacy_player_tag(b"[Annotator \"", Some((&last, &first))).map_err(tag_as_io)?;
         }
         if !analysis {
             if header.white_team() >= 0
-                && let Some(team) = entities.team_info(header.white_team())?
+                && let Some(team) = entities.team_info(header.white_team()).map_err(as_io)?
             {
-                push_team_gui_tags(&mut tags, b"[WhiteTeam \"", b"[WhiteTeamCountry \"", &team);
+                push_team_gui_tags(&mut tags, b"[WhiteTeam \"", b"[WhiteTeamCountry \"", &team)?;
             }
             if header.black_team() >= 0
-                && let Some(team) = entities.team_info(header.black_team())?
+                && let Some(team) = entities.team_info(header.black_team()).map_err(as_io)?
             {
-                push_team_gui_tags(&mut tags, b"[BlackTeam \"", b"[BlackTeamCountry \"", &team);
+                push_team_gui_tags(&mut tags, b"[BlackTeam \"", b"[BlackTeamCountry \"", &team)?;
             }
             if header.white() >= 0
-                && let Some(p) = entities.player(header.white())?
+                && let Some(p) = entities.player(header.white()).map_err(as_io)?
                 && p.fide_id > 0
             {
                 tags.push_u32_tag(b"[WhiteFideId \"", p.fide_id);
             }
             if header.black() >= 0
-                && let Some(p) = entities.player(header.black())?
+                && let Some(p) = entities.player(header.black()).map_err(as_io)?
                 && p.fide_id > 0
             {
                 tags.push_u32_tag(b"[BlackFideId \"", p.fide_id);
             }
             if header.tournament() >= 0
-                && let Some(t) = entities.tournament(header.tournament())?
+                && let Some(t) = entities.tournament(header.tournament()).map_err(as_io)?
             {
                 push_tournament_gui_tags(&mut tags, &t);
             }
         }
         if header.source() >= 0
-            && let Some(s) = entities.source_info(header.source())?
+            && let Some(s) = entities.source_info(header.source()).map_err(as_io)?
         {
-            push_source_gui_tags(&mut tags, &s);
+            push_source_gui_tags(&mut tags, &s)?;
         }
         if header.game_id() > 0 {
             tags.push_u64_tag(b"[GameId \"", header.game_id());
@@ -673,7 +692,7 @@ fn write_tags_v2(
         if header.beauty() > 0 {
             tags.push_u64_tag(b"[Beauty \"", header.beauty());
         }
-        push_timing_gui_tags(&mut tags, timing_tags);
+        push_timing_gui_tags(&mut tags, timing_tags)?;
     }
     let ply_insert_idx = tags.buffer().len();
     if let Some(plies) = total_plies
@@ -825,8 +844,7 @@ impl PgnWriter {
                     &staged.timing,
                     cbj,
                     options,
-                )
-                .map_err(as_io)?;
+                )?;
                 if self.core.annotations().has_game_comment() {
                     self.core.annotations_mut().emit_game_comment(out);
                 }
@@ -886,8 +904,7 @@ impl PgnWriter {
                     &staged.timing,
                     cbj,
                     options,
-                )
-                .map_err(as_io)?;
+                )?;
                 if self.core.annotations().has_game_comment() {
                     self.core.annotations_mut().emit_game_comment(out);
                 }
@@ -927,8 +944,7 @@ impl PgnWriter {
                     &staged.timing,
                     cbj,
                     options,
-                )
-                .map_err(as_io)?;
+                )?;
                 self.core
                     .emit_captured_tree(out, stats.total_plies, AnnotationIndexMode::StoredOrder)
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -1034,8 +1050,7 @@ impl PgnWriter {
                     &mut self.names,
                     &staged.timing,
                     options,
-                )
-                .map_err(as_io)?;
+                )?;
                 if self.core.annotations().has_game_comment() {
                     self.core.annotations_mut().emit_game_comment(out);
                 }
@@ -1103,8 +1118,7 @@ impl PgnWriter {
                     &mut self.names,
                     &staged.timing,
                     options,
-                )
-                .map_err(as_io)?;
+                )?;
                 if self.core.annotations().has_game_comment() {
                     self.core.annotations_mut().emit_game_comment(out);
                 }
@@ -1147,8 +1161,7 @@ impl PgnWriter {
                     &mut self.names,
                     &staged.timing,
                     options,
-                )
-                .map_err(as_io)?;
+                )?;
                 self.core
                     .emit_captured_tree(out, stats.total_plies, AnnotationIndexMode::EmissionOrder)
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;

@@ -1,8 +1,21 @@
-## [Unreleased]
+## [0.10.0] (release candidate)
 
 ### Added
 - **Manoeuvres page search**: `cbvault search --manoeuvre "wB??h7xP+; bKg8h7xB; wN??g5"` finds games by a sequence of moves in the notation of ChessBase's own list, with a move window, a length in plies, any order, mirror, a trailing negated step and variations; `search --help manoeuvres` lists the options. In the library, `NativeQuerySession::search_manoeuvre` with `Manoeuvre`, `ManoeuvreStep` and `parse_manoeuvre`. Boxes that need an engine, and combinations whose meaning is not established, are refused as unsupported. `search --help` and existing searches are unchanged.
 - **Tactics boxes of the Manoeuvres page**: a step may ask for a sacrifice (`!`), for *Loses material* (`soh`) or for one of fifteen themes, such as `pin`, `frk` (double attack) or `skw` (skewer): `--manoeuvre "aN????+frk"`. ChessBase does not publish its rules, so these are CBVault's own documented definitions and find other games than ChessBase; [docs/search.md](docs/search.md#the-tactics-boxes) states them and the measured distance. In the library: `Themes`, `move_themes`, `ManoeuvreStep::themes` and `ManoeuvreStep::sacrifice`.
+
+
+- **Portable Node.js/browser bindings:** the same native Rust CBH/2CBH decoders compiled to WASM, bounded source reads into a dedicated worker, typed read/query APIs, opening statistics, import batches with explicit rejected/deleted/non-game counts, and pull-based annotated PGN streaming. No native CTG/archive API is exposed in this portable scope.
+- **Explicit Windows-1253 fallback** for classic Greek legacy text (UTF-8-first and Windows-1252 defaults unchanged), shared end to end by native and portable consumers.
+- Borrowed checked PGN view for efficient batch consumers; existing owned API unchanged.
+
+### Changed
+- Exact registry-only PgnVault Core 0.4.1 / GigaChess 0.6.1 foundation; preserve historical valid ChessBase PGN bytes and explicitly reject unrepresentable legacy tag values with no duplicate parser or chess engine.
+- Bound manoeuvre intermediate storage and preserve exact ordered IDs, cancellation and truthful full-count/replay diagnostics (PR #28, Tulio Vianna).
+- Cap WASM linear memory at 256 MiB, bounded file-provider reads and query/export response sizes, and isolate invalid/stale source or engine traps to the affected worker session.
+
+### Qualification
+- Development native and portable full 100K/1M output parity on Linux x86-64 and ARM64; [measured evidence and tradeoffs](docs/qualification/portable-development-20261229/README.md). Native Rust remains materially faster than WASM. The final dependency-pinned candidate and package archives must pass release qualification before publication.
 
 ## [0.9.1]
 

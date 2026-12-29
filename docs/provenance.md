@@ -225,3 +225,27 @@ review of these additions remains required for final publication.
 ### PgnVault Core 0.4 convergence (development proposal)
 
 The pure `converge-pgnvault-040` candidate keeps all native producer runtime code unchanged and pins the exact published Core 0.4.0 registry checksum `6f4ff0814d06919a9f4f06d92788814ced55e373c34490f62b793e91d9bfca81`. No PgnVault driver package, second chess implementation or unpublished dependency is introduced. Existing legacy unchecked styling remains explicit; the separate PgnVault checked legacy-fidelity policy proposal addresses inherited malformed/lossy cases without altering legitimate historical output. Only the published tag/registry release determines a consumer's available version.
+
+
+### CBVault 0.10 candidate: portable bindings and checked tag policy
+
+The original CBVault binary producer remains responsible for interpreting
+ChessBase records, entity bytes and annotations. All admitted PGN emission
+uses the published MIT PgnVault Core 0.4.1 archive
+`eead62be2d818474542d0c86118c09c04bcac3e20fcd31df858c07d11d10998a`;
+GigaChess 0.6.1 archive
+`5f9ff3718e0c56f3d515cf0902da08e223bf465470cbab7373160b65adad9e7f`
+is the single chess engine. The earlier isolated 092d Git-patch experiment
+is not merged; only the independently qualified native checked-tag call
+sites and tests are ported to the released API. No new restricted upstream
+comparator source is consulted.
+
+The portable adapter, worker/host transport, CP1253 opt-in, and bounded
+manoeuvre refinements are original implementation work. PR #28's two
+original commits preserve Tulio Vianna's authorship. The npm fixture models
+a general desktop import contract with independently generated records;
+no third-party consumer source or private data was reused. Public Lichess
+CC0 and maintainer-created corpus fixtures are separately checksum-admitted;
+the repository includes raw measurements, not corpus files. MIT Rust
+dependencies retain their source licenses; the generated npm archive
+includes checksum-resolved runtime dependency notices.

@@ -1,0 +1,60 @@
+name: Publish approved npm archive
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Exact approved release commit SHA
+        required: true
+        type: string
+      rehearsal_run:
+        description: Successful portable consumer and archive rehearsal run ID
+        required: true
+        type: string
+      approval:
+        description: Enter PUBLISH_NPM to publish the exact tested archive
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  npm:
+    # No publication before the separately authorized repository transfer,
+    # final release tag and explicit approval. The rehearsal path has no
+    # credentials and this path uses only the qualified immutable tarball.
+    if: inputs.approval == 'PUBLISH_NPM' && github.repository == 'forceply/cbvault' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    environment: npm-registry
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.13.0'
+      - name: Verify exact owner-approved repository, tag and successful consumer rehearsal
+        env:
+          APPROVED_REVISION: ${{ inputs.revision }}
+          REHEARSAL_RUN: ${{ inputs.rehearsal_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .id)" = 1390974230
+          test "$(git rev-parse HEAD)" = "$APPROVED_REVISION"
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          test "$GITHUB_REF" = refs/tags/v0.10.0
+          [[ "$REHEARSAL_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REHEARSAL_RUN" |
+            jq -e --arg sha "$APPROVED_REVISION" '.head_sha==$sha and .conclusion=="success" and .path==".github/workflows/cbvault-portable-consumers.yml"'
+          gh run download "$REHEARSAL_RUN" -n npm-release-rehearsal -D "$RUNNER_TEMP/npm"
+          cd "$RUNNER_TEMP/npm"
+          jq -e --arg sha "$APPROVED_REVISION" '.revision==$sha and .publication==false and .filename=="cbvault-0.10.0.tgz"' pack.json
+          test "$(sha256sum cbvault-0.10.0.tgz | cut -d' ' -f1)" = "$(jq -r .sha256 pack.json)"
+          tar -xOf cbvault-0.10.0.tgz package/package.json |
+            jq -e '.name=="cbvault" and .version=="0.10.0" and (.private != true) and .repository.url=="git+https://github.com/forceply/cbvault.git"'
+      - name: Publish exact qualified tarball through npm trusted publishing
+        run: npm publish "$RUNNER_TEMP/npm/cbvault-0.10.0.tgz" --access public --provenance --ignore-scripts
