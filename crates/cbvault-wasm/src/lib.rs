@@ -297,17 +297,23 @@ impl Session {
         Ok(pgn)
     }
 
-    /// A bounded prefix of up to 32 explicit IDs, using the same native
+    /// A bounded prefix of up to 128 explicit IDs, using the same native
     /// emitter. Never split a record at the Rust/host boundary.
     #[wasm_bindgen(js_name = getPgnBatch)]
     pub fn get_pgn_batch(&mut self, ids: &[u32]) -> Result<Object, JsValue> {
-        if ids.is_empty() || ids.len() > 32 || ids.contains(&0) {
+        if ids.is_empty() || ids.len() > 128 || ids.contains(&0) {
             return Err(js_error("invalid_argument", "invalid PGN batch"));
         }
         let mut bytes = Vec::new();
         let mut consumed = 0;
         for &id in ids {
-            let game = self.get_pgn(id, true)?;
+            let game = self
+                .db
+                .game_pgn_view_with_options(id, &mut self.game, true, cbvault::pgn::PgnOptions::default())
+                .map_err(engine)?;
+            if game.len() > MAX_PGN {
+                return Err(js_error("resource_limit", "PGN response exceeds limit"));
+            }
             if bytes.len().checked_add(game.len()).is_none_or(|len| len > MAX_PGN) {
                 break;
             }

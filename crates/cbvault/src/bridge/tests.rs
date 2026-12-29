@@ -1445,7 +1445,8 @@ fn portable_companion_sets_match_native_metadata_games_queries_and_pgn() {
                 for annotations in [false, true] {
                     assert_eq!(
                         native.game_pgn_with(id, &mut left, annotations).unwrap(),
-                        db.game_pgn_with(id, &mut right, annotations).unwrap()
+                        db.game_pgn_view_with_options(id, &mut right, annotations, crate::pgn::PgnOptions::default())
+                            .unwrap()
                     );
                 }
             }

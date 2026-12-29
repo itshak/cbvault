@@ -1420,6 +1420,19 @@ impl Database {
         want_annotations: bool,
         options: crate::pgn::PgnOptions,
     ) -> Result<String> {
+        self.game_pgn_view_with_options(id, buf, want_annotations, options).map(str::to_owned)
+    }
+
+    /// Borrows the checked PGN from the reusable game buffer, valid until its
+    /// next mutation. Batch consumers can copy directly into their output
+    /// buffer without allocating an intermediate owned game string.
+    pub fn game_pgn_view_with_options<'b>(
+        &self,
+        id: u32,
+        buf: &'b mut GameBuf,
+        want_annotations: bool,
+        options: crate::pgn::PgnOptions,
+    ) -> Result<&'b str> {
         let header = self.header_ref(id)?;
         if !matches!(header.kind(), RecordKind::Game | RecordKind::Analysis) {
             return Err(Error::corrupt(self.base(), u64::from(id), format!("record {id} is not a game or analysis")));
@@ -1452,7 +1465,7 @@ impl Database {
                 let rendered = writer
                     .render_game_with_options(&h_ref, entities, &game, anns.as_ref(), cbj_entry.as_ref(), options)
                     .map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))?;
-                Ok(rendered.to_owned())
+                Ok(rendered)
             }
             Backend::TwoCbh(t) => {
                 let seg = self.moves_segment()?;
@@ -1477,7 +1490,7 @@ impl Database {
                 let rendered = writer
                     .render_game_v2_with_options(h, &t.entities, &game, anns.as_ref(), options)
                     .map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))?;
-                Ok(rendered.to_owned())
+                Ok(rendered)
             }
         }
     }

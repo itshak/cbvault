@@ -1539,7 +1539,12 @@ impl<'db> NativeQuerySession<'db> {
         // Bound intermediate candidate and replay results by an actual source
         // range; applying retain only at the end of a full database scan
         // previously allocated every candidate and every matched ID.
-        const RAW_WAVE: u32 = 65_536;
+        // The caller asking for every match can already own a large result.
+        // Use a still fixed, larger wave in that case to amortize stage
+        // initialization (at most 1 MiB of logical u32 candidate IDs).
+        const RETAINED_RAW_WAVE: u32 = 65_536;
+        const ALL_RAW_WAVE: u32 = 262_144;
+        let raw_wave = if retain.is_some() { RETAINED_RAW_WAVE } else { ALL_RAW_WAVE };
         let first = first.max(1);
         let last = if last == 0 { self.db.records() } else { last.min(self.db.records()) };
         let mut total = new_diagnostics(true);
@@ -1551,7 +1556,7 @@ impl<'db> NativeQuerySession<'db> {
         let mut lo = first;
         loop {
             cancel.check()?;
-            let hi = lo.saturating_add(RAW_WAVE - 1).min(last);
+            let hi = lo.saturating_add(raw_wave - 1).min(last);
             let (candidates, d) = self.search_range_u32(query, context, lo, hi, None, cancel)?;
             total.header_only &= d.header_only && candidates.is_empty();
             total.eligible_headers += d.eligible_headers;
@@ -1574,10 +1579,13 @@ impl<'db> NativeQuerySession<'db> {
                 self.replay_manoeuvre(&compiled, &candidates[lo as usize..hi as usize], remaining, cancel)
             })?;
             cancel.check()?;
-            for (part, n) in found {
+            for (mut part, n) in found {
                 total.matches += n;
-                let remaining = retain.map_or(usize::MAX, |limit| limit.saturating_sub(ids.len()));
-                ids.extend(part.into_iter().take(remaining));
+                match retain {
+                    Some(limit) => ids.extend(part.into_iter().take(limit.saturating_sub(ids.len()))),
+                    None if ids.is_empty() => ids = part,
+                    None => ids.append(&mut part),
+                }
             }
             if hi == last {
                 break;

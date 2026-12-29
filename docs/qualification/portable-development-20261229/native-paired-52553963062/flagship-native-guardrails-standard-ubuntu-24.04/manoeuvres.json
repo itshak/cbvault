@@ -1,0 +1,905 @@
+{
+  "tier": "standard",
+  "cells": [
+    {
+      "format": "cbh",
+      "label": "retain-one-dense",
+      "steps": "a?????",
+      "limit": 1,
+      "threads": 1,
+      "matches": 996160,
+      "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+      "wallRatio": 1.0090382189622449,
+      "ci95": [
+        0.9934783247163846,
+        1.0261028415450788
+      ],
+      "baseMedianMs": 145.4119490000494,
+      "candMedianMs": 146.0563609999781,
+      "baseP95Ms": 145.63324799996735,
+      "candP95Ms": 149.53867799999898,
+      "baseMedianRssKiB": 130728,
+      "candMedianRssKiB": 123568,
+      "rawBase": [
+        {
+          "wallMs": 143.0353539999487,
+          "cpuMs": 130.0,
+          "rssKiB": 130744,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.140559
+        },
+        {
+          "wallMs": 142.41134100007002,
+          "cpuMs": 130.0,
+          "rssKiB": 130688,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.139701
+        },
+        {
+          "wallMs": 145.6239670000059,
+          "cpuMs": 140.0,
+          "rssKiB": 130728,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.142871
+        },
+        {
+          "wallMs": 145.63324799996735,
+          "cpuMs": 140.0,
+          "rssKiB": 130572,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.142899
+        },
+        {
+          "wallMs": 145.4119490000494,
+          "cpuMs": 130.0,
+          "rssKiB": 130508,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.142721
+        },
+        {
+          "wallMs": 142.07326899997952,
+          "cpuMs": 130.0,
+          "rssKiB": 130764,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.139341
+        },
+        {
+          "wallMs": 145.5408780000198,
+          "cpuMs": 130.0,
+          "rssKiB": 130764,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.142855
+        }
+      ],
+      "rawCandidate": [
+        {
+          "wallMs": 142.95202999994672,
+          "cpuMs": 130.0,
+          "rssKiB": 123568,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.140511
+        },
+        {
+          "wallMs": 149.53867799999898,
+          "cpuMs": 140.0,
+          "rssKiB": 123244,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.146723
+        },
+        {
+          "wallMs": 144.82725999994273,
+          "cpuMs": 130.0,
+          "rssKiB": 123696,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.142074
+        },
+        {
+          "wallMs": 141.911035000021,
+          "cpuMs": 130.0,
+          "rssKiB": 123536,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.13914
+        },
+        {
+          "wallMs": 146.80148499996903,
+          "cpuMs": 140.0,
+          "rssKiB": 123568,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.143765
+        },
+        {
+          "wallMs": 146.0563609999781,
+          "cpuMs": 140.0,
+          "rssKiB": 123504,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.143131
+        },
+        {
+          "wallMs": 146.8489569999747,
+          "cpuMs": 140.0,
+          "rssKiB": 123580,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.144126
+        }
+      ]
+    },
+    {
+      "format": "cbh",
+      "label": "common-all",
+      "steps": "wPe2e4",
+      "limit": 0,
+      "threads": 4,
+      "matches": 704108,
+      "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+      "wallRatio": 1.0452188428001972,
+      "ci95": [
+        1.041890204170801,
+        1.0474574441940323
+      ],
+      "baseMedianMs": 492.88991600008103,
+      "candMedianMs": 515.5408130000296,
+      "baseP95Ms": 497.59963700000753,
+      "candP95Ms": 517.4999340000568,
+      "baseMedianRssKiB": 134352,
+      "candMedianRssKiB": 127244,
+      "rawBase": [
+        {
+          "wallMs": 491.5591079999331,
+          "cpuMs": 1860.0,
+          "rssKiB": 133688,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.472139
+        },
+        {
+          "wallMs": 494.24099999998816,
+          "cpuMs": 1870.0,
+          "rssKiB": 134352,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.475875
+        },
+        {
+          "wallMs": 492.4498720000656,
+          "cpuMs": 1870.0,
+          "rssKiB": 134848,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.474366
+        },
+        {
+          "wallMs": 497.59963700000753,
+          "cpuMs": 1880.0000000000002,
+          "rssKiB": 134220,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.478135
+        },
+        {
+          "wallMs": 492.62319900003604,
+          "cpuMs": 1870.0,
+          "rssKiB": 134468,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.472746
+        },
+        {
+          "wallMs": 493.06788100000176,
+          "cpuMs": 1870.0,
+          "rssKiB": 133580,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.475078
+        },
+        {
+          "wallMs": 492.88991600008103,
+          "cpuMs": 1870.0,
+          "rssKiB": 134920,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.474299
+        }
+      ],
+      "rawCandidate": [
+        {
+          "wallMs": 515.4915189999656,
+          "cpuMs": 1940.0,
+          "rssKiB": 127244,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.497467
+        },
+        {
+          "wallMs": 517.4999340000568,
+          "cpuMs": 1930.0,
+          "rssKiB": 127172,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.499433
+        },
+        {
+          "wallMs": 515.6874429999334,
+          "cpuMs": 1950.0,
+          "rssKiB": 127504,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.497655
+        },
+        {
+          "wallMs": 515.5408130000296,
+          "cpuMs": 1940.0,
+          "rssKiB": 126940,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.497176
+        },
+        {
+          "wallMs": 516.0280050000665,
+          "cpuMs": 1940.0,
+          "rssKiB": 127276,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.496777
+        },
+        {
+          "wallMs": 515.110504000063,
+          "cpuMs": 1940.0,
+          "rssKiB": 127368,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.497423
+        },
+        {
+          "wallMs": 515.2566560000196,
+          "cpuMs": 1940.0,
+          "rssKiB": 126960,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.497555
+        }
+      ]
+    },
+    {
+      "format": "cbh",
+      "label": "greek-gift",
+      "steps": "wB??h7xP+; bKg8h7xB; wN??g5",
+      "limit": 0,
+      "threads": 4,
+      "matches": 1076,
+      "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+      "wallRatio": 1.0150115269019688,
+      "ci95": [
+        1.0134016227163845,
+        1.0165928425938902
+      ],
+      "baseMedianMs": 1550.0162689999115,
+      "candMedianMs": 1574.2686659999663,
+      "baseP95Ms": 1556.8479290000141,
+      "candP95Ms": 1584.034306000035,
+      "baseMedianRssKiB": 128132,
+      "candMedianRssKiB": 124712,
+      "rawBase": [
+        {
+          "wallMs": 1548.0372459999217,
+          "cpuMs": 6100.0,
+          "rssKiB": 128156,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.545018
+        },
+        {
+          "wallMs": 1556.1053059999495,
+          "cpuMs": 6140.0,
+          "rssKiB": 128132,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.55316
+        },
+        {
+          "wallMs": 1548.784635000061,
+          "cpuMs": 6070.0,
+          "rssKiB": 128192,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.545756
+        },
+        {
+          "wallMs": 1548.687952000023,
+          "cpuMs": 6120.0,
+          "rssKiB": 127892,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.545853
+        },
+        {
+          "wallMs": 1551.968919999922,
+          "cpuMs": 6100.0,
+          "rssKiB": 128132,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.549087
+        },
+        {
+          "wallMs": 1556.8479290000141,
+          "cpuMs": 6149.999999999999,
+          "rssKiB": 128084,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.55407
+        },
+        {
+          "wallMs": 1550.0162689999115,
+          "cpuMs": 6109.999999999999,
+          "rssKiB": 128216,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.546956
+        }
+      ],
+      "rawCandidate": [
+        {
+          "wallMs": 1575.3301500000134,
+          "cpuMs": 6190.0,
+          "rssKiB": 124824,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.572407
+        },
+        {
+          "wallMs": 1584.034306000035,
+          "cpuMs": 6220.0,
+          "rssKiB": 124800,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.58114
+        },
+        {
+          "wallMs": 1573.9941490001002,
+          "cpuMs": 6189.999999999999,
+          "rssKiB": 124712,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.570891
+        },
+        {
+          "wallMs": 1571.0935030000428,
+          "cpuMs": 6189.999999999999,
+          "rssKiB": 124236,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.568111
+        },
+        {
+          "wallMs": 1574.2686659999663,
+          "cpuMs": 6200.0,
+          "rssKiB": 124520,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.571339
+        },
+        {
+          "wallMs": 1576.722355999891,
+          "cpuMs": 6220.0,
+          "rssKiB": 124616,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.57387
+        },
+        {
+          "wallMs": 1568.058421000046,
+          "cpuMs": 6189.999999999999,
+          "rssKiB": 125052,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.565138
+        }
+      ]
+    },
+    {
+      "format": "2cbh",
+      "label": "retain-one-dense",
+      "steps": "a?????",
+      "limit": 1,
+      "threads": 1,
+      "matches": 996160,
+      "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+      "wallRatio": 0.9783917174025092,
+      "ci95": [
+        0.9330147242613553,
+        1.0064857082868566
+      ],
+      "baseMedianMs": 182.52140599997801,
+      "candMedianMs": 182.5887640000019,
+      "baseP95Ms": 213.1011540000145,
+      "candP95Ms": 185.27532899997823,
+      "baseMedianRssKiB": 472436,
+      "candMedianRssKiB": 465316,
+      "rawBase": [
+        {
+          "wallMs": 182.82354199993733,
+          "cpuMs": 170.0,
+          "rssKiB": 472392,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.17844
+        },
+        {
+          "wallMs": 181.9469140000365,
+          "cpuMs": 170.0,
+          "rssKiB": 472436,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.177662
+        },
+        {
+          "wallMs": 182.41612499991788,
+          "cpuMs": 170.0,
+          "rssKiB": 472436,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.178099
+        },
+        {
+          "wallMs": 182.62974700007817,
+          "cpuMs": 180.00000000000003,
+          "rssKiB": 472436,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.178327
+        },
+        {
+          "wallMs": 213.1011540000145,
+          "cpuMs": 200.0,
+          "rssKiB": 472408,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.208807
+        },
+        {
+          "wallMs": 182.52140599997801,
+          "cpuMs": 170.0,
+          "rssKiB": 472400,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.178272
+        },
+        {
+          "wallMs": 182.21873599998162,
+          "cpuMs": 170.0,
+          "rssKiB": 472436,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.177904
+        }
+      ],
+      "rawCandidate": [
+        {
+          "wallMs": 183.29314699997212,
+          "cpuMs": 170.0,
+          "rssKiB": 465168,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.179125
+        },
+        {
+          "wallMs": 185.27532899997823,
+          "cpuMs": 170.0,
+          "rssKiB": 465268,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.180983
+        },
+        {
+          "wallMs": 182.5887640000019,
+          "cpuMs": 170.0,
+          "rssKiB": 465320,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.178263
+        },
+        {
+          "wallMs": 180.46949699999004,
+          "cpuMs": 170.0,
+          "rssKiB": 465356,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.176311
+        },
+        {
+          "wallMs": 181.63990499999727,
+          "cpuMs": 170.0,
+          "rssKiB": 465412,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.177528
+        },
+        {
+          "wallMs": 182.936208000001,
+          "cpuMs": 170.0,
+          "rssKiB": 465316,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.17868
+        },
+        {
+          "wallMs": 181.27626699993016,
+          "cpuMs": 170.0,
+          "rssKiB": 465248,
+          "matches": 996160,
+          "idsSha256": "038966de9f6b9a901b20b4c6ca8b2a46009feebe031babc842d43690c0bc222b",
+          "replayed": 1000000,
+          "seconds": 0.17702
+        }
+      ]
+    },
+    {
+      "format": "2cbh",
+      "label": "common-all",
+      "steps": "wPe2e4",
+      "limit": 0,
+      "threads": 4,
+      "matches": 704108,
+      "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+      "wallRatio": 1.0271549394999249,
+      "ci95": [
+        1.0209349794385392,
+        1.0327404485078635
+      ],
+      "baseMedianMs": 468.28813100000843,
+      "candMedianMs": 481.35305000005246,
+      "baseP95Ms": 473.04496300000665,
+      "candP95Ms": 482.8253409999661,
+      "baseMedianRssKiB": 476264,
+      "candMedianRssKiB": 468964,
+      "rawBase": [
+        {
+          "wallMs": 465.53639500007193,
+          "cpuMs": 1750.0,
+          "rssKiB": 476336,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.445888
+        },
+        {
+          "wallMs": 466.13518599997406,
+          "cpuMs": 1760.0,
+          "rssKiB": 476452,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.446471
+        },
+        {
+          "wallMs": 473.04496300000665,
+          "cpuMs": 1780.0,
+          "rssKiB": 476100,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.452216
+        },
+        {
+          "wallMs": 468.8358259999177,
+          "cpuMs": 1750.0,
+          "rssKiB": 476300,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.447929
+        },
+        {
+          "wallMs": 468.28813100000843,
+          "cpuMs": 1740.0,
+          "rssKiB": 476264,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.44754
+        },
+        {
+          "wallMs": 465.30956699996295,
+          "cpuMs": 1740.0,
+          "rssKiB": 476192,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.444611
+        },
+        {
+          "wallMs": 470.1134340000408,
+          "cpuMs": 1750.0,
+          "rssKiB": 476176,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.450339
+        }
+      ],
+      "rawCandidate": [
+        {
+          "wallMs": 481.35305000005246,
+          "cpuMs": 1790.0,
+          "rssKiB": 468964,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.462062
+        },
+        {
+          "wallMs": 482.2029230000453,
+          "cpuMs": 1780.0,
+          "rssKiB": 468876,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.461549
+        },
+        {
+          "wallMs": 479.0523619999476,
+          "cpuMs": 1790.0,
+          "rssKiB": 469136,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.459417
+        },
+        {
+          "wallMs": 482.8253409999661,
+          "cpuMs": 1790.0,
+          "rssKiB": 469180,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.463042
+        },
+        {
+          "wallMs": 478.5429579999345,
+          "cpuMs": 1790.0,
+          "rssKiB": 468868,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.45792
+        },
+        {
+          "wallMs": 482.05709400008345,
+          "cpuMs": 1790.0,
+          "rssKiB": 468900,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.4613
+        },
+        {
+          "wallMs": 480.18902499995875,
+          "cpuMs": 1790.0,
+          "rssKiB": 469420,
+          "matches": 704108,
+          "idsSha256": "820d58d359d9f7408a2f3a0e1778484e6456b4fc595393e535acf7507fd4be41",
+          "replayed": 1000000,
+          "seconds": 0.460723
+        }
+      ]
+    },
+    {
+      "format": "2cbh",
+      "label": "greek-gift",
+      "steps": "wB??h7xP+; bKg8h7xB; wN??g5",
+      "limit": 0,
+      "threads": 4,
+      "matches": 1076,
+      "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+      "wallRatio": 1.0046667686966075,
+      "ci95": [
+        1.002727284118918,
+        1.0067047453238995
+      ],
+      "baseMedianMs": 1369.012663000035,
+      "candMedianMs": 1374.951216999989,
+      "baseP95Ms": 1373.0658440000525,
+      "candP95Ms": 1386.2818489999427,
+      "baseMedianRssKiB": 469572,
+      "candMedianRssKiB": 466400,
+      "rawBase": [
+        {
+          "wallMs": 1359.5008370000414,
+          "cpuMs": 5359.999999999999,
+          "rssKiB": 469572,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.355233
+        },
+        {
+          "wallMs": 1372.0075819999238,
+          "cpuMs": 5380.0,
+          "rssKiB": 469564,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.367762
+        },
+        {
+          "wallMs": 1369.012663000035,
+          "cpuMs": 5390.0,
+          "rssKiB": 469444,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.364804
+        },
+        {
+          "wallMs": 1368.9659420000453,
+          "cpuMs": 5390.0,
+          "rssKiB": 469652,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.364632
+        },
+        {
+          "wallMs": 1373.0658440000525,
+          "cpuMs": 5359.999999999999,
+          "rssKiB": 469620,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.368844
+        },
+        {
+          "wallMs": 1361.1232669999254,
+          "cpuMs": 5369.999999999999,
+          "rssKiB": 469644,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.356833
+        },
+        {
+          "wallMs": 1372.4222569999256,
+          "cpuMs": 5380.0,
+          "rssKiB": 469520,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.368126
+        }
+      ],
+      "rawCandidate": [
+        {
+          "wallMs": 1368.320692999987,
+          "cpuMs": 5370.0,
+          "rssKiB": 466328,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.363948
+        },
+        {
+          "wallMs": 1375.773357000071,
+          "cpuMs": 5410.0,
+          "rssKiB": 466644,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.371405
+        },
+        {
+          "wallMs": 1369.4008359999543,
+          "cpuMs": 5399.999999999999,
+          "rssKiB": 466400,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.365119
+        },
+        {
+          "wallMs": 1374.951216999989,
+          "cpuMs": 5390.0,
+          "rssKiB": 466492,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.370474
+        },
+        {
+          "wallMs": 1386.2818489999427,
+          "cpuMs": 5390.0,
+          "rssKiB": 466100,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.38195
+        },
+        {
+          "wallMs": 1368.357844000002,
+          "cpuMs": 5399.999999999999,
+          "rssKiB": 466496,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.364096
+        },
+        {
+          "wallMs": 1377.726603000042,
+          "cpuMs": 5420.0,
+          "rssKiB": 466152,
+          "matches": 1076,
+          "idsSha256": "120eb8ada6c1c57797fff15b2566f5eed02690808b4051ff36244d2baad81708",
+          "replayed": 1000000,
+          "seconds": 1.373411
+        }
+      ]
+    }
+  ]
+}

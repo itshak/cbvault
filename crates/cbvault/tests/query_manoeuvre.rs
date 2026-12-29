@@ -543,14 +543,15 @@ fn random_trees_agree_with_the_slow_verifier() {
 #[test]
 fn manoeuvre_bounded_waves_preserve_order_count_and_late_failure() {
     const WAVE: u32 = 65_536;
+    const ALL_WAVE: u32 = 262_144;
     let hit = classic_record("", "e2e4");
     let miss = classic_record("", "d2d4");
     let bad = vec![0, 0xff, 0xff, 0xff];
-    let expected = [1, WAVE, WAVE + 1, WAVE + 2];
+    let expected = [1, WAVE, WAVE + 1, ALL_WAVE, ALL_WAVE + 1, ALL_WAVE + 2];
     let make = |name: &str, corrupt: bool| {
         let mut b = Builder::new();
-        for id in 1..=WAVE + 2 {
-            b.game(if corrupt && id == WAVE + 2 {
+        for id in 1..=ALL_WAVE + 2 {
+            b.game(if corrupt && id == ALL_WAVE + 2 {
                 &bad
             } else if expected.contains(&id) {
                 &hit
@@ -569,8 +570,8 @@ fn manoeuvre_bounded_waves_preserve_order_count_and_late_failure() {
         let c = SearchContext::new(workers).unwrap();
         let (ids, stats) = s.search_manoeuvre(&q, &m, &c, 1, 0, retain, q::Cancellation::default()).unwrap();
         assert_eq!(ids, expected[..retain.unwrap_or(expected.len()).min(expected.len())]);
-        assert_eq!(stats.matches, 4);
-        assert_eq!(stats.replayed_records, u64::from(WAVE + 2));
+        assert_eq!(stats.matches, expected.len() as u64);
+        assert_eq!(stats.replayed_records, u64::from(ALL_WAVE + 2));
         assert!(!stats.header_only);
     }
     let c = SearchContext::new(4).unwrap();
@@ -583,5 +584,9 @@ fn manoeuvre_bounded_waves_preserve_order_count_and_late_failure() {
     assert!(
         s.search_manoeuvre(&q, &m, &c, 1, 0, Some(0), q::Cancellation::default()).is_err(),
         "retain zero must still report a late invalid record"
+    );
+    assert!(
+        s.search_manoeuvre(&q, &m, &c, 1, 0, None, q::Cancellation::default()).is_err(),
+        "unbounded output must still report a late invalid record"
     );
 }

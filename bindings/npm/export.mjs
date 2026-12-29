@@ -1,7 +1,7 @@
 // Export only checked native writer bytes. Pull-based backpressure; a
-// bounded 32-ID batch reduces Worker RPC overhead without buffering all IDs.
+// bounded 128-ID batch reduces Worker RPC overhead without buffering all IDs.
 const fail=code=>Object.assign(new Error(code),{code});
-const CHUNK=64*1024, MAX_RECORDS=1000000, BATCH=32;
+const CHUNK=64*1024, MAX_RECORDS=1000000, BATCH=128;
 async function* emit(getPgnBatch,ids,signal){
   let cursor=0;
   while(cursor<ids.length){

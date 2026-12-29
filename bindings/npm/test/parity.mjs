@@ -32,6 +32,11 @@ for(const [name,ext] of [["portable-classic","cbh"],["portable-v2","2cbh"]]){
     assert.equal(page.total,3n);
     const chunks=[];for await(const chunk of db.exportPgn([1,2,3])){assert(chunk.length<=65536);chunks.push(chunk);}
     assert.deepEqual(Buffer.concat(chunks),fs.readFileSync(dir+".bulk.pgn"));
+    // Cross the bounded 128-ID transport boundary. Every occurrence (even
+    // repeated IDs) must be emitted in order, with the same exact bytes.
+    const repeated=Array.from({length:129},(_,i)=>i%3+1);
+    const many=[];for await(const chunk of db.exportPgn(repeated)){assert(chunk.length<=65536);many.push(chunk);}
+    assert.deepEqual(Buffer.concat(many),Buffer.concat(Array.from({length:43},()=>fs.readFileSync(dir+".bulk.pgn"))));
     const cancel=new AbortController();const stream=db.exportPgn([1,2,3],{signal:cancel.signal});
     await stream.next();cancel.abort();await assert.rejects(()=>stream.next(),e=>e.code==="cancelled");
     await assert.rejects(()=>db.getPgn(0),e=>e.code==="invalid_argument");
