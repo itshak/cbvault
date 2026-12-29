@@ -1,5 +1,7 @@
 name: Bounded exact-candidate native tail diagnostic (non-publishing)
 on:
+  push:
+    branches: [qualify/cbvault-010-tail-diagnostic]
   workflow_dispatch:
 permissions:
   contents: read
