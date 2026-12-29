@@ -116,6 +116,7 @@ dependencies = [
  "cbvault",
  "cbvault-format",
  "chessdb",
+ "gigachess",
  "js-sys",
  "serde",
  "serde_json",

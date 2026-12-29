@@ -18,6 +18,7 @@ const MAX_PGN: usize = 8 << 20;
 enum QueryAtom {
     Elo { side: Side, min: Option<u32>, max: Option<u32> },
     Text { field: Field, mode: MatchMode, value: String },
+    Position { board96: Vec<u8>, all_variations: bool },
 }
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -61,6 +62,24 @@ fn parse_query(json: &str) -> Result<chessdb::query::Query, JsValue> {
     let mut terms = Vec::with_capacity(atoms.len());
     for atom in atoms {
         let atom = match atom {
+            QueryAtom::Position { board96, all_variations } => {
+                use chessdb::query::{BoardAtom, ExactPosition, PositionSearch, VariationScope, Window};
+                let board = gigachess::Board::from_board96(&board96)
+                    .map_err(|_| js_error("invalid_argument", "invalid Board96"))?;
+                let window = Window::new(
+                    1,
+                    u16::MAX,
+                    1,
+                    chessdb::MoveNumbering::Relative,
+                    if all_variations { VariationScope::AllVariations } else { VariationScope::Mainline },
+                )
+                .map_err(|_| js_error("invalid_argument", "invalid window"))?;
+                terms.push(Expr::atom(RecordAtom::Exists(
+                    PositionSearch::new(Expr::atom(BoardAtom::Exact(ExactPosition::from_board(&board))), window)
+                        .map_err(|_| js_error("invalid_argument", "invalid position"))?,
+                )));
+                continue;
+            }
             QueryAtom::Elo { side, min, max } => {
                 if min.is_none() && max.is_none() || min.zip(max).is_some_and(|(a, b)| a > b) {
                     return Err(js_error("invalid_argument", "invalid rating range"));
@@ -266,6 +285,22 @@ impl Session {
             return Err(js_error("resource_limit", "record response exceeds limit"));
         }
         Ok(json)
+    }
+
+    /// The same native logical record's checked start position as Board96.
+    #[wasm_bindgen(js_name = getStartBoard96)]
+    pub fn get_start_board96(&self, id: u32) -> Result<Uint8Array, JsValue> {
+        if id == 0 {
+            return Err(js_error("invalid_argument", "game IDs are one-based"));
+        }
+        let record = self
+            .db
+            .playable_record(chessdb::GameId::from(id), &chessdb::record::Cancel::default())
+            .map_err(|_| js_error("record_unavailable", "record unavailable"))?;
+        let board =
+            record.record.game.start.board().map_err(|_| js_error("record_unavailable", "invalid start board"))?;
+        let bytes = board.to_board96().map_err(|_| js_error("record_unavailable", "invalid Board96"))?;
+        Ok(Uint8Array::from(bytes.as_slice()))
     }
 
     /// Mainline move words from the actual native move decoder.

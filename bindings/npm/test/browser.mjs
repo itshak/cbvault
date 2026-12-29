@@ -49,14 +49,18 @@ try{
         const queryIds=Array.from(query.ids);
         const next=await db.queryNextPage(1);
         const nextIds=Array.from(next.ids);
+        const board=Array.from(await db.getStartBoard96(1));
+        const positional=await db.queryFirstPage([{kind:"position",board96:board,all_variations:false}],10);
+        const positionIds=Array.from(positional.ids);
         const page=await db.pageIds(0n,10);
         const total=String(page.total),ids=Array.from(page.ids);
+        const bulk=[];for await(const chunk of db.exportPgn([1,2,3]))bulk.push(...chunk);
         const inFlight=db.info();
         const busy=await db.info().then(()=>false,e=>e.code==="busy");
         await inFlight;
         controller.abort();
         const closed=await db.info().then(()=>false,e=>e.code==="closed");
-        return {info,pgn,logical,moves,total,ids,busy,closed,queryTotal,queryIds,nextIds};
+        return {info,pgn,logical,moves,total,ids,busy,closed,queryTotal,queryIds,nextIds,board,positionIds,bulk};
       }finally{db.close();}
     },{name,ext,sources});
     assert.equal(out.info.records,3);
@@ -66,6 +70,9 @@ try{
     assert.deepEqual(out.moves,Array.from({length:mv.length/2},(_,i)=>mv.readUInt16LE(i*2)));
     assert.deepEqual(out.ids,[1,2,3]);
     assert.equal(out.total,"3");
+    assert.deepEqual(out.board,[...fs.readFileSync(dir+".board96")]);
+    assert.deepEqual(out.positionIds,[1,2,3]);
+    assert.deepEqual(out.bulk,[...fs.readFileSync(dir+".bulk.pgn")]);
     assert.deepEqual(out.queryIds,[1]);assert.deepEqual(out.nextIds,[3]);
     assert.equal(out.queryTotal,fs.readFileSync(dir+".count","utf8"));
     assert.equal(out.busy,true);assert.equal(out.closed,true);

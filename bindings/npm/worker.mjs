@@ -35,12 +35,13 @@ async function handle({id, method, args}) {
       case "getPgn": if(!session)throw fail("closed"); result=session.getPgn(...args); break;
       case "queryFirstPage": if(!session)throw fail("closed"); result=session.queryFirstPage(...args); break;
       case "queryNextPage": if(!session)throw fail("closed"); result=session.queryNextPage(...args); break;
+      case "getStartBoard96": if(!session)throw fail("closed"); result=session.getStartBoard96(...args); break;
       case "getRecordJson": if(!session)throw fail("closed"); result=session.getRecordJson(...args); break;
       case "getMoves": if(!session)throw fail("closed"); result=session.getMoves(...args); break;
       case "pageIds": if(!session)throw fail("closed"); result=session.pageIds(...args); break;
       default: throw fail("unsupported");
     }
-    const transfers=result instanceof Uint16Array ? [result.buffer] : result?.ids instanceof Uint32Array ? [result.ids.buffer] : [];
+    const transfers=(result instanceof Uint16Array||result instanceof Uint8Array) ? [result.buffer] : result?.ids instanceof Uint32Array ? [result.ids.buffer] : [];
     self.postMessage({id,result},transfers);
   } catch (error) {
     session?.free(); session=undefined;

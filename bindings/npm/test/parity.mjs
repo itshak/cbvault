@@ -17,9 +17,18 @@ for(const [name,ext] of [["portable-classic","cbh"],["portable-v2","2cbh"]]){
     assert.equal(query.total,BigInt(fs.readFileSync(dir+".count","utf8")));
     assert.deepEqual([...query.ids],[1]); assert.equal(query.hasMore,true);
     const next=db.queryNextPage(1); assert.deepEqual([...next.ids],[3]); assert.equal(next.hasMore,false);assert.equal(next.total,query.total);
+    const board=db.getStartBoard96(1);
+    assert.deepEqual([...board],[...fs.readFileSync(dir+".board96")]);
+    const positional=db.queryFirstPage([{kind:"position",board96:[...board],all_variations:false}],10);
+    assert.deepEqual([...positional.ids],[1,2,3]);
+    assert.equal(positional.total,3n);
     const page=db.pageIds(0n,10);
     assert.deepEqual([...page.ids],[1,2,3]);
     assert.equal(page.total,3n);
+    const chunks=[];for await(const chunk of db.exportPgn([1,2,3])){assert(chunk.length<=65536);chunks.push(chunk);}
+    assert.deepEqual(Buffer.concat(chunks),fs.readFileSync(dir+".bulk.pgn"));
+    const cancel=new AbortController();const stream=db.exportPgn([1,2,3],{signal:cancel.signal});
+    await stream.next();cancel.abort();await assert.rejects(()=>stream.next(),e=>e.code==="cancelled");
     assert.throws(()=>db.getPgn(0),e=>e.code==="invalid_argument");
   }finally{db.close();}
   console.log(name,"WASM native PGN/Move2/IDs exact parity");

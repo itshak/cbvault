@@ -35,6 +35,9 @@ fn main() {
             let source = entry.unwrap().path();
             std::fs::copy(&source, directory.join(source.file_name().unwrap())).unwrap();
         }
+        let mut bulk = Vec::new();
+        cbvault::pgn::export_span(&primary, &mut bulk, 1, 32, 0, 1, 3).unwrap();
+        std::fs::write(out.join(name).with_extension("bulk.pgn"), bulk).unwrap();
         let db = Database::open(&primary).unwrap();
         let pgn = db.game_pgn_with(1, &mut GameBuf::new(), true).unwrap();
         std::fs::write(out.join(name).with_extension("pgn"), pgn).unwrap();
@@ -51,6 +54,11 @@ fn main() {
         std::fs::write(out.join(name).with_extension("count"), count.to_string()).unwrap();
         let logical = db.playable_record(chessdb::GameId(1), &chessdb::record::Cancel::default()).unwrap();
         std::fs::write(out.join(name).with_extension("json"), serde_json::to_string(&logical).unwrap()).unwrap();
+        std::fs::write(
+            out.join(name).with_extension("board96"),
+            logical.record.game.start.board().unwrap().to_board96().unwrap(),
+        )
+        .unwrap();
         let mut buf = GameBuf::new();
         let g = db.game_with(1, &mut buf, false).unwrap();
         std::fs::write(

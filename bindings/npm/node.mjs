@@ -1,3 +1,4 @@
+import {exportPgn} from "./export.mjs";
 // Node owns read-only descriptors. Each read checks the file identity and
 // generation metadata before and after I/O; no implicit whole-file fallback.
 import fs from "node:fs";
@@ -73,15 +74,17 @@ export async function openFiles(primary, files) {
     });
     session = new Session(primary, sources);
     entries.forEach(check);
-    return {
+    const api = {
       info: () => run(()=>session.info()),
       getPgn: (id, annotations=true) => {requireId(id);if(typeof annotations!=="boolean")throw fail("invalid_argument");return run(()=>session.getPgn(id, annotations));},
       queryFirstPage: (atoms,limit) => {requirePage(0n,limit);return run(()=>session.queryFirstPage(JSON.stringify(atoms),limit));},
       queryNextPage: (limit) => {requirePage(0n,limit);return run(()=>session.queryNextPage(limit));},
+      getStartBoard96: (id) => {requireId(id);return run(()=>session.getStartBoard96(id));},
       getRecordJson: (id) => {requireId(id);return run(()=>session.getRecordJson(id));},
       getMoves: (id) => {requireId(id);return run(()=>session.getMoves(id));},
       pageIds: (offset, limit) => {requirePage(offset,limit);return run(()=>session.pageIds(offset, limit));},
       close
     };
+    return {...api,exportPgn:(ids,options)=>exportPgn(api.getPgn,ids,options)};
   } catch (error) {close();throw error;}
 }
