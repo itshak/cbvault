@@ -34,7 +34,13 @@ impl Segment {
 
     /// Open this segment with explicit I/O policy.
     pub fn open_with_mode(path: PathBuf, mode: crate::file::ReadMode) -> Result<Self> {
-        let file = DbFile::open_with_mode(path.clone(), mode)?;
+        let file = DbFile::open_with_mode(path, mode)?;
+        Self::from_file(file)
+    }
+
+    /// Validate and open the same decoder over a caller-provided immutable source.
+    pub fn from_file(file: DbFile) -> Result<Self> {
+        let path = file.path().to_path_buf();
         let len = file.len()?;
         let bad = |what: String| Error::corrupt(&path, 0, format!("2CBH segment: {what}"));
         if len < FILE_HEADER_SIZE as u64 {

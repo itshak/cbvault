@@ -9,6 +9,8 @@
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
+#[cfg(feature = "portable-source")]
+use std::sync::Arc;
 
 #[cfg(windows)]
 use std::sync::Mutex;
@@ -28,7 +30,12 @@ const SPARE_HANDLES: usize = 64;
 /// snapshot for consistent reads across companion files.
 #[derive(Debug)]
 pub struct DbFile {
+    #[cfg(not(feature = "portable-source"))]
     file: File,
+    #[cfg(feature = "portable-source")]
+    file: Option<File>,
+    #[cfg(feature = "portable-source")]
+    source: Option<Arc<dyn ReadAt>>,
     /// Boxed, so that a database of many files stays small with the handles
     /// below.
     path: Box<Path>,
@@ -39,6 +46,22 @@ pub struct DbFile {
     spare: Box<Mutex<Vec<File>>>,
     #[cfg(feature = "mmap")]
     mmap: Option<memmap2::Mmap>,
+}
+
+/// An immutable bounded random-access source. The caller supplies a stable
+/// snapshot for its entire lifetime; implementations return errors on short
+/// reads, never synthesize missing bytes. The destination remains unchanged
+/// on failure.
+#[cfg(feature = "portable-source")]
+pub trait ReadAt: std::fmt::Debug + Send + Sync {
+    /// Snapshot size, including files larger than 4 GiB.
+    fn size(&self) -> u64;
+    /// Reads exactly the requested bytes, or fails atomically.
+    fn read_exact_at(&self, offset: u64, destination: &mut [u8]) -> std::io::Result<()>;
+    /// Optional stable borrowed bytes. Large or host-backed sources omit this.
+    fn borrowed_bytes(&self) -> Option<&[u8]> {
+        None
+    }
 }
 
 /// Whether memory mapping is disabled at runtime for testing.
@@ -106,7 +129,12 @@ impl DbFile {
             m
         };
         Ok(DbFile {
+            #[cfg(not(feature = "portable-source"))]
             file,
+            #[cfg(feature = "portable-source")]
+            file: Some(file),
+            #[cfg(feature = "portable-source")]
+            source: None,
             path: path.into_boxed_path(),
             #[cfg(windows)]
             spare: Box::default(),
@@ -119,7 +147,12 @@ impl DbFile {
     pub fn open_unmapped(path: PathBuf) -> Result<DbFile> {
         let file = File::open(&path).map_err(|source| Error::Io { path: path.clone(), source })?;
         Ok(DbFile {
+            #[cfg(not(feature = "portable-source"))]
             file,
+            #[cfg(feature = "portable-source")]
+            file: Some(file),
+            #[cfg(feature = "portable-source")]
+            source: None,
             path: path.into_boxed_path(),
             #[cfg(windows)]
             spare: Box::default(),
@@ -128,15 +161,38 @@ impl DbFile {
         })
     }
 
+    /// Opens a caller-owned immutable random-access snapshot, without native
+    /// filesystem access. The path is a diagnostic label, never opened.
+    #[cfg(feature = "portable-source")]
+    pub fn from_source(path: PathBuf, source: Arc<dyn ReadAt>) -> Self {
+        Self {
+            file: None,
+            source: Some(source),
+            path: path.into_boxed_path(),
+            #[cfg(windows)]
+            spare: Box::default(),
+            #[cfg(feature = "mmap")]
+            mmap: None,
+        }
+    }
+
     /// Direct zero-copy slice of the memory-mapped file if available.
     pub fn as_slice(&self) -> Option<&[u8]> {
-        #[cfg(feature = "mmap")]
+        #[cfg(all(feature = "mmap", not(feature = "portable-source")))]
         {
             self.mmap.as_deref()
         }
-        #[cfg(not(feature = "mmap"))]
+        #[cfg(all(not(feature = "mmap"), not(feature = "portable-source")))]
         {
             None
+        }
+        #[cfg(feature = "portable-source")]
+        {
+            #[cfg(feature = "mmap")]
+            if let Some(mapped) = self.mmap.as_deref() {
+                return Some(mapped);
+            }
+            self.source.as_ref().and_then(|source| source.borrowed_bytes())
         }
     }
 
@@ -155,7 +211,22 @@ impl DbFile {
 
     /// The file's size in bytes (the crate's internal name for [`Self::size`]).
     pub(crate) fn len(&self) -> Result<u64> {
-        self.file.metadata().map(|m| m.len()).map_err(|source| Error::Io { path: self.path.to_path_buf(), source })
+        #[cfg(feature = "portable-source")]
+        {
+            if let Some(source) = &self.source {
+                return Ok(source.size());
+            }
+            self.file
+                .as_ref()
+                .ok_or_else(unsupported_io)
+                .and_then(|file| file.metadata())
+                .map(|m| m.len())
+                .map_err(|source| Error::Io { path: self.path.to_path_buf(), source })
+        }
+        #[cfg(not(feature = "portable-source"))]
+        {
+            self.file.metadata().map(|m| m.len()).map_err(|source| Error::Io { path: self.path.to_path_buf(), source })
+        }
     }
 
     /// The bytes at `offset` as a length-prefixed value, into `buf`.
@@ -184,6 +255,26 @@ impl DbFile {
             buf.copy_from_slice(slice);
             return Ok(());
         }
+        #[cfg(feature = "portable-source")]
+        if let Some(source) = &self.source {
+            let available = source.size().saturating_sub(offset);
+            let needed = u64::try_from(buf.len()).unwrap_or(u64::MAX);
+            if offset > source.size() || needed > available {
+                return Err(Error::truncated(
+                    &self.path,
+                    offset,
+                    buf.len(),
+                    usize::try_from(available).unwrap_or(usize::MAX),
+                ));
+            }
+            return source.read_exact_at(offset, buf).map_err(|source| {
+                if source.kind() == std::io::ErrorKind::UnexpectedEof {
+                    Error::truncated(&self.path, offset, buf.len(), 0)
+                } else {
+                    Error::Io { path: self.path.to_path_buf(), source }
+                }
+            });
+        }
         let read = self.with_handle(|file| read_exact_at(file, buf, offset));
         match read {
             Ok(()) => Ok(()),
@@ -201,6 +292,18 @@ impl DbFile {
         if let Some(slice) = self.slice_at(offset, len) {
             return Ok(slice.to_vec());
         }
+        #[cfg(feature = "portable-source")]
+        if let Some(source) = &self.source {
+            let available = source.size().saturating_sub(offset);
+            if offset > source.size() || u64::try_from(len).unwrap_or(u64::MAX) > available {
+                return Err(Error::truncated(
+                    &self.path,
+                    offset,
+                    len,
+                    usize::try_from(available).unwrap_or(usize::MAX),
+                ));
+            }
+        }
         let mut buf = vec![0; len];
         self.read_into(offset, &mut buf)?;
         Ok(buf)
@@ -211,8 +314,12 @@ impl DbFile {
     /// when it cannot be opened again.
     #[cfg(windows)]
     fn with_handle<T>(&self, read: impl FnOnce(&File) -> std::io::Result<T>) -> std::io::Result<T> {
+        #[cfg(feature = "portable-source")]
+        let file = self.file.as_ref().ok_or_else(unsupported_io)?;
+        #[cfg(not(feature = "portable-source"))]
+        let file = &self.file;
         let spare = self.spare.lock().unwrap_or_else(|e| e.into_inner()).pop();
-        let Some(handle) = spare.or_else(|| reopen(&self.file).ok()) else { return read(&self.file) };
+        let Some(handle) = spare.or_else(|| reopen(file).ok()) else { return read(file) };
         let result = read(&handle);
         let mut spare = self.spare.lock().unwrap_or_else(|e| e.into_inner());
         if spare.len() < SPARE_HANDLES {
@@ -225,8 +332,20 @@ impl DbFile {
     /// positions on it run at the same time.
     #[cfg(not(windows))]
     fn with_handle<T>(&self, read: impl FnOnce(&File) -> std::io::Result<T>) -> std::io::Result<T> {
-        read(&self.file)
+        #[cfg(feature = "portable-source")]
+        {
+            read(self.file.as_ref().ok_or_else(unsupported_io)?)
+        }
+        #[cfg(not(feature = "portable-source"))]
+        {
+            read(&self.file)
+        }
     }
+}
+
+#[cfg(any(feature = "portable-source", not(any(unix, windows))))]
+fn unsupported_io() -> std::io::Error {
+    std::io::ErrorKind::Unsupported.into()
 }
 
 /// The paths `stem` takes with each of `extensions` appended.
@@ -293,6 +412,11 @@ fn read_exact_at(file: &File, buf: &mut [u8], offset: u64) -> std::io::Result<()
     std::os::unix::fs::FileExt::read_exact_at(file, buf, offset)
 }
 
+#[cfg(not(any(unix, windows)))]
+fn read_exact_at(_file: &File, _buf: &mut [u8], _offset: u64) -> std::io::Result<()> {
+    Err(unsupported_io())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,6 +425,110 @@ mod tests {
         let path = std::env::temp_dir().join(format!("cbvault-format-file-{}-{name}", std::process::id()));
         std::fs::write(&path, bytes).unwrap();
         path
+    }
+
+    #[derive(Debug)]
+    #[cfg(feature = "portable-source")]
+    struct Memory(Vec<u8>);
+
+    #[cfg(feature = "portable-source")]
+    impl ReadAt for Memory {
+        fn size(&self) -> u64 {
+            self.0.len() as u64
+        }
+
+        fn read_exact_at(&self, offset: u64, destination: &mut [u8]) -> std::io::Result<()> {
+            let start = usize::try_from(offset).map_err(|_| std::io::ErrorKind::UnexpectedEof)?;
+            let end = start.checked_add(destination.len()).ok_or(std::io::ErrorKind::UnexpectedEof)?;
+            let bytes = self.0.get(start..end).ok_or(std::io::ErrorKind::UnexpectedEof)?;
+            destination.copy_from_slice(bytes);
+            Ok(())
+        }
+    }
+
+    #[derive(Debug)]
+    #[cfg(feature = "portable-source")]
+    struct Sparse {
+        size: u64,
+        broken: bool,
+    }
+
+    #[cfg(feature = "portable-source")]
+    impl ReadAt for Sparse {
+        fn size(&self) -> u64 {
+            self.size
+        }
+        fn read_exact_at(&self, offset: u64, destination: &mut [u8]) -> std::io::Result<()> {
+            if self.broken {
+                return Err(std::io::ErrorKind::UnexpectedEof.into());
+            }
+            let end = offset.checked_add(destination.len() as u64).ok_or(std::io::ErrorKind::UnexpectedEof)?;
+            if end > self.size {
+                return Err(std::io::ErrorKind::UnexpectedEof.into());
+            }
+            for (index, byte) in destination.iter_mut().enumerate() {
+                *byte = (offset + index as u64) as u8;
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "portable-source")]
+    fn portable_reads_keep_64_bit_offsets_and_fail_closed() {
+        let size = (1u64 << 32) + 1024;
+        let file = DbFile::from_source("synthetic.sparse".into(), Arc::new(Sparse { size, broken: false }));
+        assert_eq!(file.size().unwrap(), size);
+        let mut buf = [7; 4];
+        file.read_into((1u64 << 32) + 253, &mut buf).unwrap();
+        assert_eq!(buf, [253, 254, 255, 0]);
+        assert!(matches!(file.read_into(u64::MAX, &mut buf), Err(Error::Truncated { .. })));
+        assert_eq!(buf, [253, 254, 255, 0]);
+        assert!(matches!(file.read_into(size - 2, &mut buf), Err(Error::Truncated { available: 2, .. })));
+        assert_eq!(buf, [253, 254, 255, 0]);
+        let broken = DbFile::from_source("synthetic.broken".into(), Arc::new(Sparse { size, broken: true }));
+        assert!(matches!(broken.read_into(0, &mut buf), Err(Error::Truncated { .. })));
+        assert_eq!(buf, [253, 254, 255, 0]);
+    }
+
+    #[test]
+    #[cfg(feature = "portable-source")]
+    fn portable_headers_reuse_classic_and_modern_validators() {
+        let mut classic = vec![0; 92];
+        classic[3..5].copy_from_slice(&46u16.to_be_bytes());
+        let path = temp("classic-identity", &classic);
+        let native = crate::cbh::Headers::open_path(path.clone()).unwrap();
+        let portable =
+            crate::cbh::Headers::from_file(DbFile::from_source("synthetic.cbh".into(), Arc::new(Memory(classic))))
+                .unwrap();
+        assert_eq!(native.records(), portable.records());
+        let mut native_buf = [0; 46];
+        let mut portable_buf = [0; 46];
+        assert_eq!(
+            native.read_records(1, 1, &mut native_buf).unwrap(),
+            portable.read_records(1, 1, &mut portable_buf).unwrap()
+        );
+        assert_eq!(native_buf, portable_buf);
+        drop(native);
+        std::fs::remove_file(path).unwrap();
+
+        let games = [crate::twocbh::testdata::header_record(0, 12, 0, (b"A", b"B"))];
+        let modern = crate::twocbh::testdata::headers(&games, 0x22);
+        let path = temp("modern-identity", &modern);
+        let native = crate::twocbh::Headers::open_path(path.clone()).unwrap();
+        let portable =
+            crate::twocbh::Headers::from_file(DbFile::from_source("synthetic.2cbh".into(), Arc::new(Memory(modern))))
+                .unwrap();
+        assert_eq!(native.records(), portable.records());
+        let mut native_buf = [0; 192];
+        let mut portable_buf = [0; 192];
+        assert_eq!(
+            native.read_records(1, 1, &mut native_buf).unwrap(),
+            portable.read_records(1, 1, &mut portable_buf).unwrap()
+        );
+        assert_eq!(native_buf, portable_buf);
+        drop(native);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

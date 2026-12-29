@@ -203,7 +203,13 @@ impl Headers {
 
     /// Open this file using an explicit I/O policy.
     pub fn open_path_with_mode(path: PathBuf, mode: crate::file::ReadMode) -> Result<Self> {
-        let file = DbFile::open_with_mode(path.clone(), mode)?;
+        let file = DbFile::open_with_mode(path, mode)?;
+        Self::from_file(file)
+    }
+
+    /// Validate and open the same decoder over a caller-provided immutable source.
+    pub fn from_file(file: DbFile) -> Result<Self> {
+        let path = file.path().to_path_buf();
         let len = file.len()?;
         if len < RECORD_SIZE as u64 {
             return Err(Error::corrupt(&path, len, format!(".2cbh size {len} is shorter than its header")));
