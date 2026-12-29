@@ -1,10 +1,11 @@
-import type {DatabaseInfo, IdPage, QueryAtom, QueryPage} from "./browser.mjs";
+import type {DatabaseInfo, IdPage, QueryAtom, QueryPage, OpeningStatistics} from "./browser.mjs";
 export interface NodeDatabaseSession {
   info(): DatabaseInfo;
   getPgn(id: number, annotations?: boolean): string;
   queryFirstPage(atoms: QueryAtom[], limit: number): QueryPage;
   queryNextPage(limit: number): QueryPage;
   getStartBoard96(id: number): Uint8Array;
+  openingStatistics(board:Uint8Array, atoms?:QueryAtom[]): OpeningStatistics;
   getRecordJson(id: number): string;
   getMoves(id: number): Uint16Array;
   pageIds(offset: bigint, limit: number): IdPage;

@@ -39,6 +39,7 @@ export async function openFiles(primary,files,{signal}={}){
     queryFirstPage:(atoms,limit)=>validPage(0n,limit)?call("queryFirstPage",[JSON.stringify(atoms),limit]):Promise.reject(fail("invalid_argument")),
     queryNextPage:limit=>validPage(0n,limit)?call("queryNextPage",[limit]):Promise.reject(fail("invalid_argument")),
     getStartBoard96:id=>validId(id)?call("getStartBoard96",[id]):Promise.reject(fail("invalid_argument")),
+    openingStatistics:(board,atoms=[])=>board instanceof Uint8Array&&board.length===96?call("openingStatistics",[board,JSON.stringify(atoms)]):Promise.reject(fail("invalid_argument")),
     getRecordJson:id=>validId(id)?call("getRecordJson",[id]):Promise.reject(fail("invalid_argument")),
     getMoves:id=>validId(id)?call("getMoves",[id]):Promise.reject(fail("invalid_argument")),
     pageIds:(offset,limit)=>validPage(offset,limit)?call("pageIds",[offset,limit]):Promise.reject(fail("invalid_argument")),

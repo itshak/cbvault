@@ -80,6 +80,7 @@ export async function openFiles(primary, files) {
       queryFirstPage: (atoms,limit) => {requirePage(0n,limit);return run(()=>session.queryFirstPage(JSON.stringify(atoms),limit));},
       queryNextPage: (limit) => {requirePage(0n,limit);return run(()=>session.queryNextPage(limit));},
       getStartBoard96: (id) => {requireId(id);return run(()=>session.getStartBoard96(id));},
+      openingStatistics: (board,atoms=[]) => {if(!(board instanceof Uint8Array)||board.length!==96)throw fail("invalid_argument");return run(()=>session.openingStatistics(board,JSON.stringify(atoms)));},
       getRecordJson: (id) => {requireId(id);return run(()=>session.getRecordJson(id));},
       getMoves: (id) => {requireId(id);return run(()=>session.getMoves(id));},
       pageIds: (offset, limit) => {requirePage(offset,limit);return run(()=>session.pageIds(offset, limit));},

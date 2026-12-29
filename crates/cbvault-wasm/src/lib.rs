@@ -56,8 +56,11 @@ fn parse_query(json: &str) -> Result<chessdb::query::Query, JsValue> {
     }
     let atoms: Vec<QueryAtom> =
         serde_json::from_str(json).map_err(|_| js_error("invalid_argument", "invalid query"))?;
-    if atoms.is_empty() || atoms.len() > 16 {
-        return Err(js_error("invalid_argument", "query requires 1 to 16 atoms"));
+    if atoms.len() > 16 {
+        return Err(js_error("invalid_argument", "query allows at most 16 atoms"));
+    }
+    if atoms.is_empty() {
+        return Ok(Query::new(Expr::True));
     }
     let mut terms = Vec::with_capacity(atoms.len());
     for atom in atoms {
@@ -328,6 +331,51 @@ impl Session {
     pub fn query_next_page(&mut self, limit: usize) -> Result<Object, JsValue> {
         let (query, cursor) = self.cursor.take().ok_or_else(|| js_error("no_cursor", "no query continuation"))?;
         self.query_page(query, Some(cursor), limit)
+    }
+
+    /// Exact first-mainline continuation buckets, native ChessDB semantics.
+    /// All counts and rating sums cross the JS boundary as BigInt.
+    #[wasm_bindgen(js_name = openingStatistics)]
+    pub fn opening_statistics(&self, board96: &[u8], query_json: &str) -> Result<Object, JsValue> {
+        let board =
+            gigachess::Board::from_board96(board96).map_err(|_| js_error("invalid_argument", "invalid Board96"))?;
+        let query = parse_query(query_json)?;
+        let stats = self
+            .query
+            .opening_statistics(
+                &query,
+                &chessdb::query::ExactPosition::from_board(&board),
+                chessdb::query::Cancellation::default(),
+            )
+            .map_err(|_| js_error("query_failed", "native explorer failed"))?;
+        let result = Object::new();
+        set(&result, "total", &JsValue::from(stats.total))?;
+        let rows = Array::new();
+        for (word, s) in stats.continuations {
+            let row = Object::new();
+            set(&row, "move", &word.map(JsValue::from).unwrap_or(JsValue::NULL))?;
+            for (key, n) in [
+                ("count", s.count),
+                ("whiteWins", s.white_wins),
+                ("blackWins", s.black_wins),
+                ("draws", s.draws),
+                ("bothLost", s.both_lost),
+                ("unfinished", s.unfinished),
+                ("unscored", s.unscored),
+            ] {
+                set(&row, key, &JsValue::from(n))?;
+            }
+            for (key, numbers) in [("ratingSum", s.rating_sum), ("ratingCount", s.rating_count)] {
+                let pair = Array::new();
+                for n in numbers {
+                    pair.push(&JsValue::from(n));
+                }
+                set(&row, key, &pair.into())?;
+            }
+            rows.push(&row);
+        }
+        set(&result, "rows", &rows.into())?;
+        Ok(result)
     }
 
     /// Exact source-order IDs and total (bounded page; no JS post-filter).

@@ -50,6 +50,19 @@ fn main() {
             },
         )));
         let session = cbvault::query::NativeQuerySession::new(&db).unwrap();
+        let opening = session
+            .opening_statistics(
+                &chessdb::query::Query::new(chessdb::query::Expr::True),
+                &chessdb::query::ExactPosition::from_board(&Board::startpos()),
+                chessdb::query::Cancellation::default(),
+            )
+            .unwrap();
+        let rows:Vec<_>=opening.continuations.iter().map(|(word,s)|serde_json::json!({"move":word,"count":s.count.to_string(),"whiteWins":s.white_wins.to_string(),"blackWins":s.black_wins.to_string(),"draws":s.draws.to_string(),"bothLost":s.both_lost.to_string(),"unfinished":s.unfinished.to_string(),"unscored":s.unscored.to_string(),"ratingSum":s.rating_sum.map(|n|n.to_string()),"ratingCount":s.rating_count.map(|n|n.to_string())})).collect();
+        std::fs::write(
+            out.join(name).with_extension("opening"),
+            serde_json::to_string(&serde_json::json!({"total":opening.total.to_string(),"rows":rows})).unwrap(),
+        )
+        .unwrap();
         let count = session.count(&query, chessdb::query::Cancellation::default()).unwrap();
         std::fs::write(out.join(name).with_extension("count"), count.to_string()).unwrap();
         let logical = db.playable_record(chessdb::GameId(1), &chessdb::record::Cancel::default()).unwrap();

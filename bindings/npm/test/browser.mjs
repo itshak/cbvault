@@ -52,6 +52,9 @@ try{
         const board=Array.from(await db.getStartBoard96(1));
         const positional=await db.queryFirstPage([{kind:"position",board96:board,all_variations:false}],10);
         const positionIds=Array.from(positional.ids);
+        const opening=await db.openingStatistics(new Uint8Array(board));
+        const openingTotal=String(opening.total),openingMove=opening.rows[0].move;
+        const openingJson=JSON.stringify(opening,(_,v)=>typeof v==="bigint"?String(v):v);
         const page=await db.pageIds(0n,10);
         const total=String(page.total),ids=Array.from(page.ids);
         const bulk=[];for await(const chunk of db.exportPgn([1,2,3]))bulk.push(...chunk);
@@ -60,7 +63,7 @@ try{
         await inFlight;
         controller.abort();
         const closed=await db.info().then(()=>false,e=>e.code==="closed");
-        return {info,pgn,logical,moves,total,ids,busy,closed,queryTotal,queryIds,nextIds,board,positionIds,bulk};
+        return {info,pgn,logical,moves,total,ids,busy,closed,queryTotal,queryIds,nextIds,board,positionIds,bulk,openingTotal,openingMove,openingJson};
       }finally{db.close();}
     },{name,ext,sources});
     assert.equal(out.info.records,3);
@@ -72,6 +75,8 @@ try{
     assert.equal(out.total,"3");
     assert.deepEqual(out.board,[...fs.readFileSync(dir+".board96")]);
     assert.deepEqual(out.positionIds,[1,2,3]);
+    assert.equal(out.openingTotal,"3");assert.equal(out.openingMove,1804);
+    assert.deepEqual(JSON.parse(out.openingJson),JSON.parse(fs.readFileSync(dir+".opening","utf8")));
     assert.deepEqual(out.bulk,[...fs.readFileSync(dir+".bulk.pgn")]);
     assert.deepEqual(out.queryIds,[1]);assert.deepEqual(out.nextIds,[3]);
     assert.equal(out.queryTotal,fs.readFileSync(dir+".count","utf8"));

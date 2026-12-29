@@ -22,6 +22,10 @@ for(const [name,ext] of [["portable-classic","cbh"],["portable-v2","2cbh"]]){
     const positional=db.queryFirstPage([{kind:"position",board96:[...board],all_variations:false}],10);
     assert.deepEqual([...positional.ids],[1,2,3]);
     assert.equal(positional.total,3n);
+    const opening=db.openingStatistics(board);
+    assert.equal(opening.total,3n);assert.equal(opening.rows.length,1);
+    assert.equal(opening.rows[0].move,1804);assert.equal(opening.rows[0].count,3n);
+    assert.deepEqual(JSON.parse(JSON.stringify(opening,(_,v)=>typeof v==="bigint"?String(v):v)),JSON.parse(fs.readFileSync(dir+".opening","utf8")));
     const page=db.pageIds(0n,10);
     assert.deepEqual([...page.ids],[1,2,3]);
     assert.equal(page.total,3n);

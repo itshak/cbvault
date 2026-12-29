@@ -36,6 +36,7 @@ async function handle({id, method, args}) {
       case "queryFirstPage": if(!session)throw fail("closed"); result=session.queryFirstPage(...args); break;
       case "queryNextPage": if(!session)throw fail("closed"); result=session.queryNextPage(...args); break;
       case "getStartBoard96": if(!session)throw fail("closed"); result=session.getStartBoard96(...args); break;
+      case "openingStatistics": if(!session)throw fail("closed"); result=session.openingStatistics(...args); break;
       case "getRecordJson": if(!session)throw fail("closed"); result=session.getRecordJson(...args); break;
       case "getMoves": if(!session)throw fail("closed"); result=session.getMoves(...args); break;
       case "pageIds": if(!session)throw fail("closed"); result=session.pageIds(...args); break;

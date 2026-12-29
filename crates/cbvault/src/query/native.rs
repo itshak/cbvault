@@ -936,6 +936,16 @@ impl OwnedNativeQuerySession {
     pub fn page(&self, query: &q::Query, request: &q::PageRequest, cancel: q::Cancellation<'_>) -> Result<q::Page> {
         NativeQuerySession { db: &self.db, snapshot: self.snapshot, scoped_cancel: None }.page(query, request, cancel)
     }
+    /// Exact native opening statistics in this immutable source snapshot.
+    pub fn opening_statistics(
+        &self,
+        query: &q::Query,
+        target: &q::ExactPosition,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<q::OpeningStatistics> {
+        NativeQuerySession { db: &self.db, snapshot: self.snapshot, scoped_cancel: None }
+            .opening_statistics(query, target, cancel)
+    }
 }
 
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
