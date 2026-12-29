@@ -2,7 +2,7 @@ name: CBVault contributor contract
 on:
   pull_request:
   push:
-    branches: [integration/cbvault-060-release-closure]
+    branches: [main, feat/cbvault-010-flagship, integration/cbvault-060-release-closure]
     paths:
       - "crates/**"
       - "scripts/contributor-contract/**"
@@ -14,19 +14,19 @@ permissions:
   contents: read
 jobs:
   contract-policy:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - name: Protect accepted baseline and check definitions on ordinary PRs
-        if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]
-          git fetch --no-tags --depth=1 https://github.com/itshak/cbvault.git "$BASE"
+          git fetch --no-tags --depth=1 origin "$BASE"
           git diff --exit-code "$BASE" -- scripts/contributor-contract .github/workflows/contributor-contract.yml
           python3 -c 'import tomllib; assert tomllib.load(open("scripts/contributor-contract/baseline.toml","rb"))["status"] == "accepted", "release baseline not frozen"'
   public-api:
@@ -44,7 +44,7 @@ jobs:
           set -euo pipefail
           baseline=$(python3 -c 'import tomllib; print(tomllib.load(open("scripts/contributor-contract/baseline.toml","rb"))["revision"])')
           [[ "$baseline" =~ ^[0-9a-f]{40}$ ]]
-          git fetch --no-tags --depth=1 https://github.com/itshak/cbvault.git "$baseline"
+          git fetch --no-tags --depth=1 origin "$baseline"
           git worktree add --detach "$RUNNER_TEMP/contract-baseline" "$baseline"
           test "$(git -C "$RUNNER_TEMP/contract-baseline" rev-parse HEAD)" = "$baseline"
       - name: Install pinned compatibility tooling
@@ -122,7 +122,7 @@ jobs:
           set -euo pipefail
           baseline=$(python3 -c 'import tomllib; print(tomllib.load(open("scripts/contributor-contract/baseline.toml","rb"))["revision"])')
           [[ "$baseline" =~ ^[0-9a-f]{40}$ ]]
-          git fetch --no-tags --depth=1 https://github.com/itshak/cbvault.git "$baseline"
+          git fetch --no-tags --depth=1 origin "$baseline"
           git worktree add --detach "$RUNNER_TEMP/contract-baseline" "$baseline"
           python3 scripts/contributor-contract/cli.py --baseline "$RUNNER_TEMP/contract-baseline" --current . --report "$RUNNER_TEMP/cli-contract/observations.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
