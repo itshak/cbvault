@@ -34,11 +34,11 @@ jobs:
         with:
           node-version: ${{ matrix.kind == 'node' && matrix.runner || '24' }}
       - name: Install pinned WASM generator
-        run: cargo install wasm-bindgen-cli --version 0.2.131 --locked
+        run: cargo +1.97.1 install wasm-bindgen-cli --version 0.2.131 --locked
       - name: Build from immutable source and generate public fixture sets
         run: |
           bindings/npm/build-dev.sh
-          cargo run --locked -p cbvault --example portable_fixture -- "${RUNNER_TEMP}/cbvault-portable-fixtures"
+          cargo +1.97.1 run --locked -p cbvault --example portable_fixture -- "${RUNNER_TEMP}/cbvault-portable-fixtures"
       - name: Node consumer parity
         if: matrix.kind == 'node'
         run: node bindings/npm/test/parity.mjs "${RUNNER_TEMP}/cbvault-portable-fixtures"

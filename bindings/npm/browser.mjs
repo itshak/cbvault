@@ -35,6 +35,8 @@ export async function openFiles(primary,files,{signal}={}){
   return {
     info:()=>call("info"),
     getPgn:(id,annotations=true)=>validId(id)&&typeof annotations==="boolean"?call("getPgn",[id,annotations]):Promise.reject(fail("invalid_argument")),
+    queryFirstPage:(atoms,limit)=>validPage(0n,limit)?call("queryFirstPage",[JSON.stringify(atoms),limit]):Promise.reject(fail("invalid_argument")),
+    getRecordJson:id=>validId(id)?call("getRecordJson",[id]):Promise.reject(fail("invalid_argument")),
     getMoves:id=>validId(id)?call("getMoves",[id]):Promise.reject(fail("invalid_argument")),
     pageIds:(offset,limit)=>validPage(offset,limit)?call("pageIds",[offset,limit]):Promise.reject(fail("invalid_argument")),
     close:()=>close()

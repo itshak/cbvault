@@ -13,6 +13,96 @@ const MAX_ENGINE_READ: usize = 32 << 20;
 const MAX_PAGE: usize = 1024;
 const MAX_PGN: usize = 8 << 20;
 
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum QueryAtom {
+    Elo { side: Side, min: Option<u32>, max: Option<u32> },
+    Text { field: Field, mode: MatchMode, value: String },
+}
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Side {
+    White,
+    Black,
+}
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Field {
+    White,
+    Black,
+    Event,
+    Site,
+    Eco,
+    Annotator,
+    Source,
+}
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum MatchMode {
+    Prefix,
+    Contains,
+    Exact,
+}
+
+fn parse_query(json: &str) -> Result<chessdb::query::Query, JsValue> {
+    use chessdb::{
+        metadata::{PlayerSide, RatingKind, TextField},
+        query::{Expr, MetadataAtom, Query, RecordAtom},
+        text::TextMatch,
+    };
+    if json.len() > 8192 {
+        return Err(js_error("resource_limit", "query input exceeds limit"));
+    }
+    let atoms: Vec<QueryAtom> =
+        serde_json::from_str(json).map_err(|_| js_error("invalid_argument", "invalid query"))?;
+    if atoms.is_empty() || atoms.len() > 16 {
+        return Err(js_error("invalid_argument", "query requires 1 to 16 atoms"));
+    }
+    let mut terms = Vec::with_capacity(atoms.len());
+    for atom in atoms {
+        let atom = match atom {
+            QueryAtom::Elo { side, min, max } => {
+                if min.is_none() && max.is_none() || min.zip(max).is_some_and(|(a, b)| a > b) {
+                    return Err(js_error("invalid_argument", "invalid rating range"));
+                }
+                MetadataAtom::Rating {
+                    side: match side {
+                        Side::White => PlayerSide::White,
+                        Side::Black => PlayerSide::Black,
+                    },
+                    kind: RatingKind::ELO,
+                    min,
+                    max,
+                }
+            }
+            QueryAtom::Text { field, mode, value } => {
+                if value.is_empty() || value.len() > 1024 {
+                    return Err(js_error("invalid_argument", "invalid search text"));
+                }
+                MetadataAtom::Text {
+                    field: match field {
+                        Field::White => TextField::White,
+                        Field::Black => TextField::Black,
+                        Field::Event => TextField::Event,
+                        Field::Site => TextField::Site,
+                        Field::Eco => TextField::Eco,
+                        Field::Annotator => TextField::Annotator,
+                        Field::Source => TextField::Source,
+                    },
+                    mode: match mode {
+                        MatchMode::Prefix => TextMatch::Prefix,
+                        MatchMode::Contains => TextMatch::Contains,
+                        MatchMode::Exact => TextMatch::Exact,
+                    },
+                    value,
+                }
+            }
+        };
+        terms.push(Expr::atom(RecordAtom::Metadata(atom)));
+    }
+    Ok(Query::new(Expr::All(terms)))
+}
+
 thread_local! {
     static HOSTS: RefCell<(u32, HashMap<u32, Function>)> = RefCell::new((1, HashMap::new()));
 }
@@ -151,6 +241,25 @@ impl Session {
         Ok(pgn)
     }
 
+    /// Canonical ChessDB logical record with full available tree and coverage.
+    /// JSON is returned intact (no JavaScript coercion of native values).
+    #[wasm_bindgen(js_name = getRecordJson)]
+    pub fn get_record_json(&self, id: u32) -> Result<String, JsValue> {
+        if id == 0 {
+            return Err(js_error("invalid_argument", "game IDs are one-based"));
+        }
+        let record = self
+            .db
+            .playable_record(chessdb::GameId::from(id), &chessdb::record::Cancel::default())
+            .map_err(|_| js_error("record_unavailable", "record unavailable"))?;
+        let json =
+            serde_json::to_string(&record).map_err(|_| js_error("record_unavailable", "serialization failed"))?;
+        if json.len() > MAX_PGN {
+            return Err(js_error("resource_limit", "record response exceeds limit"));
+        }
+        Ok(json)
+    }
+
     /// Mainline move words from the actual native move decoder.
     #[wasm_bindgen(js_name = getMoves)]
     pub fn get_moves(&mut self, id: u32) -> Result<Uint16Array, JsValue> {
@@ -159,6 +268,32 @@ impl Session {
         }
         let game = self.db.game_with(id, &mut self.game, false).map_err(engine)?;
         Ok(Uint16Array::from(game.moves))
+    }
+
+    /// Qualified initial metadata filter subset, executed entirely by ChessDB
+    /// and CBVault's native query engine. Returns a first page and exact total.
+    #[wasm_bindgen(js_name = queryFirstPage)]
+    pub fn query_first_page(&self, query_json: &str, limit: usize) -> Result<Object, JsValue> {
+        use chessdb::query::{Cancellation, PageRequest};
+        let query = parse_query(query_json)?;
+        let request =
+            PageRequest::new(limit).map_err(|_| js_error("invalid_argument", "invalid page limit"))?.with_total();
+        let session = cbvault::query::NativeQuerySession::new(&self.db)
+            .map_err(|_| js_error("query_failed", "query initialization failed"))?;
+        let page = session
+            .page(&query, &request, Cancellation::default())
+            .map_err(|_| js_error("query_failed", "native query failed"))?;
+        let ids = page
+            .ids
+            .into_iter()
+            .map(u32::try_from)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| js_error("query_failed", "invalid native game id"))?;
+        let obj = Object::new();
+        set(&obj, "ids", &js_sys::Uint32Array::from(ids.as_slice()).into())?;
+        set(&obj, "total", &JsValue::from(page.exact_total.ok_or_else(|| js_error("query_failed", "missing total"))?))?;
+        set(&obj, "hasMore", &page.next.is_some().into())?;
+        Ok(obj)
     }
 
     /// Exact source-order IDs and total (bounded page; no JS post-filter).

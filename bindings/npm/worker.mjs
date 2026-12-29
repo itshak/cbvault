@@ -32,6 +32,8 @@ async function handle({id, method, args}) {
       case "close": session?.free(); session=undefined; break;
       case "info": if(!session)throw fail("closed"); result=session.info(); break;
       case "getPgn": if(!session)throw fail("closed"); result=session.getPgn(...args); break;
+      case "queryFirstPage": if(!session)throw fail("closed"); result=session.queryFirstPage(...args); break;
+      case "getRecordJson": if(!session)throw fail("closed"); result=session.getRecordJson(...args); break;
       case "getMoves": if(!session)throw fail("closed"); result=session.getMoves(...args); break;
       case "pageIds": if(!session)throw fail("closed"); result=session.pageIds(...args); break;
       default: throw fail("unsupported");

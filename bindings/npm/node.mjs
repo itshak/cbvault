@@ -74,6 +74,8 @@ export async function openFiles(primary, files) {
     return {
       info: () => run(()=>session.info()),
       getPgn: (id, annotations=true) => {requireId(id);if(typeof annotations!=="boolean")throw fail("invalid_argument");return run(()=>session.getPgn(id, annotations));},
+      queryFirstPage: (atoms,limit) => {requirePage(0n,limit);return run(()=>session.queryFirstPage(JSON.stringify(atoms),limit));},
+      getRecordJson: (id) => {requireId(id);return run(()=>session.getRecordJson(id));},
       getMoves: (id) => {requireId(id);return run(()=>session.getMoves(id));},
       pageIds: (offset, limit) => {requirePage(offset,limit);return run(()=>session.pageIds(offset, limit));},
       close

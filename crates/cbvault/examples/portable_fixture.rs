@@ -14,7 +14,7 @@ fn main() {
         0,
         false,
     );
-    classic.game(&classic::move_record(0, None, None, &bytes));
+    classic.game(&classic::move_record(0, None, None, &bytes))[0x1f..0x21].copy_from_slice(&2700u16.to_be_bytes());
     let cl = classic.write("portable-classic");
     let tw = TempDb::create("portable-v2");
     let mut modern = twocbh::Builder::new();
@@ -34,6 +34,19 @@ fn main() {
         let db = Database::open(&primary).unwrap();
         let pgn = db.game_pgn_with(1, &mut GameBuf::new(), true).unwrap();
         std::fs::write(out.join(name).with_extension("pgn"), pgn).unwrap();
+        let query = chessdb::query::Query::new(chessdb::query::Expr::atom(chessdb::query::RecordAtom::Metadata(
+            chessdb::query::MetadataAtom::Rating {
+                side: chessdb::metadata::PlayerSide::White,
+                kind: chessdb::metadata::RatingKind::ELO,
+                min: Some(2600),
+                max: None,
+            },
+        )));
+        let session = cbvault::query::NativeQuerySession::new(&db).unwrap();
+        let count = session.count(&query, chessdb::query::Cancellation::default()).unwrap();
+        std::fs::write(out.join(name).with_extension("count"), count.to_string()).unwrap();
+        let logical = db.playable_record(chessdb::GameId(1), &chessdb::record::Cancel::default()).unwrap();
+        std::fs::write(out.join(name).with_extension("json"), serde_json::to_string(&logical).unwrap()).unwrap();
         let mut buf = GameBuf::new();
         let g = db.game_with(1, &mut buf, false).unwrap();
         std::fs::write(

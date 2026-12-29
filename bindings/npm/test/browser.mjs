@@ -36,7 +36,10 @@ try{
       try{
         const info=await db.info();
         const pgn=await db.getPgn(1);
+        const logical=await db.getRecordJson(1);
         const moves=Array.from(await db.getMoves(1));
+        const query=await db.queryFirstPage([{kind:"elo",side:"white",min:2600}],10);
+        const queryTotal=String(query.total);
         const page=await db.pageIds(0n,10);
         const total=String(page.total),ids=Array.from(page.ids);
         const inFlight=db.info();
@@ -44,15 +47,17 @@ try{
         await inFlight;
         controller.abort();
         const closed=await db.info().then(()=>false,e=>e.code==="closed");
-        return {info,pgn,moves,total,ids,busy,closed};
+        return {info,pgn,logical,moves,total,ids,busy,closed,queryTotal};
       }finally{db.close();}
     },{name,ext,sources});
     assert.equal(out.info.records,1);
     assert.equal(out.pgn,fs.readFileSync(dir+".pgn","utf8"));
+    assert.equal(out.logical,fs.readFileSync(dir+".json","utf8"));
     const mv=fs.readFileSync(dir+".moves");
     assert.deepEqual(out.moves,Array.from({length:mv.length/2},(_,i)=>mv.readUInt16LE(i*2)));
     assert.deepEqual(out.ids,[1]);
     assert.equal(out.total,"1");
+    assert.equal(out.queryTotal,fs.readFileSync(dir+".count","utf8"));
     assert.equal(out.busy,true);assert.equal(out.closed,true);
     console.log(process.argv[3],name,"WASM native PGN/Move2/IDs exact parity");
   }

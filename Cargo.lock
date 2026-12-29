@@ -68,6 +68,7 @@ dependencies = [
  "pgnvault-core",
  "rayon",
  "serde",
+ "serde_json",
  "unicode-normalization",
 ]
 
@@ -114,7 +115,10 @@ version = "0.9.1"
 dependencies = [
  "cbvault",
  "cbvault-format",
+ "chessdb",
  "js-sys",
+ "serde",
+ "serde_json",
  "wasm-bindgen",
 ]
 
