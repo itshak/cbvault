@@ -36,7 +36,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.13.0'
+          registry-url: https://registry.npmjs.org
       - name: Verify exact owner-approved repository, tag and successful consumer rehearsal
+        id: archive
         env:
           APPROVED_REVISION: ${{ inputs.revision }}
           REHEARSAL_RUN: ${{ inputs.rehearsal_run }}
@@ -46,15 +48,54 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .id)" = 1390974230
           test "$(git rev-parse HEAD)" = "$APPROVED_REVISION"
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
-          test "$GITHUB_REF" = refs/tags/v0.10.0
+          [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          VERSION="${GITHUB_REF#refs/tags/v}"
+          test "$(node -p 'require("./bindings/npm/package.json").version')" = "$VERSION"
+          FILE="cbvault-$VERSION.tgz"
           [[ "$REHEARSAL_RUN" =~ ^[0-9]+$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REHEARSAL_RUN" |
             jq -e --arg sha "$APPROVED_REVISION" '.head_sha==$sha and .conclusion=="success" and .path==".github/workflows/cbvault-portable-consumers.yml"'
           gh run download "$REHEARSAL_RUN" -n npm-release-rehearsal -D "$RUNNER_TEMP/npm"
           cd "$RUNNER_TEMP/npm"
-          jq -e --arg sha "$APPROVED_REVISION" '.revision==$sha and .publication==false and .filename=="cbvault-0.10.0.tgz"' pack.json
-          test "$(sha256sum cbvault-0.10.0.tgz | cut -d' ' -f1)" = "$(jq -r .sha256 pack.json)"
-          tar -xOf cbvault-0.10.0.tgz package/package.json |
-            jq -e '.name=="cbvault" and .version=="0.10.0" and (.private != true) and .repository.url=="git+https://github.com/forceply/cbvault.git"'
-      - name: Publish exact qualified tarball through npm trusted publishing
-        run: npm publish "$RUNNER_TEMP/npm/cbvault-0.10.0.tgz" --access public --provenance --ignore-scripts
+          jq -e --arg sha "$APPROVED_REVISION" --arg version "$VERSION" --arg file "$FILE" '.revision==$sha and .publication==false and .name=="cbvault" and .version==$version and .filename==$file' pack.json
+          test "$(sha256sum "$FILE" | cut -d' ' -f1)" = "$(jq -r .sha256 pack.json)"
+          tar -xOf "$FILE" package/package.json |
+            jq -e --arg version "$VERSION" '.name=="cbvault" and .version==$version and (.private != true) and .repository.url=="git+https://github.com/forceply/cbvault.git"'
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "file=$FILE" >> "$GITHUB_OUTPUT"
+          # Fail closed on an unexpected registry response. A restart is safe
+          # only if the existing immutable version is byte-identical.
+          code=$(curl -sS --location -o "$RUNNER_TEMP/npm-before.json" -w '%{http_code}' "https://registry.npmjs.org/cbvault/$VERSION")
+          case "$code" in
+            404) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
+            200)
+              jq -e --arg version "$VERSION" '.version==$version and .name=="cbvault" and .repository.url=="git+https://github.com/forceply/cbvault.git"' "$RUNNER_TEMP/npm-before.json"
+              curl -fsSL "https://registry.npmjs.org/cbvault/-/$FILE" -o "$RUNNER_TEMP/npm-existing.tgz"
+              cmp "$FILE" "$RUNNER_TEMP/npm-existing.tgz"
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              ;;
+            *) echo "::error::Unexpected npm registry response: $code"; exit 1 ;;
+          esac
+      - name: Publish exact qualified tarball using the existing organization token
+        if: steps.archive.outputs.publish == 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          FILE: ${{ steps.archive.outputs.file }}
+        run: |
+          set -euo pipefail
+          test -n "$NODE_AUTH_TOKEN"
+          npm publish "$RUNNER_TEMP/npm/$FILE" --access public --provenance --ignore-scripts
+      - name: Verify actual public registry archive and provenance metadata
+        env:
+          VERSION: ${{ steps.archive.outputs.version }}
+          FILE: ${{ steps.archive.outputs.file }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            if curl -fsSL "https://registry.npmjs.org/cbvault/$VERSION" > "$RUNNER_TEMP/npm-after.json"; then break; fi
+            sleep 10
+          done
+          jq -e --arg version "$VERSION" '.version==$version and .name=="cbvault" and .repository.url=="git+https://github.com/forceply/cbvault.git"' "$RUNNER_TEMP/npm-after.json"
+          curl -fsSL "https://registry.npmjs.org/cbvault/-/$FILE" -o "$RUNNER_TEMP/published.tgz"
+          cmp "$RUNNER_TEMP/published.tgz" "$RUNNER_TEMP/npm/$FILE"
+          jq '{name,version,integrity:.dist.integrity,attestations:.dist.attestations}' "$RUNNER_TEMP/npm-after.json"
