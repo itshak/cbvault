@@ -15,7 +15,8 @@
 
 use std::path::Path;
 
-use super::bytes::text;
+use super::bytes::text_with_codepage;
+use crate::codepage::CodePage;
 use crate::error::{Error, Result};
 use crate::file::DbFile;
 
@@ -28,6 +29,7 @@ pub const FIELDS: usize = 8;
 #[derive(Debug)]
 pub struct TextBlocks {
     file: DbFile,
+    codepage: CodePage,
     header: u64,
     record: u64,
     count: u64,
@@ -36,6 +38,11 @@ pub struct TextBlocks {
 impl TextBlocks {
     /// Opens `path` (extension appended to `stem`, resolved case-insensitively).
     pub fn open(stem: &Path) -> Result<TextBlocks> {
+        Self::open_with_codepage(stem, CodePage::WESTERN)
+    }
+
+    /// Open standalone text blocks with explicit legacy fallback.
+    pub fn open_with_codepage(stem: &Path, codepage: CodePage) -> Result<TextBlocks> {
         let path = super::sibling(stem, ".cbl");
         let file = DbFile::open(path.clone())?;
         let len = file.len()?;
@@ -54,7 +61,7 @@ impl TextBlocks {
         let header = 32;
         let record = 9 + u64::from(data as u32);
         let count = len.saturating_sub(header) / record;
-        Ok(TextBlocks { file, header, record, count })
+        Ok(TextBlocks { file, header, record, count, codepage })
     }
 
     /// Records in the file.
@@ -71,7 +78,7 @@ impl TextBlocks {
         }
         let at = self.header + u64::from(id) * self.record + 9 + (field * FIELD_BYTES) as u64;
         let bytes = self.file.read(at, FIELD_BYTES)?;
-        Ok(Some(text(&bytes)))
+        Ok(Some(text_with_codepage(&bytes, self.codepage)))
     }
 
     /// The raw data of record `id`, without its tree pointers.

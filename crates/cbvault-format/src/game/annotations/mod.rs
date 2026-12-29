@@ -271,9 +271,15 @@ pub mod language {
     }
 }
 
-/// A text as PGN reads it: UTF-8 when the record's bytes are valid UTF-8,
-/// else Windows-1252 — nothing in the record says which. Callers clean the
-/// result for a comment at the output boundary.
+/// Plain comment bytes for an explicit legacy fallback. The historical
+/// default retains its existing semantics; explicit pages honor the PGN
+/// text field's first NUL terminator before testing UTF-8.
+pub fn comment_bytes(bytes: &[u8], page: CodePage) -> &[u8] {
+    if page == CodePage::WESTERN { bytes } else { &bytes[..bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())] }
+}
+
+/// A text as PGN reads it: UTF-8 when the record bytes are valid UTF-8,
+/// otherwise Windows-1252. Callers clean the result at the output boundary.
 #[inline]
 pub fn decode(bytes: &[u8]) -> String {
     CodePage::WESTERN.utf8_or(bytes)

@@ -78,17 +78,28 @@ impl Database {
     /// Open an immutable companion snapshot with the native decoders and
     /// lazy game/annotation access, without any native filesystem discovery.
     pub fn open_source(source: CompanionSet) -> Result<Self> {
+        Self::open_source_with_codepage(source, cbvault_format::codepage::CodePage::WESTERN)
+    }
+
+    /// Open a supplied immutable source with explicit legacy codepage fallback.
+    pub fn open_source_with_codepage(
+        source: CompanionSet,
+        codepage: cbvault_format::codepage::CodePage,
+    ) -> Result<Self> {
         let get = |ext, role| source.required(ext, role);
         let (members, backend) = match source.generation {
             Generation::Classic => {
                 let headers = CbhHeaders::from_file(get(".cbh", Role::Headers)?)?;
-                let entities = Entities::from_wire(cbvault_format::cbh::Entities::from_files(
-                    get(".cbp", Role::Entities)?,
-                    get(".cbt", Role::Entities)?,
-                    get(".cbc", Role::Entities)?,
-                    get(".cbs", Role::Entities)?,
-                    source.optional(".cbe"),
-                )?);
+                let entities = Entities::from_wire(
+                    cbvault_format::cbh::Entities::from_files(
+                        get(".cbp", Role::Entities)?,
+                        get(".cbt", Role::Entities)?,
+                        get(".cbc", Role::Entities)?,
+                        get(".cbs", Role::Entities)?,
+                        source.optional(".cbe"),
+                    )?
+                    .with_codepage(codepage),
+                );
                 let wide = if get(".cbg", Role::Moves)?.size()? >= 1u64 << 32
                     || get(".cba", Role::Annotations)?.size()? >= 1u64 << 32
                 {
@@ -160,6 +171,7 @@ impl Database {
             members,
             backend,
             read_mode: ReadMode::Positioned,
+            legacy_codepage: codepage,
             source: Some(source),
             query_names: Default::default(),
         })

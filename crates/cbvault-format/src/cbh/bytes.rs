@@ -4,6 +4,8 @@
 //! Ported from `cbformat` in `oschess-cb-bridge` @ `ca9e8f8e` (MIT); see
 //! `docs/provenance.md`.
 
+use crate::codepage::CodePage;
+
 pub(crate) fn be_u16(b: &[u8], o: usize) -> u16 {
     u16::from_be_bytes([b[o], b[o + 1]])
 }
@@ -79,6 +81,11 @@ impl NameBuf {
     /// width may end in part of a character, which is dropped, exactly as
     /// `text` does.
     pub fn set(&mut self, field: &[u8]) {
+        self.set_with_codepage(field, CodePage::WESTERN);
+    }
+
+    /// Decode UTF-8 first, then the explicitly selected legacy fallback.
+    pub fn set_with_codepage(&mut self, field: &[u8], page: CodePage) {
         let field = &field[..field.len().min(MAX_NAME_FIELD)];
         let end = field.iter().position(|&b| b == 0).unwrap_or(field.len());
         let field = &field[..end];
@@ -99,10 +106,10 @@ impl NameBuf {
                 } else {
                     // An ASCII prefix is not evidence of UTF-8. Preserve
                     // the entire Windows-1252 field as the owned decoder does.
-                    self.push_single_byte(field);
+                    self.push_single_byte(field, page);
                 }
             }
-            Err(_) => self.push_single_byte(field),
+            Err(_) => self.push_single_byte(field, page),
         }
     }
 
@@ -115,11 +122,15 @@ impl NameBuf {
     }
 
     /// Decodes single-byte text: Windows-1252 for 0x80-0x9f, Latin-1 above.
-    fn push_single_byte(&mut self, bytes: &[u8]) {
+    fn push_single_byte(&mut self, bytes: &[u8], page: CodePage) {
         for &b in bytes {
-            let c = match b {
-                0x80..=0x9f => CP1252_HIGH[(b - 0x80) as usize],
-                _ => b as char,
+            let c = if page != CodePage::WESTERN {
+                page.char(b)
+            } else {
+                match b {
+                    0x80..=0x9f => CP1252_HIGH[(b - 0x80) as usize],
+                    _ => b as char,
+                }
             };
             let mut buf = [0u8; 4];
             self.push_bytes(c.encode_utf8(&mut buf).as_bytes());
@@ -128,6 +139,10 @@ impl NameBuf {
 }
 
 pub(crate) fn text(field: &[u8]) -> String {
+    text_with_codepage(field, CodePage::WESTERN)
+}
+
+pub(crate) fn text_with_codepage(field: &[u8], page: CodePage) -> String {
     let end = field.iter().position(|&b| b == 0).unwrap_or(field.len());
     match std::str::from_utf8(&field[..end]) {
         Ok(s) => return s.to_owned(),
@@ -141,9 +156,15 @@ pub(crate) fn text(field: &[u8]) -> String {
     }
     field[..end]
         .iter()
-        .map(|&b| match b {
-            0x80..=0x9f => CP1252_HIGH[(b - 0x80) as usize],
-            _ => b as char,
+        .map(|&b| {
+            if page != CodePage::WESTERN {
+                page.char(b)
+            } else {
+                match b {
+                    0x80..=0x9f => CP1252_HIGH[(b - 0x80) as usize],
+                    _ => b as char,
+                }
+            }
         })
         .collect()
 }
@@ -180,6 +201,23 @@ mod tests {
                 assert_eq!(buf.as_str(), expected, "field {field:?}");
             }
         }
+    }
+
+    #[test]
+    fn explicit_greek_fallback_prefers_utf8_and_reports_undefined_bytes() {
+        let greek = b"\xd0\xe1\xf0\xf0\xdc\xf2";
+        let mut buf = NameBuf::new();
+        buf.set_with_codepage(greek, CodePage::GREEK);
+        assert_eq!(buf.as_str(), "Παππάς");
+        assert_eq!(text_with_codepage(greek, CodePage::GREEK), "Παππάς");
+        for text in ["García", "Νίκος"] {
+            buf.set_with_codepage(text.as_bytes(), CodePage::GREEK);
+            assert_eq!(buf.as_str(), text);
+        }
+        buf.set_with_codepage(&[0x81], CodePage::GREEK);
+        assert_eq!(buf.as_str(), "�");
+        buf.set(greek);
+        assert_eq!(buf.as_str(), "ÐáððÜò");
     }
 
     /// A UTF-8 field cut at the buffer width drops the partial character, as

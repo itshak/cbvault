@@ -94,6 +94,13 @@ struct StagedAnnotations {
     deferred_err: Option<Error>,
 }
 
+#[derive(Clone, Copy)]
+struct AnnotationPolicy {
+    is_classic: bool,
+    want_timing: bool,
+    page: cbvault_format::codepage::CodePage,
+}
+
 #[inline]
 fn stage_one_annotation(
     arena: &mut NativeAnnotationArena,
@@ -101,12 +108,18 @@ fn stage_one_annotation(
     pos: i32,
     offset: u32,
     ann: Annotation<'_>,
-    is_classic: bool,
-    want_timing: bool,
+    policy: AnnotationPolicy,
 ) -> Result<()> {
+    let AnnotationPolicy { is_classic, want_timing, page } = policy;
     match ann {
         Annotation::Text { before, language, text } => {
-            arena.push_text(pos, before, language, text);
+            let text = cbvault_format::game::annotations::comment_bytes(text, page);
+            if page != cbvault_format::codepage::CodePage::WESTERN && std::str::from_utf8(text).is_err() {
+                let decoded = page.utf8_or(text);
+                arena.push_text(pos, before, language, decoded.as_bytes());
+            } else {
+                arena.push_text(pos, before, language, text);
+            }
         }
         Annotation::Symbols { on_move, on_position, prefix } => {
             arena.push_symbols(pos, prefix, on_move, on_position);
@@ -144,12 +157,14 @@ fn stage_one_annotation(
             }
             0x13 => {
                 if is_classic {
-                    if let Some(q) = Quotation::parse_classic(data).or_else(|| Quotation::parse(data)) {
+                    if let Some(q) = Quotation::parse_classic_with_codepage(data, page)
+                        .or_else(|| Quotation::parse_with_codepage(data, page))
+                    {
                         arena.push_quotation_with(pos, |s| q.chessbase_text_into(s));
                     }
                 } else {
                     let mut text = String::new();
-                    match Quotation::parse_v2_chessbase_text_into(data, &mut text) {
+                    match Quotation::parse_v2_chessbase_text_with_codepage(data, &mut text, page) {
                         Some(true) => {
                             arena.push_quotation_with(pos, |s| {
                                 s.clear();
@@ -169,7 +184,7 @@ fn stage_one_annotation(
                 }
             }
             0x09 => {
-                let t = Training::parse(data, is_classic).ok_or_else(|| {
+                let t = Training::parse_with_codepage(data, is_classic, page).ok_or_else(|| {
                     Error::corrupt("<training>", u64::from(offset), "unrecognized or truncated training annotation")
                 })?;
                 if matches!(t.kind, TrainingKind::Other(_)) {
@@ -239,6 +254,7 @@ fn stage_classic_annotations(
     arena: &mut NativeAnnotationArena,
     anns: Option<&GameAnnotations<'_>>,
     want_timing: bool,
+    page: cbvault_format::codepage::CodePage,
 ) -> StagedAnnotations {
     let mut timing_out = TimingGuiTags::default();
     let mut first_nonneg = None;
@@ -263,8 +279,7 @@ fn stage_classic_annotations(
                 item.position,
                 item.offset,
                 item.annotation,
-                true,
-                want_timing,
+                AnnotationPolicy { is_classic: true, want_timing, page },
             ) {
                 deferred_err = Some(e);
                 break;
@@ -278,6 +293,7 @@ fn stage_v2_annotations(
     arena: &mut NativeAnnotationArena,
     anns: Option<&cbvault_format::twocbh::Annotations<'_>>,
     want_timing: bool,
+    page: cbvault_format::codepage::CodePage,
 ) -> StagedAnnotations {
     let mut timing_out = TimingGuiTags::default();
     let mut first_nonneg = None;
@@ -306,8 +322,7 @@ fn stage_v2_annotations(
                 item.position,
                 item.offset,
                 item.annotation,
-                false,
-                want_timing,
+                AnnotationPolicy { is_classic: false, want_timing, page },
             ) {
                 deferred_err = Some(e);
                 break;
@@ -686,6 +701,7 @@ pub struct PgnWriter {
     names: Names,
     starts: StartCache,
     game_buf: Vec<u8>,
+    legacy_codepage: cbvault_format::codepage::CodePage,
 }
 
 impl std::fmt::Debug for PgnWriter {
@@ -709,7 +725,12 @@ impl PgnWriter {
             names: Names::default(),
             starts: StartCache::new(),
             game_buf: Vec::new(),
+            legacy_codepage: cbvault_format::codepage::CodePage::WESTERN,
         }
+    }
+
+    pub(crate) fn set_legacy_codepage(&mut self, page: cbvault_format::codepage::CodePage) {
+        self.legacy_codepage = page;
     }
 
     /// The bytes the writer keeps for reuse (its high-water mark): a caller
@@ -786,7 +807,8 @@ impl PgnWriter {
             (b, Some(b))
         };
 
-        let staged = stage_classic_annotations(self.core.clear_annotations(), anns, options.gui_tags);
+        let staged =
+            stage_classic_annotations(self.core.clear_annotations(), anns, options.gui_tags, entities.codepage());
         let has_move_anns = self.core.annotations().has_move_annotations();
 
         let res = (|| -> io::Result<()> {
@@ -997,7 +1019,7 @@ impl PgnWriter {
             (b, Some(b))
         };
 
-        let staged = stage_v2_annotations(self.core.clear_annotations(), anns, options.gui_tags);
+        let staged = stage_v2_annotations(self.core.clear_annotations(), anns, options.gui_tags, self.legacy_codepage);
         let has_move_anns = self.core.annotations().has_move_annotations();
 
         let res = (|| -> io::Result<()> {

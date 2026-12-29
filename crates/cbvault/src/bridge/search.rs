@@ -473,7 +473,7 @@ enum NameStorage<'a> {
     Classic(Name<'a>),
     /// Classic raw code-page bytes retained from a positioned read.
     /// Repeated entities in a scan chunk share the same backing storage.
-    ClassicOwned { last: Arc<[u8]>, first: Arc<[u8]> },
+    ClassicOwned { last: Arc<[u8]>, first: Arc<[u8]>, codepage: cbvault_format::codepage::CodePage },
     /// The two native v2 UTF-8 entity fields.
     TwoCbh { last: Arc<str>, first: Option<Arc<str>> },
     /// Valid UTF-8 fields borrowed from the mapped native entity file.
@@ -519,7 +519,11 @@ impl<'a> EntityName<'a> {
             let Some(name) = name else {
                 return Self::blank();
             };
-            Self(NameStorage::ClassicOwned { last: Arc::from(name.last()), first: Arc::from(name.first()) })
+            Self(NameStorage::ClassicOwned {
+                last: Arc::from(name.last()),
+                first: Arc::from(name.first()),
+                codepage: name.codepage(),
+            })
         })
     }
 
@@ -527,10 +531,13 @@ impl<'a> EntityName<'a> {
     /// borrowed bytes or shared classic storage.
     pub(super) fn split(self) -> (Self, Self) {
         match self.0 {
-            NameStorage::Classic(n) => (Self::classic(Name::of(n.last())), Self::classic(Name::of(n.first()))),
-            NameStorage::ClassicOwned { last, first } => (
-                Self(NameStorage::ClassicOwned { last, first: Arc::from([]) }),
-                Self(NameStorage::ClassicOwned { last: first, first: Arc::from([]) }),
+            NameStorage::Classic(n) => (
+                Self::classic(Name::of(n.last()).with_codepage(n.codepage())),
+                Self::classic(Name::of(n.first()).with_codepage(n.codepage())),
+            ),
+            NameStorage::ClassicOwned { last, first, codepage } => (
+                Self(NameStorage::ClassicOwned { last, first: Arc::from([]), codepage }),
+                Self(NameStorage::ClassicOwned { last: first, first: Arc::from([]), codepage }),
             ),
             NameStorage::TwoCbh { last, first } => (
                 Self(NameStorage::TwoCbh { last, first: None }),
@@ -579,7 +586,14 @@ impl<'a> EntityName<'a> {
             return text.into();
         }
         let mut buf = cbvault_format::cbh::bytes::NameBuf::new();
-        buf.set(bytes);
+        buf.set_with_codepage(
+            bytes,
+            match &self.0 {
+                NameStorage::Classic(n) => n.codepage(),
+                NameStorage::ClassicOwned { codepage, .. } => *codepage,
+                _ => cbvault_format::codepage::CodePage::WESTERN,
+            },
+        );
         buf.as_str().to_owned().into()
     }
 
@@ -592,7 +606,7 @@ impl<'a> EntityName<'a> {
     pub fn as_str(&self) -> Option<&str> {
         match &self.0 {
             NameStorage::Classic(name) => name.as_str(),
-            NameStorage::ClassicOwned { last, first } if first.is_empty() => std::str::from_utf8(last).ok(),
+            NameStorage::ClassicOwned { last, first, .. } if first.is_empty() => std::str::from_utf8(last).ok(),
             NameStorage::ClassicOwned { .. } => None,
             NameStorage::TwoCbh { last, first: None } => Some(last),
             NameStorage::TwoCbhBorrowed { last, first: "" } => Some(last),
@@ -604,7 +618,9 @@ impl<'a> EntityName<'a> {
     pub fn push_text(&self, out: &mut String) {
         match &self.0 {
             NameStorage::Classic(name) => name.push_text(out),
-            NameStorage::ClassicOwned { last, first } => Name::pair(last, first).push_text(out),
+            NameStorage::ClassicOwned { last, first, codepage } => {
+                Name::pair(last, first).with_codepage(*codepage).push_text(out)
+            }
             NameStorage::TwoCbh { last, first } => push_native(out, last, first.as_deref().unwrap_or("")),
             NameStorage::TwoCbhBorrowed { last, first } => push_native(out, last, first),
         }
@@ -1326,7 +1342,11 @@ fn classic_search_name<'db>(
 ) -> Result<EntityName<'db>> {
     if mapped {
         let name = entities.name(entity, id)?.unwrap_or(BLANK);
-        return Ok(EntityName::classic(if entity == Entity::Tournament { Name::of(name.last()) } else { name }));
+        return Ok(EntityName::classic(if entity == Entity::Tournament {
+            Name::of(name.last()).with_codepage(name.codepage())
+        } else {
+            name
+        }));
     }
     if let Some(name) = cache.get(&id) {
         return Ok(name.clone());
@@ -1449,7 +1469,10 @@ fn scan_ranges_predicate<'db>(
                 // names retain the existing per-chunk owned dictionary.
                 let event_id = header.tournament();
                 let event = if tournaments_mapped {
-                    EntityName::classic(Name::of(mapped_events.get(entities, Entity::Tournament, event_id)?.last()))
+                    {
+                        let n = mapped_events.get(entities, Entity::Tournament, event_id)?;
+                        EntityName::classic(Name::of(n.last()).with_codepage(n.codepage()))
+                    }
                 } else {
                     classic_search_name(entities, Entity::Tournament, event_id, &mut tournaments, false)?
                 };

@@ -4,7 +4,8 @@
 //! classic `.cba` and native `.2cba` records: `0x08`, `0x14`, `0x15`, `0x18`,
 //! `0x1c`, `0x20`, `0x22`, `0x23`.
 
-use super::{decode, language};
+use super::language;
+use crate::codepage::CodePage;
 
 /// Reads an unsigned 32-bit integer stored big-endian in classic `.cba` and
 /// little-endian in native `.2cba`.
@@ -26,6 +27,11 @@ pub struct WebLink {
 impl WebLink {
     /// Parses a classic `.cba` (`0x1c`) or native `.2cba` (`0x1c`) payload.
     pub fn parse(data: &[u8], classic: bool) -> Option<Self> {
+        Self::parse_with_codepage(data, classic, CodePage::WESTERN)
+    }
+
+    /// Parse with explicit fallback for legacy text.
+    pub fn parse_with_codepage(data: &[u8], classic: bool, page: CodePage) -> Option<Self> {
         if classic {
             if data.len() < 3 {
                 return None;
@@ -34,12 +40,12 @@ impl WebLink {
             let mut at = 2;
             let url_len = usize::from(*data.get(at)?);
             at += 1;
-            let url = decode(data.get(at..at.checked_add(url_len)?)?);
+            let url = page.utf8_or(data.get(at..at.checked_add(url_len)?)?);
             at += url_len;
             let description = if let Some(&desc_len) = data.get(at) {
                 at += 1;
                 let n = usize::from(desc_len);
-                if n == 0 { String::new() } else { decode(data.get(at..at.checked_add(n)?)?) }
+                if n == 0 { String::new() } else { page.utf8_or(data.get(at..at.checked_add(n)?)?) }
             } else {
                 String::new()
             };
@@ -50,11 +56,11 @@ impl WebLink {
             }
             let url_len = usize::try_from(i32::from_le_bytes(data[1..5].try_into().ok()?)).ok()?;
             let url_end = 5usize.checked_add(url_len)?;
-            let url = decode(data.get(5..url_end)?);
+            let url = page.utf8_or(data.get(5..url_end)?);
             let desc_hdr = data.get(url_end..url_end + 4)?;
             let desc_len = usize::try_from(i32::from_le_bytes(desc_hdr.try_into().ok()?)).ok()?;
             let desc_end = url_end + 4 + desc_len;
-            let desc = decode(data.get(url_end + 4..desc_end)?);
+            let desc = page.utf8_or(data.get(url_end + 4..desc_end)?);
             Some(Self { url, description: desc })
         }
     }
@@ -72,6 +78,11 @@ pub struct MultimediaCaption {
 impl MultimediaCaption {
     /// Parses a classic `.cba` or native `.2cba` (`0x20`) caption payload.
     pub fn parse(data: &[u8], classic: bool) -> Option<Self> {
+        Self::parse_with_codepage(data, classic, CodePage::WESTERN)
+    }
+
+    /// Parse with explicit fallback for legacy text.
+    pub fn parse_with_codepage(data: &[u8], classic: bool, page: CodePage) -> Option<Self> {
         if classic {
             let &[version, nation, ref rest @ ..] = data else {
                 return None;
@@ -79,7 +90,7 @@ impl MultimediaCaption {
             if version != 1 {
                 return None;
             }
-            Some(Self { language: language::from_nation(nation), text: decode(rest) })
+            Some(Self { language: language::from_nation(nation), text: page.utf8_or(rest) })
         } else {
             if data.len() < 8 {
                 return None;
@@ -91,7 +102,7 @@ impl MultimediaCaption {
             let lang = u16::from_le_bytes([data[2], data[3]]);
             let len = usize::try_from(i32::from_le_bytes(data[4..8].try_into().ok()?)).ok()?;
             let text_bytes = data.get(8..8usize.checked_add(len)?)?;
-            Some(Self { language: lang, text: decode(text_bytes) })
+            Some(Self { language: lang, text: page.utf8_or(text_bytes) })
         }
     }
 }

@@ -185,7 +185,7 @@ impl LogicalScratch {
         use crate::bridge::AnnotationAttachment;
         use cbvault_format::game::{
             Player,
-            annotations::{Annotation as A, decode, language},
+            annotations::{Annotation as A, language},
         };
         use records::*;
         use std::collections::BTreeMap;
@@ -365,6 +365,7 @@ impl LogicalScratch {
                     };
                     match (fact.annotation, node) {
                         (A::Text { before, language: lang, text }, node) => {
+                            let text = cbvault_format::game::annotations::comment_bytes(text, db.legacy_codepage());
                             retained_bytes =
                                 retained_bytes.checked_add(text.len().saturating_mul(3)).ok_or(Q::ResourceLimit)?;
                             if retained_bytes > 64 * 1024 * 1024 {
@@ -376,7 +377,7 @@ impl LogicalScratch {
                             if std::str::from_utf8(text).is_err() {
                                 coverage.text_decoding_fallback += 1;
                             }
-                            let text = decode(text);
+                            let text = db.legacy_codepage().utf8_or(text);
                             if let Some(n) = node {
                                 if before {
                                     n.annotation.before.push(text);

@@ -4,7 +4,7 @@
 //! multi-language prompts, hints, candidate moves or choices, feedback, and
 //! point awards.
 
-use super::decode;
+use crate::codepage::CodePage;
 
 /// Kind of training exercise encoded in an `0x09` annotation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,6 +144,7 @@ struct Reader<'a> {
     data: &'a [u8],
     offset: usize,
     classic: bool,
+    page: CodePage,
 }
 
 impl<'a> Reader<'a> {
@@ -184,7 +185,7 @@ impl<'a> Reader<'a> {
             let language = self.u16_le()?;
             let len = self.text_len()?;
             let bytes = self.take(len)?;
-            out.push(LocalizedText { language, text: decode(bytes) });
+            out.push(LocalizedText { language, text: self.page.utf8_or(bytes) });
         }
         Some(out)
     }
@@ -193,21 +194,26 @@ impl<'a> Reader<'a> {
 impl Training {
     /// Parses a classic `.cba` type `0x09` payload.
     pub fn parse_classic(data: &[u8]) -> Option<Self> {
-        Self::parse_inner(data, true)
+        Self::parse_inner(data, true, CodePage::WESTERN)
     }
 
     /// Parses a native `.2cba` type `0x09` payload.
     pub fn parse_v2(data: &[u8]) -> Option<Self> {
-        Self::parse_inner(data, false)
+        Self::parse_inner(data, false, CodePage::WESTERN)
     }
 
     /// Parses either a classic or 2CBH training annotation payload.
     pub fn parse(data: &[u8], classic: bool) -> Option<Self> {
-        Self::parse_inner(data, classic)
+        Self::parse_inner(data, classic, CodePage::WESTERN)
     }
 
-    fn parse_inner(data: &[u8], classic: bool) -> Option<Self> {
-        let mut r = Reader { data, offset: 0, classic };
+    /// Parse either format using the selected legacy text fallback.
+    pub fn parse_with_codepage(data: &[u8], classic: bool, page: CodePage) -> Option<Self> {
+        Self::parse_inner(data, classic, page)
+    }
+
+    fn parse_inner(data: &[u8], classic: bool, page: CodePage) -> Option<Self> {
+        let mut r = Reader { data, offset: 0, classic, page };
         let (kind_raw, declared_size) = if classic {
             let ver = r.take(2)?;
             if ver != [1, 0] {

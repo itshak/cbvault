@@ -714,8 +714,8 @@ pub fn resolve_names(header: &GameHeaderRef<'_>, entities: &Entities, buf: &mut 
     site.clear();
     entities.with_name(Entity::Tournament, t_id, |name| {
         if let Some(name) = name {
-            last_buf_set(&mut buf.last, name.last(), event);
-            last_buf_set(&mut buf.first, name.first(), site);
+            last_buf_set(&mut buf.last, name.last(), event, name.codepage());
+            last_buf_set(&mut buf.first, name.first(), site, name.codepage());
         }
     })?;
 
@@ -814,7 +814,7 @@ pub fn resolve_names_v2(
 }
 
 /// Decodes `field` into `buf` and appends it to `out`.
-fn last_buf_set(buf: &mut NameBuf, field: &[u8], out: &mut String) {
+fn last_buf_set(buf: &mut NameBuf, field: &[u8], out: &mut String, page: cbvault_format::codepage::CodePage) {
     if field.is_empty() {
         return;
     }
@@ -825,7 +825,7 @@ fn last_buf_set(buf: &mut NameBuf, field: &[u8], out: &mut String) {
     if let Ok(text) = std::str::from_utf8(field) {
         out.push_str(text);
     } else {
-        buf.set(field);
+        buf.set_with_codepage(field, page);
         out.push_str(buf.as_str());
     }
 }
@@ -835,12 +835,12 @@ fn player(entities: &Entities, id: u32, out: &mut String, last: &mut NameBuf, fi
     out.clear();
     entities.with_name(Entity::Player, id, |name| {
         if let Some(name) = name {
-            last_buf_set(last, name.last(), out);
+            last_buf_set(last, name.last(), out, name.codepage());
             if !name.first().is_empty() {
                 if !out.is_empty() {
                     out.push_str(", ");
                 }
-                last_buf_set(first, name.first(), out);
+                last_buf_set(first, name.first(), out, name.codepage());
             }
         }
     })
@@ -851,7 +851,7 @@ fn single(entities: &Entities, entity: Entity, id: u32, out: &mut String, buf: &
     out.clear();
     entities.with_name(entity, id, |name| {
         if let Some(name) = name {
-            last_buf_set(buf, name.last(), out);
+            last_buf_set(buf, name.last(), out, name.codepage());
         }
     })
 }
@@ -869,7 +869,7 @@ mod tests {
             let bytes = &bytes[..bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())];
             reference.set(bytes);
             text.clear();
-            last_buf_set(&mut scratch, bytes, &mut text);
+            last_buf_set(&mut scratch, bytes, &mut text, cbvault_format::codepage::CodePage::WESTERN);
             assert_eq!(text, reference.as_str(), "field {bytes:?}");
         };
         for a in 0..=255u8 {

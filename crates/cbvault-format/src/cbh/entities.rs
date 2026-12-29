@@ -14,7 +14,8 @@
 
 use std::path::{Path, PathBuf};
 
-use super::bytes::{NameBuf, le_i32, text};
+use super::bytes::{NameBuf, le_i32, text_with_codepage};
+use crate::codepage::CodePage;
 use crate::error::{Error, Result};
 use crate::file::DbFile;
 use crate::game::{Date, Player, Source, Team, Tournament, format_team_name};
@@ -196,6 +197,7 @@ impl EntityFile {
 /// the format requires, and `.cbe` teams when the set has the file.
 #[derive(Debug)]
 pub struct Entities {
+    codepage: CodePage,
     players: EntityFile,
     tournaments: EntityFile,
     annotators: EntityFile,
@@ -220,6 +222,7 @@ impl Entities {
             Err(e) => return Err(e),
         };
         Ok(Entities {
+            codepage: CodePage::WESTERN,
             players: EntityFile::open(file(".cbp"), 50, mode)?,
             tournaments: EntityFile::open(file(".cbt"), 0x4a, mode)?,
             annotators: EntityFile::open(file(".cbc"), 45, mode)?,
@@ -238,12 +241,23 @@ impl Entities {
         teams: Option<DbFile>,
     ) -> Result<Self> {
         Ok(Self {
+            codepage: CodePage::WESTERN,
             players: EntityFile::from_file(players, 50)?,
             tournaments: EntityFile::from_file(tournaments, 0x4a)?,
             annotators: EntityFile::from_file(annotators, 45)?,
             sources: EntityFile::from_file(sources, 25)?,
             teams: teams.map(|f| EntityFile::from_file(f, 50)).transpose()?,
         })
+    }
+
+    /// Select an explicit legacy fallback before the immutable reader is shared.
+    pub fn with_codepage(mut self, page: CodePage) -> Self {
+        self.codepage = page;
+        self
+    }
+    /// Active legacy namebase fallback (valid UTF-8 always wins).
+    pub fn codepage(&self) -> CodePage {
+        self.codepage
     }
 
     /// Records in each file, deleted ones included: players, tournaments,
@@ -381,8 +395,8 @@ impl Entities {
     ) -> Result<Option<(&'b str, &'b str)>> {
         let present = self.players.with_prefix(id, 50, |data| {
             if let Some(data) = data {
-                last.set(&data[..30]);
-                first.set(&data[30..50]);
+                last.set_with_codepage(&data[..30], self.codepage);
+                first.set_with_codepage(&data[30..50], self.codepage);
                 true
             } else {
                 false
@@ -396,8 +410,8 @@ impl Entities {
         let (mut title, mut place) = (NameBuf::new(), NameBuf::new());
         self.tournaments.with_clamped_prefix(id, 0x52, |data| {
             data.map(|data| {
-                title.set(&data[..40]);
-                place.set(&data[40..70]);
+                title.set_with_codepage(&data[..40], self.codepage);
+                place.set_with_codepage(&data[40..70], self.codepage);
                 let start = Date(le_i32(data, 0x46));
                 let event_type = data.get(0x4a).copied().unwrap_or(0);
                 let is_team = data.get(0x4b).copied().unwrap_or(0) & 1 != 0;
@@ -431,8 +445,8 @@ impl Entities {
     ) -> Result<Option<(Date, &'b str, &'b str)>> {
         let start = self.tournaments.with_prefix(id, 74, |data| {
             data.map(|data| {
-                title.set(&data[..40]);
-                place.set(&data[40..70]);
+                title.set_with_codepage(&data[..40], self.codepage);
+                place.set_with_codepage(&data[40..70], self.codepage);
                 Date(le_i32(data, 0x46))
             })
         })?;
@@ -441,20 +455,21 @@ impl Entities {
 
     /// The annotator of `id`.
     pub fn annotator(&self, id: u32) -> Result<Option<String>> {
-        self.annotators.with_prefix(id, 45, |data| data.map(text))
+        self.annotators.with_prefix(id, 45, |data| data.map(|d| text_with_codepage(d, self.codepage)))
     }
 
     /// The source's title of `id`.
     pub fn source(&self, id: u32) -> Result<Option<String>> {
-        self.sources.with_prefix(id, 25, |data| data.map(text))
+        self.sources.with_prefix(id, 25, |data| data.map(|d| text_with_codepage(d, self.codepage)))
     }
 
     /// The full `.cbs` source metadata for `id`.
     pub fn source_info(&self, id: u32) -> Result<Option<Source>> {
         self.sources.with_clamped_prefix(id, 52, |data| {
             data.map(|data| {
-                let title = text(&data[..data.len().min(25)]);
-                let publisher = if data.len() >= 41 { text(&data[25..41]) } else { String::new() };
+                let title = text_with_codepage(&data[..data.len().min(25)], self.codepage);
+                let publisher =
+                    if data.len() >= 41 { text_with_codepage(&data[25..41], self.codepage) } else { String::new() };
                 let date = if data.len() >= 45 { Date(le_i32(data, 41)) } else { Date(0) };
                 let version_date = if data.len() >= 49 { Date(le_i32(data, 45)) } else { Date(0) };
                 let version = data.get(49).copied().map_or(0, u16::from);
@@ -471,7 +486,7 @@ impl Entities {
                 data.map(|data| {
                     let has_structured_tail = data.len() >= 55 && data[46..49] == [0, 0, 0];
                     let name_width = if has_structured_tail { 45 } else { data.len().min(50) };
-                    let name = text(&data[..name_width]);
+                    let name = text_with_codepage(&data[..name_width], self.codepage);
                     if has_structured_tail {
                         Team {
                             name,
@@ -496,7 +511,7 @@ impl Entities {
                 data.map(|data| {
                     let has_structured_tail = data.len() >= 50 && data[46..49] == [0, 0, 0];
                     let name_width = if has_structured_tail { 45 } else { data.len().min(50) };
-                    let name = text(&data[..name_width]);
+                    let name = text_with_codepage(&data[..name_width], self.codepage);
                     let number = if has_structured_tail { data[45] } else { 0 };
                     format_team_name(&name, number)
                 })

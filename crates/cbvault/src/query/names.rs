@@ -313,8 +313,8 @@ pub(crate) fn cached<'a>(
             .ok_or_else(|| Error::corrupt(db.base(), 0, "missing classic entity store"))?
             .wire()
             .visit_names_until(entity, cancelled, |id, last, first| {
-                a.set(last);
-                b.set(first);
+                a.set_with_codepage(last, db.legacy_codepage());
+                b.set_with_codepage(first, db.legacy_codepage());
                 data.push(i64::from(id), a.as_str(), b.as_str());
                 Ok(())
             })?

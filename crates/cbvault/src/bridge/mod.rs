@@ -454,6 +454,7 @@ pub struct Database {
     members: Members,
     backend: Backend,
     read_mode: ReadMode,
+    legacy_codepage: cbvault_format::codepage::CodePage,
     #[cfg(feature = "portable-source")]
     source: Option<CompanionSet>,
     pub(crate) query_names: crate::query::names::NameCache,
@@ -469,11 +470,20 @@ impl Database {
     /// Open with a per-database policy, including lazy companion opens on
     /// worker threads. Does not mutate environment variables.
     pub fn open_with_mode(path: impl AsRef<Path>, read_mode: ReadMode) -> Result<Database> {
+        Self::open_with_codepage(path, read_mode, cbvault_format::codepage::CodePage::WESTERN)
+    }
+
+    /// Open with an explicit legacy fallback; all valid UTF-8 remains UTF-8.
+    pub fn open_with_codepage(
+        path: impl AsRef<Path>,
+        read_mode: ReadMode,
+        codepage: cbvault_format::codepage::CodePage,
+    ) -> Result<Database> {
         let path = path.as_ref();
         let stem = stem_of(path);
         match generation_of(path) {
-            Generation::Classic => Self::open_classic(stem, read_mode),
-            Generation::TwoCbh => Self::open_twocbh(stem, read_mode),
+            Generation::Classic => Self::open_classic(stem, read_mode, codepage),
+            Generation::TwoCbh => Self::open_twocbh(stem, read_mode, codepage),
             Generation::Unknown => {
                 if sibling(&stem, ".cbh").exists() && sibling(&stem, ".2cbh").exists() {
                     Err(Error::corrupt(&stem, 0, "both classic and 2CBH exist: pass an explicit .cbh or .2cbh path"))
@@ -484,7 +494,11 @@ impl Database {
         }
     }
 
-    fn open_classic(stem: PathBuf, read_mode: ReadMode) -> Result<Database> {
+    fn open_classic(
+        stem: PathBuf,
+        read_mode: ReadMode,
+        codepage: cbvault_format::codepage::CodePage,
+    ) -> Result<Database> {
         for (ext, role) in MANDATORY {
             let path = sibling(&stem, ext);
             if path.symlink_metadata().is_err() {
@@ -493,7 +507,9 @@ impl Database {
         }
 
         let headers = CbhHeaders::open_path_with_mode(sibling(&stem, ".cbh"), read_mode)?;
-        let entities = Entities::open_with_mode(&stem, read_mode)?;
+        let entities = Entities::from_wire(
+            cbvault_format::cbh::Entities::open_with_mode(&stem, read_mode)?.with_codepage(codepage),
+        );
         let wide = Wide::open_auto_with_mode(&stem, read_mode)?;
         let flags = match Flags::open_path_with_mode(sibling(&stem, ".flags"), read_mode) {
             Ok(flags) => Some(flags),
@@ -518,6 +534,7 @@ impl Database {
         Ok(Database {
             base: stem,
             read_mode,
+            legacy_codepage: codepage,
             query_names: Default::default(),
             #[cfg(feature = "portable-source")]
             source: None,
@@ -535,7 +552,11 @@ impl Database {
         })
     }
 
-    fn open_twocbh(stem: PathBuf, read_mode: ReadMode) -> Result<Database> {
+    fn open_twocbh(
+        stem: PathBuf,
+        read_mode: ReadMode,
+        codepage: cbvault_format::codepage::CodePage,
+    ) -> Result<Database> {
         for (ext, role) in MANDATORY_2CBH {
             let path = sibling(&stem, ext);
             if path.symlink_metadata().is_err() {
@@ -563,6 +584,7 @@ impl Database {
         Ok(Database {
             base: stem,
             read_mode,
+            legacy_codepage: codepage,
             query_names: Default::default(),
             #[cfg(feature = "portable-source")]
             source: None,
@@ -576,6 +598,11 @@ impl Database {
                 annotations: std::sync::OnceLock::new(),
             }),
         })
+    }
+
+    /// Explicit legacy fallback associated with this immutable source.
+    pub fn legacy_codepage(&self) -> cbvault_format::codepage::CodePage {
+        self.legacy_codepage
     }
 
     /// Requested I/O policy, not a guarantee that the platform maps files.
@@ -1420,6 +1447,7 @@ impl Database {
                 };
                 let entities = self.require_classic_entities()?.wire();
                 let writer = buf.pgn_writer.get_or_insert_with(|| Box::new(crate::pgn::PgnWriter::new()));
+                writer.set_legacy_codepage(self.legacy_codepage);
                 let h_ref = header.as_classic().expect("classic header");
                 let rendered = writer
                     .render_game_with_options(&h_ref, entities, &game, anns.as_ref(), cbj_entry.as_ref(), options)
@@ -1445,6 +1473,7 @@ impl Database {
                 };
                 let anns = anns_rec.map(cbvault_format::twocbh::Annotations::from_record);
                 let writer = buf.pgn_writer.get_or_insert_with(|| Box::new(crate::pgn::PgnWriter::new()));
+                writer.set_legacy_codepage(self.legacy_codepage);
                 let rendered = writer
                     .render_game_v2_with_options(h, &t.entities, &game, anns.as_ref(), options)
                     .map_err(|e| Error::corrupt(self.base(), u64::from(id), e.to_string()))?;
@@ -1483,17 +1512,21 @@ impl Database {
                 let mut record = Vec::new();
                 let bytes = convert::move_record(self.moves()?, at, &mut record)?;
                 let game = GameMoves::parse(&self.members.moves, bytes)?;
-                cbvault_format::game::GuidingText::parse_classic(game.stream()).ok_or_else(|| {
-                    Error::corrupt(&self.members.moves, at, format!("invalid classic guiding text at record {id}"))
-                })
+                cbvault_format::game::GuidingText::parse_classic_with_codepage(game.stream(), self.legacy_codepage)
+                    .ok_or_else(|| {
+                        Error::corrupt(&self.members.moves, at, format!("invalid classic guiding text at record {id}"))
+                    })
             }
             Backend::TwoCbh(t) => {
                 let seg = self.moves_segment()?;
                 let seg_rec = seg.record_at(at)?;
-                let mut gt =
-                    cbvault_format::game::GuidingText::parse_v2(seg_rec.record().content()).ok_or_else(|| {
-                        Error::corrupt(&self.members.moves, at, format!("invalid 2CBH guiding text at record {id}"))
-                    })?;
+                let mut gt = cbvault_format::game::GuidingText::parse_v2_with_codepage(
+                    seg_rec.record().content(),
+                    self.legacy_codepage,
+                )
+                .ok_or_else(|| {
+                    Error::corrupt(&self.members.moves, at, format!("invalid 2CBH guiding text at record {id}"))
+                })?;
                 if let Some(h) = header.as_twocbh()
                     && h.text_title() >= 0
                 {

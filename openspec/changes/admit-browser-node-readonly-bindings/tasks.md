@@ -30,3 +30,7 @@
 - [ ] Optimize measured dominant portable bottlenecks and verify native no-regression, allocation and private gold gates. Compare fair equivalent competitors where available; disclose weaker/missing cells. Test 10M bounded workload before claiming support, otherwise explicitly defer.
 - [ ] Run package rehearsal with deterministic WASM/npm tarball, exports/types/NOTICE/package contents and registry dependency checksums, compressed size and clean consumers. No publication.
 - [ ] Update README, API docs, provenance ledger, benchmarks and version/capability limits; provide exact qualification receipts, strict OpenSpec, formatting, Clippy/tests and explicit go/hold verdict. Obtain separate owner release authorization; no tag, merge, transfer, or publication merely from proposal approval.
+
+## Desktop import interoperability and legacy text
+- [ ] Qualify explicit immutable per-source Windows-1253 fallback (default UTF-8/Windows-1252 unchanged); verify native namebase/entity, metadata, query, annotation/PGN, guiding-text and structured text semantics, mixed valid UTF-8 labels, undefined/ambiguous bytes and both file generations.
+- [ ] Rehearse the exact private npm tarball from a clean external Node consumer with generated paged import fixture, first useful batch, explicit deleted/non-game/corrupt counts, Greek and Western labels, native parity and no archive or third-party source reuse.

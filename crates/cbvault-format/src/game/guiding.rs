@@ -4,7 +4,7 @@
 //! `v3` multi-language HTML) and native `.2cbg` (`v5` multi-language HTML)
 //! records.
 
-use super::annotations::{decode, language};
+use super::annotations::language;
 
 /// One localized title stored inside a classic guiding-text record.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +59,11 @@ impl GuidingText {
     /// Parses a classic `.cbg` guiding-text stream (the slice after the 4-byte `.cbg` header,
     /// i.e. [`crate::cbh::moves::GameMoves::stream`] when `is_text()` is true).
     pub fn parse_classic(stream: &[u8]) -> Option<Self> {
+        Self::parse_classic_with_codepage(stream, crate::codepage::CodePage::WESTERN)
+    }
+
+    /// Parse with an explicit legacy fallback for text fields.
+    pub fn parse_classic_with_codepage(stream: &[u8], page: crate::codepage::CodePage) -> Option<Self> {
         let version = u16_le(stream, 0)?;
         let title_count = usize::from(u16_le(stream, 2)?);
         let mut o = 4usize;
@@ -68,7 +73,7 @@ impl GuidingText {
             let len = usize::from(u16_le(stream, o + 2)?);
             o += 4;
             let bytes = stream.get(o..o.checked_add(len)?)?;
-            titles.push(GuidingTitle { language: lang, text: decode(bytes) });
+            titles.push(GuidingTitle { language: lang, text: page.utf8_or(bytes) });
             o += len;
         }
         let mut sections = Vec::new();
@@ -86,7 +91,7 @@ impl GuidingText {
                     sections.push(GuidingSection {
                         raw_language: u32::from(lang),
                         language: lang,
-                        text: decode(bytes),
+                        text: page.utf8_or(bytes),
                         is_html: false,
                     });
                     o += len;
@@ -107,7 +112,7 @@ impl GuidingText {
                     sections.push(GuidingSection {
                         raw_language: u32::from(lang),
                         language: lang,
-                        text: decode(bytes),
+                        text: page.utf8_or(bytes),
                         is_html: true,
                     });
                     o = o.checked_add(len)?.checked_add(4)?; // per-entry 4-byte trailer
@@ -130,6 +135,11 @@ impl GuidingText {
 
     /// Parses a native `.2cbg` guiding-text frame payload (`Record::content()`).
     pub fn parse_v2(content: &[u8]) -> Option<Self> {
+        Self::parse_v2_with_codepage(content, crate::codepage::CodePage::WESTERN)
+    }
+
+    /// Parse native guiding text with explicit fallback for invalid UTF-8.
+    pub fn parse_v2_with_codepage(content: &[u8], page: crate::codepage::CodePage) -> Option<Self> {
         let version = u16_le(content, 0)?;
         if version != 5 {
             return None;
@@ -151,7 +161,7 @@ impl GuidingText {
             sections.push(GuidingSection {
                 raw_language: nation,
                 language: normalized,
-                text: decode(bytes),
+                text: page.utf8_or(bytes),
                 is_html: true,
             });
             o += len;

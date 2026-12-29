@@ -2748,11 +2748,12 @@ fn emit_annotation(
     fact: crate::bridge::AnnotationFact<'_>,
     resolved: Option<&crate::bridge::ResolvedAnnotationMove>,
     demand: q::annotation::Demand,
+    page: cbvault_format::codepage::CodePage,
     visit: &mut impl FnMut(q::annotation::AnnotationRef<'_>) -> q::Result<()>,
     cancel: q::Cancellation<'_>,
 ) -> q::Result<()> {
     use crate::bridge::{AnnotationAttachment, Generation};
-    use cbvault_format::game::annotations::{Annotation as A, Kind as K, decode};
+    use cbvault_format::game::annotations::{Annotation as A, Kind as K};
     use q::annotation::{AnnotationRef, Attachment, Kind, NativeProvenance, Placement, Value};
     let position = match fact.attachment {
         AnnotationAttachment::Record => -1,
@@ -2784,6 +2785,7 @@ fn emit_annotation(
     };
     match fact.annotation {
         A::Text { before, text, .. } => {
+            let text = cbvault_format::game::annotations::comment_bytes(text, page);
             let code = if before { 0x82 } else { 2 };
             let placement = if before { Placement::Before } else { Placement::After };
             if demand.text {
@@ -2791,7 +2793,7 @@ fn emit_annotation(
                 let t = if let Ok(t) = std::str::from_utf8(text) {
                     t
                 } else {
-                    decoded = decode(text);
+                    decoded = page.utf8_or(text);
                     &decoded
                 };
                 emit(Value::Text(t), code, placement)?;
@@ -2914,7 +2916,7 @@ fn visit_native_annotations(
                 }
                 _ => None,
             };
-            emit_annotation(fact, m, demand, &mut visit, cancel)?;
+            emit_annotation(fact, m, demand, db.legacy_codepage(), &mut visit, cancel)?;
             Ok::<(), NativeQueryError>(())
         },
         || Ok(cancel.check()?),

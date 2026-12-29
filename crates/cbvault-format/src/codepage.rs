@@ -14,6 +14,8 @@ pub struct CodePage(u16);
 impl CodePage {
     /// Western European, the default where no other page is known.
     pub const WESTERN: CodePage = CodePage(1252);
+    /// Greek Windows code page, only when explicitly selected.
+    pub const GREEK: CodePage = CodePage(1253);
 
     /// Page `number`: 1250 to 1258, else [`CodePage::WESTERN`].
     pub fn new(number: u32) -> CodePage {

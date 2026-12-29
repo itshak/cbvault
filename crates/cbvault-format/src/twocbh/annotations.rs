@@ -14,7 +14,8 @@
 use std::path::Path;
 
 use super::record::Record;
-use crate::cbh::bytes::text;
+use crate::cbh::bytes::{text, text_with_codepage};
+use crate::codepage::CodePage;
 use crate::error::{Error, Result};
 use crate::game::annotations::{Annotation, GAME_POSITION};
 
@@ -117,13 +118,18 @@ impl<'a> Annotations<'a> {
     /// Use this when complete decoding must be verified, rather than the
     /// diagnostic best-effort `texts` helper.
     pub fn try_texts(&self) -> Result<Vec<String>> {
+        self.try_texts_with_codepage(CodePage::WESTERN)
+    }
+
+    /// Decode all plain text annotations using an explicit fallback.
+    pub fn try_texts_with_codepage(&self, page: CodePage) -> Result<Vec<String>> {
         let mut out = Vec::new();
         for item in self.iter_items() {
             let item = item?;
             if let Annotation::Text { text: t, .. } = item.annotation
                 && !t.is_empty()
             {
-                out.push(text(t));
+                out.push(text_with_codepage(t, page));
             }
         }
         Ok(out)
@@ -132,13 +138,18 @@ impl<'a> Annotations<'a> {
     /// Best-effort diagnostic text, including printable binary payload runs.
     /// This can suppress decode errors; never use it to validate annotations.
     pub fn texts(&self) -> Vec<String> {
+        Self::texts_with_codepage(self, CodePage::WESTERN)
+    }
+
+    /// Best-effort diagnostic text with an explicit legacy fallback.
+    pub fn texts_with_codepage(&self, page: CodePage) -> Vec<String> {
         let mut out = Vec::new();
         // First try decoded text items
         for item in self.iter_items().flatten() {
             if let Annotation::Text { text: t, .. } = item.annotation
                 && !t.is_empty()
             {
-                out.push(text(t));
+                out.push(text_with_codepage(t, page));
             }
         }
         if !out.is_empty() {

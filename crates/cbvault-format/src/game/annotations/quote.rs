@@ -9,7 +9,7 @@
 //! quotation's moves and set-up come with 2CBH reading. See
 //! `docs/provenance.md`.
 
-use super::decode;
+use crate::codepage::CodePage;
 use crate::game::{Date, Eco};
 
 /// A player of a quoted game.
@@ -52,6 +52,7 @@ pub struct Quotation {
 
 /// Reads bytes in order, `None` past the end.
 struct Cursor<'a> {
+    page: CodePage,
     b: &'a [u8],
     i: usize,
 }
@@ -77,7 +78,7 @@ impl<'a> Cursor<'a> {
         let n = self.u8()? as usize;
         let s = self.take(n)?;
         self.take(1)?;
-        Some(decode(s))
+        Some(self.page.utf8_or(s))
     }
 }
 
@@ -86,7 +87,12 @@ impl Quotation {
     /// read; the moves of a classic quotation are not understood and stay in
     /// the data. `None` when it does not have the known layout.
     pub fn parse_classic(data: &[u8]) -> Option<Quotation> {
-        let mut c = Cursor { b: data, i: 0 };
+        Self::parse_classic_with_codepage(data, CodePage::WESTERN)
+    }
+
+    /// Parse classic quotation strings with an explicit legacy fallback.
+    pub fn parse_classic_with_codepage(data: &[u8], page: CodePage) -> Option<Quotation> {
+        let mut c = Cursor { b: data, i: 0, page };
         c.take(6)?; // size, mode, unknown
         let (white, black) = (c.classic()?, c.classic()?);
         let (white_elo, black_elo, eco) = (c.be16()?, c.be16()?, c.be16()?);
@@ -219,7 +225,7 @@ fn validate_v2_unnamed_tail(data: &[u8], i: usize) -> Option<()> {
 /// (`CBM 059`, `ChessBase`, `Kasparov,Garry`), and those fields follow the
 /// annotator instead. ChessBase emits the source title and `[annotator]` in PGN
 /// when non-empty, and omits the publisher.
-fn parse_v2_header_outcome(data: &[u8]) -> V2HeaderOutcome {
+fn parse_v2_header_outcome(data: &[u8], page: CodePage) -> V2HeaderOutcome {
     // Real 2CBH quotations start `[1, 1]` or `[1, 2]`; ordinary metadata or
     // unnamed entries share the prefix but carry no player names, so the names
     // decide whether a quotation label is emitted. Unnamed payloads are only
@@ -228,7 +234,7 @@ fn parse_v2_header_outcome(data: &[u8]) -> V2HeaderOutcome {
         return V2HeaderOutcome::Invalid;
     }
     let mut i = 10; // skip 10-byte prefix
-    let mut get_str = || v2_string(data, &mut i).map(decode);
+    let mut get_str = || v2_string(data, &mut i).map(|text| page.utf8_or(text));
     let Some(white_last) = get_str() else { return V2HeaderOutcome::Invalid };
     let Some(white_first) = get_str() else { return V2HeaderOutcome::Invalid };
     let Some(black_last) = get_str() else { return V2HeaderOutcome::Invalid };
@@ -254,10 +260,10 @@ fn parse_v2_header_outcome(data: &[u8]) -> V2HeaderOutcome {
     let mut annotator = String::new();
     let after_annotator = (|| {
         let mut j = i.checked_add(V2_BEFORE_SOURCE)?;
-        source = decode(v2_string(data, &mut j)?);
+        source = page.utf8_or(v2_string(data, &mut j)?);
         let _publisher = v2_string(data, &mut j)?;
         j = j.checked_add(V2_BEFORE_ANNOTATOR)?;
-        annotator = decode(v2_string(data, &mut j)?);
+        annotator = page.utf8_or(v2_string(data, &mut j)?);
         Some(j)
     })();
     let at = |offset: usize| after_annotator?.checked_add(offset);
@@ -294,8 +300,8 @@ fn parse_v2_header_outcome(data: &[u8]) -> V2HeaderOutcome {
     })
 }
 
-fn parse_v2_header_and_cursor(data: &[u8]) -> Option<(Quotation, Option<usize>)> {
-    match parse_v2_header_outcome(data) {
+fn parse_v2_header_and_cursor(data: &[u8], page: CodePage) -> Option<(Quotation, Option<usize>)> {
+    match parse_v2_header_outcome(data, page) {
         V2HeaderOutcome::Quotation(parsed) => Some((parsed.quotation, parsed.block_offset)),
         V2HeaderOutcome::Unnamed | V2HeaderOutcome::Invalid => None,
     }
@@ -304,7 +310,12 @@ fn parse_v2_header_and_cursor(data: &[u8]) -> Option<(Quotation, Option<usize>)>
 impl Quotation {
     /// A 2CBH quotation's data, the bytes after the type code.
     pub fn parse_v2(data: &[u8]) -> Option<Quotation> {
-        parse_v2_header_and_cursor(data).map(|(q, _)| q)
+        Self::parse_v2_with_codepage(data, CodePage::WESTERN)
+    }
+
+    /// Parse native quotation strings with an explicit legacy fallback.
+    pub fn parse_v2_with_codepage(data: &[u8], page: CodePage) -> Option<Quotation> {
+        parse_v2_header_and_cursor(data, page).map(|(q, _)| q)
     }
 
     /// Parses a 2CBH `0x13` payload and formats its ChessBase PGN label into
@@ -316,7 +327,12 @@ impl Quotation {
     ///   `[1, 2]` entry with no player names (omitted by ChessBase in PGN).
     /// - `None` when the payload is malformed or has an unrecognized prefix.
     pub fn parse_v2_chessbase_text_into(data: &[u8], out: &mut String) -> Option<bool> {
-        match parse_v2_header_outcome(data) {
+        Self::parse_v2_chessbase_text_with_codepage(data, out, CodePage::WESTERN)
+    }
+
+    /// Render native quotation using the selected legacy fallback.
+    pub fn parse_v2_chessbase_text_with_codepage(data: &[u8], out: &mut String, page: CodePage) -> Option<bool> {
+        match parse_v2_header_outcome(data, page) {
             V2HeaderOutcome::Quotation(parsed) => {
                 parsed.quotation.chessbase_text_with_source_into(&parsed.source, &parsed.annotator, out);
                 Some(true)
@@ -332,7 +348,12 @@ impl Quotation {
     /// Parses a native 2CBH `0x13` quotation together with its optional 64-byte
     /// setup board and 5-byte quoted move records.
     pub fn parse_v2_with_moves(data: &[u8]) -> Option<QuotedGame> {
-        let (header, block) = parse_v2_header_and_cursor(data)?;
+        Self::parse_v2_with_moves_and_codepage(data, CodePage::WESTERN)
+    }
+
+    /// Parse native quotation and optional moves with explicit text fallback.
+    pub fn parse_v2_with_moves_and_codepage(data: &[u8], page: CodePage) -> Option<QuotedGame> {
+        let (header, block) = parse_v2_header_and_cursor(data, page)?;
         let len_i32 = |pos: usize| -> Option<usize> {
             let b: [u8; 4] = data.get(pos..pos.checked_add(4)?)?.try_into().ok()?;
             usize::try_from(i32::from_le_bytes(b)).ok()
@@ -366,10 +387,15 @@ impl Quotation {
 
     /// Parses either a classic or 2CBH quotation.
     pub fn parse(data: &[u8]) -> Option<Quotation> {
+        Self::parse_with_codepage(data, CodePage::WESTERN)
+    }
+
+    /// Parse either quotation generation with explicit legacy fallback.
+    pub fn parse_with_codepage(data: &[u8], page: CodePage) -> Option<Quotation> {
         if data.starts_with(&[1, 2]) {
-            Self::parse_v2(data).or_else(|| Self::parse_classic(data))
+            Self::parse_v2_with_codepage(data, page).or_else(|| Self::parse_classic_with_codepage(data, page))
         } else {
-            Self::parse_classic(data).or_else(|| Self::parse_v2(data))
+            Self::parse_classic_with_codepage(data, page).or_else(|| Self::parse_v2_with_codepage(data, page))
         }
     }
 

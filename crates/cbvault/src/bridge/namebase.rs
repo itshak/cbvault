@@ -195,6 +195,7 @@ impl<I: Copy + Ord + Send + Sync + Into<i64>> KeyTable<I> {
 /// players) and [`Name::push_text`] decodes the rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Name<'a> {
+    codepage: cbvault_format::codepage::CodePage,
     /// The first field: a last name, a title, or the whole name.
     last: &'a [u8],
     /// The second field: a forename, a place, or empty.
@@ -205,18 +206,26 @@ impl<'a> Name<'a> {
     /// The empty name, for an entity the database does not have: a caller then
     /// never has to decide what a missing name means.
     pub const fn blank() -> Name<'a> {
-        Name { last: &[], first: &[] }
+        Name { last: &[], first: &[], codepage: cbvault_format::codepage::CodePage::WESTERN }
     }
 
     /// A name of one field, for a record that holds one.
     pub const fn of(last: &'a [u8]) -> Name<'a> {
-        Name { last, first: &[] }
+        Name { last, first: &[], codepage: cbvault_format::codepage::CodePage::WESTERN }
     }
 
     /// A name of two fields: a player's last name and forename, or a
     /// tournament's title and place.
     pub const fn pair(last: &'a [u8], first: &'a [u8]) -> Name<'a> {
-        Name { last, first }
+        Name { last, first, codepage: cbvault_format::codepage::CodePage::WESTERN }
+    }
+
+    pub(super) fn with_codepage(mut self, page: cbvault_format::codepage::CodePage) -> Self {
+        self.codepage = page;
+        self
+    }
+    pub(super) fn codepage(&self) -> cbvault_format::codepage::CodePage {
+        self.codepage
     }
 
     /// The first field's bytes, as stored.
@@ -251,7 +260,7 @@ impl<'a> Name<'a> {
     /// The first field decoded into `buf`, whose borrow the result keeps.
     #[inline]
     pub fn decode_last<'b>(&self, buf: &'b mut NameBuf) -> &'b str {
-        buf.set(self.last);
+        buf.set_with_codepage(self.last, self.codepage);
         buf.as_str()
     }
 
@@ -262,7 +271,7 @@ impl<'a> Name<'a> {
         if self.first.is_empty() {
             return "";
         }
-        buf.set(self.first);
+        buf.set_with_codepage(self.first, self.codepage);
         buf.as_str()
     }
 
@@ -327,7 +336,7 @@ impl Entities {
 
     /// Borrow a classic raw name (mapped mode).
     pub fn name(&self, entity: Entity, id: u32) -> Result<Option<Name<'_>>> {
-        Ok(self.wire.name_fields(entity, id)?.map(|(a, b)| Name::pair(a, b)))
+        Ok(self.wire.name_fields(entity, id)?.map(|(a, b)| Name::pair(a, b).with_codepage(self.wire.codepage())))
     }
 
     pub(crate) fn name_is_mapped(&self, entity: Entity) -> bool {
@@ -336,13 +345,14 @@ impl Entities {
 
     /// Borrow a classic raw name for a callback in either mode.
     pub fn with_name<T>(&self, entity: Entity, id: u32, f: impl FnOnce(Option<Name<'_>>) -> T) -> Result<T> {
-        self.wire.with_name_fields(entity, id, |n| f(n.map(|(a, b)| Name::pair(a, b))))
+        self.wire
+            .with_name_fields(entity, id, |n| f(n.map(|(a, b)| Name::pair(a, b).with_codepage(self.wire.codepage()))))
     }
 
     /// Enumerate nonblank names in physical ID order.
     pub fn for_each(&self, entity: Entity, mut f: impl FnMut(u32, Name<'_>)) -> Result<()> {
         self.wire.visit_names(entity, |id, a, b| {
-            f(id, Name::pair(a, b));
+            f(id, Name::pair(a, b).with_codepage(self.wire.codepage()));
             Ok(())
         })
     }
@@ -366,7 +376,7 @@ impl Entities {
                     if let Ok(key) = std::str::from_utf8(raw) {
                         table.add(id, key, path)
                     } else {
-                        decoded.set(raw);
+                        decoded.set_with_codepage(raw, self.wire.codepage());
                         table.add(id, decoded.as_str(), path)
                     }
                 })?;
