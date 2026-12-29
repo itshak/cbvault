@@ -919,6 +919,25 @@ impl q::QueryWitnesses for NativeQuerySession<'_> {
         self.record_witnesses(id, query, q::Cancellation(Some(&cancelled)))
     }
 }
+/// Owned immutable query context for hosts that cannot keep a self-borrowing
+/// Rust session. Every page is bound to this exact database and snapshot.
+#[cfg(feature = "portable-source")]
+pub struct OwnedNativeQuerySession {
+    db: std::sync::Arc<Database>,
+    snapshot: q::Snapshot,
+}
+#[cfg(feature = "portable-source")]
+impl OwnedNativeQuerySession {
+    /// Create a new snapshot-bound query context.
+    pub fn new(db: std::sync::Arc<Database>) -> Result<Self> {
+        Ok(Self { db, snapshot: mint_snapshot()? })
+    }
+    /// Execute one bounded native page in the owned snapshot.
+    pub fn page(&self, query: &q::Query, request: &q::PageRequest, cancel: q::Cancellation<'_>) -> Result<q::Page> {
+        NativeQuerySession { db: &self.db, snapshot: self.snapshot, scoped_cancel: None }.page(query, request, cancel)
+    }
+}
+
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 static SESSION_NAMESPACE: OnceLock<u64> = OnceLock::new();
 impl<'db> NativeQuerySession<'db> {

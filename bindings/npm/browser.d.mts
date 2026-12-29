@@ -6,6 +6,7 @@ export interface DatabaseSession {
   info(): Promise<DatabaseInfo>;
   getPgn(id: number, annotations?: boolean): Promise<string>;
   queryFirstPage(atoms: QueryAtom[], limit: number): Promise<QueryPage>;
+  queryNextPage(limit: number): Promise<QueryPage>;
   getRecordJson(id: number): Promise<string>;
   getMoves(id: number): Promise<Uint16Array>;
   pageIds(offset: bigint, limit: number): Promise<IdPage>;

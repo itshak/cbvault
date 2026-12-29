@@ -192,8 +192,10 @@ fn set(object: &Object, key: &str, value: &JsValue) -> Result<(), JsValue> {
 /// the Rust object owns the native immutable database and scratch.
 #[wasm_bindgen]
 pub struct Session {
-    db: Database,
+    db: Arc<Database>,
     game: GameBuf,
+    query: cbvault::query::OwnedNativeQuerySession,
+    cursor: Option<(chessdb::query::Query, chessdb::query::Cursor)>,
 }
 
 #[wasm_bindgen]
@@ -219,7 +221,10 @@ impl Session {
             items.push((name, Arc::new(HostRead::new(size, read)?)));
         }
         let db = Database::open_source(CompanionSet::new(&primary, items).map_err(engine)?).map_err(engine)?;
-        Ok(Self { db, game: GameBuf::new() })
+        let db = Arc::new(db);
+        let query = cbvault::query::OwnedNativeQuerySession::new(db.clone())
+            .map_err(|_| js_error("query_failed", "query initialization failed"))?;
+        Ok(Self { db, game: GameBuf::new(), query, cursor: None })
     }
 
     /// Immutable dataset generation and raw record slots.
@@ -276,27 +281,18 @@ impl Session {
     /// Qualified initial metadata filter subset, executed entirely by ChessDB
     /// and CBVault's native query engine. Returns a first page and exact total.
     #[wasm_bindgen(js_name = queryFirstPage)]
-    pub fn query_first_page(&self, query_json: &str, limit: usize) -> Result<Object, JsValue> {
-        use chessdb::query::{Cancellation, PageRequest};
+    pub fn query_first_page(&mut self, query_json: &str, limit: usize) -> Result<Object, JsValue> {
+        self.cursor = None;
         let query = parse_query(query_json)?;
-        let request =
-            PageRequest::new(limit).map_err(|_| js_error("invalid_argument", "invalid page limit"))?.with_total();
-        let session = cbvault::query::NativeQuerySession::new(&self.db)
-            .map_err(|_| js_error("query_failed", "query initialization failed"))?;
-        let page = session
-            .page(&query, &request, Cancellation::default())
-            .map_err(|_| js_error("query_failed", "native query failed"))?;
-        let ids = page
-            .ids
-            .into_iter()
-            .map(u32::try_from)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| js_error("query_failed", "invalid native game id"))?;
-        let obj = Object::new();
-        set(&obj, "ids", &js_sys::Uint32Array::from(ids.as_slice()).into())?;
-        set(&obj, "total", &JsValue::from(page.exact_total.ok_or_else(|| js_error("query_failed", "missing total"))?))?;
-        set(&obj, "hasMore", &page.next.is_some().into())?;
-        Ok(obj)
+        self.query_page(query, None, limit)
+    }
+
+    /// Continue only the last successful query on this unchanged open session.
+    /// No cursor value can be transferred to another source or query.
+    #[wasm_bindgen(js_name = queryNextPage)]
+    pub fn query_next_page(&mut self, limit: usize) -> Result<Object, JsValue> {
+        let (query, cursor) = self.cursor.take().ok_or_else(|| js_error("no_cursor", "no query continuation"))?;
+        self.query_page(query, Some(cursor), limit)
     }
 
     /// Exact source-order IDs and total (bounded page; no JS post-filter).
@@ -309,6 +305,38 @@ impl Session {
         let obj = Object::new();
         set(&obj, "ids", &js_sys::Uint32Array::from(page.ids()).into())?;
         set(&obj, "total", &JsValue::from(page.stats().matches))?;
+        Ok(obj)
+    }
+}
+
+impl Session {
+    fn query_page(
+        &mut self,
+        query: chessdb::query::Query,
+        cursor: Option<chessdb::query::Cursor>,
+        limit: usize,
+    ) -> Result<Object, JsValue> {
+        use chessdb::query::{Cancellation, PageRequest};
+        let mut request =
+            PageRequest::new(limit).map_err(|_| js_error("invalid_argument", "invalid page limit"))?.with_total();
+        if let Some(cursor) = cursor {
+            request = request.after(cursor);
+        }
+        let page = self
+            .query
+            .page(&query, &request, Cancellation::default())
+            .map_err(|_| js_error("query_failed", "native query failed"))?;
+        let ids = page
+            .ids
+            .into_iter()
+            .map(u32::try_from)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| js_error("query_failed", "invalid native game id"))?;
+        let obj = Object::new();
+        set(&obj, "ids", &js_sys::Uint32Array::from(ids.as_slice()).into())?;
+        set(&obj, "total", &JsValue::from(page.exact_total.ok_or_else(|| js_error("query_failed", "missing total"))?))?;
+        set(&obj, "hasMore", &page.next.is_some().into())?;
+        self.cursor = page.next.map(|cursor| (query, cursor));
         Ok(obj)
     }
 }

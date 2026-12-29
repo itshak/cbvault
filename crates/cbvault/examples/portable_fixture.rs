@@ -14,13 +14,17 @@ fn main() {
         0,
         false,
     );
-    classic.game(&classic::move_record(0, None, None, &bytes))[0x1f..0x21].copy_from_slice(&2700u16.to_be_bytes());
+    for rating in [2700u16, 2500, 2800] {
+        classic.game(&classic::move_record(0, None, None, &bytes))[0x1f..0x21].copy_from_slice(&rating.to_be_bytes());
+    }
     let cl = classic.write("portable-classic");
     let tw = TempDb::create("portable-v2");
     let mut modern = twocbh::Builder::new();
     let moves = modern.moves(1, &twocbh::words(&mut Board::startpos(), "e2e4 e7e5"));
     let ann = modern.annotations(&twocbh::annotations(&[(0, vec![twocbh::text_annotation(false, 1, "note")])]));
-    modern.annotated_game(moves, ann);
+    for rating in [2700i16, 2500, 2800] {
+        modern.annotated_game(moves, ann)[0x60..0x62].copy_from_slice(&rating.to_le_bytes());
+    }
     modern.write_to(&tw);
     for (fixture, ext) in [(&cl, ".cbh"), (&tw, ".2cbh")] {
         let primary = fixture.path(ext);

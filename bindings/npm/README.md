@@ -10,9 +10,9 @@ positioned reads. A dedicated browser Worker reads only user-selected File snaps
 using bounded FileReaderSync calls. No network upload is implemented. Only the
 bundled WASM asset is loaded by the binding.
 
-Initial APIs: info, getPgn, getMoves, getRecordJson (canonical ChessDB tree and coverage), bounded unfiltered pageIds, and first page/total of an explicit metadata filter subset. PGN uses the
+Initial APIs: info, getPgn, getMoves, getRecordJson (canonical ChessDB tree and coverage), bounded unfiltered pageIds, and continuable pages and exact total of an explicit metadata filter subset. PGN uses the
 existing native export, including the still-pending checked native tag policy
-dependency. Full native metadata/annotation inventory, typed logical JSON schema, cursor continuation, broader ChessDB query,
+dependency. Full native metadata/annotation inventory, typed logical JSON schema, broader ChessDB query,
 opening positions, bounded streaming export, worst-case memory/host request
 budgets, efficient read cache, cooperative progress/cancellation, browser
 engine test matrix, release packaging and native performance matrix remain

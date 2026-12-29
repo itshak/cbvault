@@ -23,8 +23,14 @@ try{
   browser=await engine.launch({headless:true});
   const page=await browser.newPage();
   const unexpected=[];
-  page.on("request",r=>{if(!r.url().startsWith("http://127.0.0.1:"))unexpected.push(r.url());});
-  await page.goto("http://127.0.0.1:"+server.address().port);
+  const origin="http://127.0.0.1:"+server.address().port;
+  page.on("request",r=>{
+    const url=new URL(r.url());
+    // WebKit reports FileReaderSync local Blob reads as blob: URL requests.
+    // Allow only same-origin local reads; no external origin or POST upload.
+    if(url.origin!==origin||!["http:","blob:"].includes(url.protocol)||r.method()!=="GET")unexpected.push(r.url());
+  });
+  await page.goto(origin);
   for(const [name,ext] of [["portable-classic","cbh"],["portable-v2","2cbh"]]){
     const dir=path.join(fixtureRoot,name);
     const sources=fs.readdirSync(dir).map(n=>[n,[...fs.readFileSync(path.join(dir,n))]]);
@@ -38,8 +44,11 @@ try{
         const pgn=await db.getPgn(1);
         const logical=await db.getRecordJson(1);
         const moves=Array.from(await db.getMoves(1));
-        const query=await db.queryFirstPage([{kind:"elo",side:"white",min:2600}],10);
+        const query=await db.queryFirstPage([{kind:"elo",side:"white",min:2600}],1);
         const queryTotal=String(query.total);
+        const queryIds=Array.from(query.ids);
+        const next=await db.queryNextPage(1);
+        const nextIds=Array.from(next.ids);
         const page=await db.pageIds(0n,10);
         const total=String(page.total),ids=Array.from(page.ids);
         const inFlight=db.info();
@@ -47,16 +56,17 @@ try{
         await inFlight;
         controller.abort();
         const closed=await db.info().then(()=>false,e=>e.code==="closed");
-        return {info,pgn,logical,moves,total,ids,busy,closed,queryTotal};
+        return {info,pgn,logical,moves,total,ids,busy,closed,queryTotal,queryIds,nextIds};
       }finally{db.close();}
     },{name,ext,sources});
-    assert.equal(out.info.records,1);
+    assert.equal(out.info.records,3);
     assert.equal(out.pgn,fs.readFileSync(dir+".pgn","utf8"));
     assert.equal(out.logical,fs.readFileSync(dir+".json","utf8"));
     const mv=fs.readFileSync(dir+".moves");
     assert.deepEqual(out.moves,Array.from({length:mv.length/2},(_,i)=>mv.readUInt16LE(i*2)));
-    assert.deepEqual(out.ids,[1]);
-    assert.equal(out.total,"1");
+    assert.deepEqual(out.ids,[1,2,3]);
+    assert.equal(out.total,"3");
+    assert.deepEqual(out.queryIds,[1]);assert.deepEqual(out.nextIds,[3]);
     assert.equal(out.queryTotal,fs.readFileSync(dir+".count","utf8"));
     assert.equal(out.busy,true);assert.equal(out.closed,true);
     console.log(process.argv[3],name,"WASM native PGN/Move2/IDs exact parity");

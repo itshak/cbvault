@@ -8,17 +8,18 @@ for(const [name,ext] of [["portable-classic","cbh"],["portable-v2","2cbh"]]){
   const files=fs.readdirSync(dir).map(n=>path.join(dir,n));
   const db=await openFiles(name+"."+ext,files);
   try{
-    assert.equal(db.info().records,1);
+    assert.equal(db.info().records,3);
     assert.equal(db.getPgn(1),fs.readFileSync(dir+".pgn","utf8"));
     assert.equal(db.getRecordJson(1),fs.readFileSync(dir+".json","utf8"));
     const mv=fs.readFileSync(dir+".moves");
     assert.deepEqual([...db.getMoves(1)],Array.from({length:mv.length/2},(_,i)=>mv.readUInt16LE(i*2)));
-    const query=db.queryFirstPage([{kind:"elo",side:"white",min:2600}],10);
+    const query=db.queryFirstPage([{kind:"elo",side:"white",min:2600}],1);
     assert.equal(query.total,BigInt(fs.readFileSync(dir+".count","utf8")));
-    assert.equal(query.ids.length,Number(query.total));
+    assert.deepEqual([...query.ids],[1]); assert.equal(query.hasMore,true);
+    const next=db.queryNextPage(1); assert.deepEqual([...next.ids],[3]); assert.equal(next.hasMore,false);assert.equal(next.total,query.total);
     const page=db.pageIds(0n,10);
-    assert.deepEqual([...page.ids],[1]);
-    assert.equal(page.total,1n);
+    assert.deepEqual([...page.ids],[1,2,3]);
+    assert.equal(page.total,3n);
     assert.throws(()=>db.getPgn(0),e=>e.code==="invalid_argument");
   }finally{db.close();}
   console.log(name,"WASM native PGN/Move2/IDs exact parity");

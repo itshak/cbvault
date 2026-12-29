@@ -13,5 +13,7 @@ pub use chessdb::parse::{ParseError, parse_fragment, parse_range};
 pub use chessdb::query as contracts;
 pub use chessdb::{Fragment, GameId, Man, MoveNumbering, OccurrenceRef};
 pub use material_parse::{parse_material_side, parse_pawn_flags};
+#[cfg(feature = "portable-source")]
+pub use native::OwnedNativeQuerySession;
 pub use native::{DatabaseFactory, NativeCapabilities, NativeQueryError, NativeQuerySession};
 pub use text::TextMatch;
