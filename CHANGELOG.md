@@ -1,4 +1,4 @@
-## [0.10.0] (release candidate)
+## [0.10.0]
 
 ### Added
 - **Manoeuvres page search**: `cbvault search --manoeuvre "wB??h7xP+; bKg8h7xB; wN??g5"` finds games by a sequence of moves in the notation of ChessBase's own list, with a move window, a length in plies, any order, mirror, a trailing negated step and variations; `search --help manoeuvres` lists the options. In the library, `NativeQuerySession::search_manoeuvre` with `Manoeuvre`, `ManoeuvreStep` and `parse_manoeuvre`. Boxes that need an engine, and combinations whose meaning is not established, are refused as unsupported. `search --help` and existing searches are unchanged.
@@ -15,7 +15,7 @@
 - Cap WASM linear memory at 256 MiB, bounded file-provider reads and query/export response sizes, and isolate invalid/stale source or engine traps to the affected worker session.
 
 ### Qualification
-- Development native and portable full 100K/1M output parity on Linux x86-64 and ARM64; [measured evidence and tradeoffs](docs/qualification/portable-development-20261229/README.md). Native Rust remains materially faster than WASM. The final dependency-pinned candidate and package archives must pass release qualification before publication.
+- Development native and portable full 100K/1M output parity on Linux x86-64 and ARM64; [measured evidence and tradeoffs](docs/qualification/portable-development-20261229/README.md). Native Rust remains materially faster than WASM. Final dependency-pinned and package qualification is reported in the release evidence.
 
 ## [0.9.1]
 

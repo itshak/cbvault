@@ -3,7 +3,7 @@ name: Flagship native default and contributor manoeuvre guardrails
 on:
   push:
     branches: [feat/cbvault-010-flagship]
-    paths: [".github/workflows/native-flagship-guardrails.yml"]
+    paths: [".github/workflows/native-flagship-guardrails.yml", ".github/workflows/release.yml", "Cargo.toml", "Cargo.lock", "crates/**", "bindings/**"]
   workflow_dispatch:
 
 permissions:

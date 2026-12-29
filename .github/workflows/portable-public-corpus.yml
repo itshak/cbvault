@@ -2,7 +2,7 @@ name: Portable public corpus qualification
 on:
   push:
     branches: [feat/cbvault-010-flagship]
-    paths: [".github/workflows/portable-public-corpus.yml"]
+    paths: [".github/workflows/portable-public-corpus.yml", ".github/workflows/release.yml", "Cargo.toml", "Cargo.lock", "crates/**", "bindings/**"]
   workflow_dispatch:
     inputs:
       tier:

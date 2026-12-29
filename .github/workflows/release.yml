@@ -202,9 +202,11 @@ jobs:
           cargo package --locked --no-verify -p cbvault-format -p cbvault-chess -p cbvault -p cbvault-cli
           mkdir -p "$RUNNER_TEMP/verified-packages"
           cp target/package/*.crate "$RUNNER_TEMP/verified-packages/"
+          VERSION="${{ steps.version.outputs.VERSION }}"
+          GIGA=0.6.0; if [ "$VERSION" = 0.10.0 ]; then GIGA=0.6.1; fi
           python3 scripts/rehearse-release-packages.py \
-            --archives target/package --version "${{ steps.version.outputs.VERSION }}" \
-            --gigachess 0.6.0 --chessdb 0.5.0 --chessdb-exec 0.5.0 \
+            --archives target/package --version "$VERSION" \
+            --gigachess "$GIGA" --chessdb 0.5.0 --chessdb-exec 0.5.0 \
             --revision "$(git rev-parse HEAD)" --report "$RUNNER_TEMP/package-qualification.json"
           jq -S '.packages|map({name,sha256})|sort_by(.name)' "$RUNNER_TEMP/approved/package-qualification.json" > "$RUNNER_TEMP/approved.sha.json"
           jq -S '.packages|map({name,sha256})|sort_by(.name)' "$RUNNER_TEMP/package-qualification.json" > "$RUNNER_TEMP/reproduced.sha.json"
