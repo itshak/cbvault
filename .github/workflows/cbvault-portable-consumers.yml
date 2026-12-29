@@ -21,8 +21,18 @@ jobs:
           node-version: '24.13.0'
       - run: cargo +1.97.1 install wasm-bindgen-cli --version 0.2.131 --locked
       - run: |
+          set -euo pipefail
           bindings/npm/build-dev.sh
+          # A stale or unadmitted generated notice must not enter the archive.
+          mkdir bindings/npm/generated/licenses/UNADMITTED-TEST
+          if node bindings/npm/pack-rehearsal.mjs "$RUNNER_TEMP/rejected-npm-archive"; then
+            echo "::error::stale license fixture was incorrectly admitted"
+            exit 1
+          fi
+          python3 bindings/npm/collect-notices.py
           node bindings/npm/pack-rehearsal.mjs "$RUNNER_TEMP/npm-archive"
+          node bindings/npm/pack-rehearsal.mjs "$RUNNER_TEMP/npm-repeat"
+          cmp "$RUNNER_TEMP/npm-archive/cbvault-0.10.0.tgz" "$RUNNER_TEMP/npm-repeat/cbvault-0.10.0.tgz"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: npm-release-rehearsal

@@ -12,6 +12,22 @@ const destination=path.resolve(process.argv[2]??".");
 const manifest=JSON.parse(fs.readFileSync(path.join(source,"package.json"),"utf8"));
 assert.equal(manifest.name,"cbvault");assert.equal(manifest.version,"0.10.0");assert.equal(manifest.private,true);
 assert(!manifest.scripts&&!manifest.dependencies&&!manifest.optionalDependencies);
+const digest=file=>createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+const licenseRoot=path.join(source,"generated/licenses");
+const inventory=JSON.parse(fs.readFileSync(path.join(licenseRoot,"manifest.json"),"utf8"));
+const expectedDirectories=inventory.map(i=>i.name+"-"+i.version);
+assert.equal(new Set(expectedDirectories).size,expectedDirectories.length);
+assert.deepEqual(fs.readdirSync(licenseRoot).sort(),["manifest.json",...expectedDirectories].sort());
+for(const entry of inventory){
+  const dir=path.join(licenseRoot,entry.name+"-"+entry.version);
+  assert(!fs.lstatSync(dir).isSymbolicLink());
+  assert.deepEqual(fs.readdirSync(dir).sort(),entry.files.map(f=>f.name).sort());
+  for(const f of entry.files){
+    assert.equal(path.basename(f.name),f.name);
+    const file=path.join(dir,f.name);assert(fs.lstatSync(file).isFile());
+    assert.equal(digest(file),f.sha256);
+  }
+}
 const stage=fs.mkdtempSync(path.join(os.tmpdir(),"cbvault-pack-rehearsal-"));
 function copy(relative){
   const from=path.join(source,relative),to=path.join(stage,relative);
@@ -32,6 +48,13 @@ try{
   fs.mkdirSync(destination,{recursive:true});
   const packed=JSON.parse(execFileSync("npm",["pack","--offline","--ignore-scripts","--json","--pack-destination",destination],{cwd:stage,encoding:"utf8"}))[0];
   assert.equal(packed.filename,"cbvault-0.10.0.tgz");
+  function allFiles(dir,relative=""){
+    return fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=>{
+      const child=path.posix.join(relative,entry.name);
+      return entry.isDirectory()?allFiles(path.join(dir,entry.name),child):[child];
+    });
+  }
+  assert.deepEqual(packed.files.map(f=>f.path).sort(),allFiles(stage).sort());
   assert(packed.files.every(({path:p})=>!p.includes("node_modules")&&!p.includes("test/")&&!p.includes(".map")&&!p.includes(".env")));
   for(const p of ["LICENSE","README.md","package.json","generated/cbvault_wasm_bg.wasm","generated/THIRD_PARTY_NOTICES.md","browser.d.mts","node.d.mts"])assert(packed.files.some(f=>f.path===p),p);
   const sha256=createHash("sha256").update(fs.readFileSync(path.join(destination,packed.filename))).digest("hex");

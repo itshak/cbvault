@@ -18,16 +18,22 @@
 
 ### gigachess
 
-- License: MIT. Chess rules, move generation, 16-bit `moves2`, FEN/SAN/UCI, Polyglot Zobrist hashing, Chess960.
+- License: MIT. Version 0.6.1 in the 0.10 release family. Chess rules, move generation, 16-bit `moves2`, FEN/SAN/UCI, Polyglot Zobrist hashing, Chess960.
 
-### JavaScript/WASM development binding (not published)
+### PgnVault Core
+
+- License: MIT, exact registry 0.4.1 in the 0.10 release family. Checked legacy
+  tag emission, PGN serialization and lexical boundaries; binary decoding
+  remains in CBVault.
+
+### JavaScript/WASM portable binding (0.10 release family)
 
 - `wasm-bindgen` and its macro/shared support crates 0.2.131; `js-sys` 0.3.108.
   MIT OR Apache-2.0, exact registry checksums in Cargo.lock; used only by
   the wasm32-target internal, non-publishable crate. Build-time helpers
   `bumpalo` 3.20.4 and `rustversion` 1.0.23 also offer MIT OR Apache-2.0.
   No third-party parser source adapted for the host binding. Release archive
-  license/notice inventory for generated glue and WASM remains a qualification gate.
+  license/notice inventory for generated glue and WASM is produced from the exact locked dependency graph and checked during package rehearsal.
 
 ## Facts-only references (no code or text reused)
 
@@ -44,3 +50,34 @@
 - **FelixKling/cbh2pgn** — AGPL-3.0; avoided entirely.
 
 No GPL code is linked, copied, or distributed by this project.
+
+
+## MIT permission notice for ported oschess-cb-bridge code
+
+The pinned MIT-era source attribution above is preserved in source headers.
+The complete permission notice is included here also for the compiled WASM
+distribution, where source headers are not present:
+
+```text
+MIT License
+
+Copyright (c) 2026 the oschess-cb-bridge contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
