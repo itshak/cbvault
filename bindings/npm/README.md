@@ -5,8 +5,14 @@ and browser workers with the same native Rust CBVault decoder. No JavaScript
 binary parser, proprietary runtime, whole-database import or network upload
 is required. MIT licensed.
 
-This is the 0.10.0 read-only binding release family. Registry availability
-and release qualification are reported separately in the main project.
+Install from [npm](https://www.npmjs.com/package/cbvault):
+
+```sh
+npm install cbvault
+```
+
+The [0.10.0 release qualification](../../docs/qualification/CBVAULT-010-PUBLISHED-RECEIPT.md)
+covers the exact published archive and all six Node/browser runtime cells.
 
 ## Node.js
 

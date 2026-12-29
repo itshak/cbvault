@@ -1,11 +1,14 @@
 # Registry publication authentication
 
-The four established CBVault packages (format, chess, core and CLI)
-use the configured crates.io Trusted Publishing registrations for
-itshak/cbvault, release.yml, environment crates-io. Select the trusted
-authentication mode for the established family. The maintainer has
-removed required deployment reviews; preserve the environment and
-its branch restrictions.
+The four established CBVault packages (format, chess, library and CLI)
+were published as 0.10.0 from `forceply/cbvault`, repository ID 1390974230,
+using the owner-approved inherited organization `CARGO_REGISTRY_TOKEN`.
+The former repository-level override was removed after it returned HTTP 403.
+The previous Trusted Publishing registration did not follow the repository
+transfer; the canonical registration is not configured. For future releases,
+select the owner-approved authentication route explicitly; Trusted Publishing
+requires valid registrations for all four crates under `forceply/cbvault`,
+`release.yml`, environment `crates-io`. Preserve the environment restrictions.
 
 A future first-time crate must use the existing Cargo registry
 credential for its initial publication. Plan that bootstrap separately
