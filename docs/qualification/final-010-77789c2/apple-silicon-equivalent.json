@@ -1,0 +1,47 @@
+{
+  "candidate": "77789c2f6ba0738f2dbf43a15160f1a425abf8ba",
+  "architecture": "arm64",
+  "os_version": "27.2.1",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+  "clean": true,
+  "fmt_exit": 0,
+  "offline_preflight": "locked new GigaChess registry package not cached; one online retry",
+  "tests": {
+    "harnesses": 61,
+    "passed": 620,
+    "failed": 0,
+    "ignored": 3,
+    "exit": 0,
+    "duration_s": 122.26,
+    "log_sha256": "266d6d6e249eacf8b8fc9e9eda56600ebbfa6bd554d6b607d308dc03677dfbe3"
+  },
+  "clippy": {
+    "exit": 0,
+    "duration_s": 28.07,
+    "log_sha256": "18fecc5d3023e2e4192909ee91d3d061e1caccdb7a89fe36f34d0077b2a615b4"
+  },
+  "limits": {
+    "jobs": 1,
+    "test_threads": 2,
+    "nice": 15,
+    "disk_floor_bytes": 10737418240,
+    "before_bytes": 12807692288,
+    "after_bytes": 12034158592
+  },
+  "registry_dependencies": [
+    {
+      "name": "gigachess",
+      "version": "0.6.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "5f9ff3718e0c56f3d515cf0902da08e223bf465470cbab7373160b65adad9e7f"
+    },
+    {
+      "name": "pgnvault-core",
+      "version": "0.4.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "eead62be2d818474542d0c86118c09c04bcac3e20fcd31df858c07d11d10998a"
+    }
+  ],
+  "passed": true,
+  "hosted_ci_status": "separate infrastructure cancellation, not changed"
+}

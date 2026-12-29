@@ -153,3 +153,37 @@ including earlier documented scope limits (large real-device browser,
 private real-corpus and 10M portable cells are not represented as
 qualified) and actual registry publisher authorization. The exact
 candidate remains unchanged, unmerged, untagged and unpublished.
+
+## Equivalent Apple Silicon hardware qualification
+
+On 2026-12-29 an isolated fresh checkout of the exact candidate
+77789c2 was independently verified on an actual ARM64 macOS 27.2.1
+machine using Rust 1.97.1. This was ordinary source compilation and
+synthetic tests, not a private database or GUI test. The exact lock and
+registry checksums were verified; the first offline attempt failed only
+because the new dependency was not yet cached, then one locked online
+retry succeeded. Commands:
+
+- `cargo +1.97.1 fmt --all -- --check` — exit 0.
+- `cargo +1.97.1 test --locked --workspace --all-features -j1` —
+  **620 passed, 0 failed, 3 ignored**, 61 harness summaries, exit 0.
+- `cargo +1.97.1 clippy --locked --workspace --all-targets --all-features -j1 -- -D warnings` —
+  exit 0.
+
+The Linux-only 64-bit sparse 4 GiB annotation fixture
+(`classic_annotation_fidelity.rs::annotation_at_exactly_four_gib_is_not_absent`)
+accounts for the Linux test count of 621 rather than 620. The actual
+macOS suite was complete for its platform. The run used one low-priority
+build job, two test threads, no incremental or debug artifacts, isolated
+source and target, and a fixed minimum disk-space floor. No existing
+worktree or desktop application was modified. See
+`apple-silicon-equivalent.json` for sanitized command-result receipt,
+runtime, log hashes and exact dependency checksums.
+
+**Updated disposition:** the Apple Silicon *technical hardware coverage*
+condition is satisfied by actual equivalent exact-candidate native
+tests and strict Clippy. Hosted CI remains truthfully 9/10 due to twice
+unallocated runners; do not describe that hosted run as 10/10 green.
+The owner must explicitly accept the equivalent local evidence as the
+resolution of the hosted infrastructure anomaly. No tag, publication,
+repository transfer or contributor communication was performed.
