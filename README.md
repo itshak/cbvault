@@ -57,7 +57,7 @@ CBVault adds read-only support for **2CBH revision 6** (208-byte `.2cbh` headers
 
 ### CBVault 0.8.0 — faster native PGN export
 
-CBVault uses published [PgnVault Core 0.2.0](https://crates.io/crates/pgnvault-core/0.2.0) for direct native PGN emission while retaining ownership of ChessBase binary decoding and the default ChessBase-style output.
+Published CBVault 0.9.1 uses [PgnVault Core 0.2.0](https://crates.io/crates/pgnvault-core/0.2.0) for direct native PGN emission while retaining ownership of ChessBase binary decoding and the default ChessBase-style output. The separate development convergence candidate pins published Core 0.4.0 and qualifies exact historical output before a new release; it does not introduce a duplicate PGN parser, a PGN storage driver or an unpublished dependency. Checked legacy-tag fidelity remains a distinct [upstream policy proposal](https://github.com/forceply/pgnvault/tree/e0a9e68d3a5ef0ccf0c2bb5bbde52b895fcdc583/openspec/changes/preserve-checked-chessbase-legacy-tags).
 
 - **24.1% (1.32×) / 28.7% (1.40×) lower export time** on the primary one-million-game workloads (x86-64 / ARM64 respectively; geometric wall-time reduction).
 - **31.1–47.8% lower export time** on rich 100K annotated games, up to **1.91×** the baseline throughput.

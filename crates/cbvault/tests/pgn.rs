@@ -287,3 +287,63 @@ fn tag_escaping_and_gui_tags_and_tqu_and_diag04_work() {
     assert!(text.contains("[PlyCount \"2\"]"), "{text}");
     let _ = ann;
 }
+
+/// The older fixture added the names but didn't assign them to a header.
+/// Exercise real classic and native entities, preserving valid historical
+/// backslash bytes during the shared Core 0.4.0 convergence.
+#[test]
+fn valid_legacy_tag_bytes_survive_both_generations_and_workers() {
+    use cbvault::bridge::{Database, GameBuf, ReadMode};
+    use cbvault::pgn::{PgnOptions, export_span_with_options};
+    use cbvault_fixtures::twocbh;
+    use pgnvault_core::{ParseOptions, extract_record_tags};
+    let name = r"Staunton\Owen";
+    let mut classic = Builder::new();
+    let w = classic.player(name, "");
+    let t = classic.tournament("Match [10 sec/move]", "Paris");
+    let record = classic::move_record(
+        0,
+        None,
+        None,
+        &classic::encode(&gigachess::Board::startpos(), &[Tok::Mv("e2e4"), Tok::End], 0, false),
+    );
+    for _ in 0..2 {
+        let h = classic.game(&record);
+        h[0x09..0x0c].copy_from_slice(&w.to_be_bytes()[1..]);
+        h[0x0f..0x12].copy_from_slice(&t.to_be_bytes()[1..]);
+    }
+    let classic_db = classic.write("legacy-valid-tag-cbh");
+    let modern_db = TempDb::create("legacy-valid-tag-2cbh");
+    let mut modern = twocbh::Builder::new();
+    let w = modern.player(name, "");
+    let b = modern.player("Anderssen", "");
+    let t = modern.tournament("Match [10 sec/move]", "Paris", 0);
+    let at = modern.moves(1, &twocbh::words(&mut gigachess::Board::startpos(), "e2e4"));
+    for _ in 0..2 {
+        twocbh::set_entities(modern.game(at), w, b, t);
+    }
+    modern.write_to(&modern_db);
+    for base in [classic_db.path(".cbh"), modern_db.path(".2cbh")] {
+        for mode in [ReadMode::MappedPreferred, ReadMode::Positioned] {
+            let db = Database::open_with_mode(&base, mode).unwrap();
+            let mut buf = GameBuf::new();
+            for gui_tags in [false, true] {
+                let opts = PgnOptions { gui_tags };
+                let a = db.game_pgn_with_options(1, &mut buf, true, opts).unwrap();
+                let b = db.game_pgn_with_options(2, &mut buf, true, opts).unwrap();
+                assert!(a.contains("[White \"Staunton\\Owen\"]\n"), "{a}");
+                assert!(a.contains("[Event \"Match \\[10 sec/move\\]\"]\n"), "{a}");
+                let (tags, diagnostics, had_error) =
+                    extract_record_tags(a.as_bytes(), 0, None, &ParseOptions::default()).unwrap();
+                assert!(!had_error && diagnostics.is_empty());
+                assert_eq!(tags.iter().find(|t| t.name == "White").unwrap().value, name);
+                for threads in [1, 2] {
+                    let mut out = Vec::new();
+                    let stats = export_span_with_options(&base, &mut out, threads, 1, 8, 1, 2, opts).unwrap();
+                    assert_eq!(stats.failures, 0);
+                    assert_eq!(String::from_utf8(out).unwrap(), format!("{a}{b}"));
+                }
+            }
+        }
+    }
+}

@@ -219,3 +219,7 @@ review of these additions remains required for final publication.
 | `crates/cbvault/src/pgn/mod.rs` | Original native producer adapter | Decodes CBH/2CBH headers, namebases, move streams (`cbvault-chess` over `gigachess =0.6.0`), and binary annotations; delegates PGN serialization to `pgnvault-core =0.2.0` (MIT, core-only, no `pgnvault-driver` dependency). |
 | `crates/cbvault/src/pgn/parallel.rs` | Original | Preserves ADR-004 id-ordered Rayon wave scheduler; recycles classic `ClassicExportChunk` state (output buffer + `PgnWriter` + decode scratch) and writes directly into chunk buffers. |
 | `crates/cbvault/src/pgn/split.rs` | Delegation facade | Delegates `split_game_ranges` and `split_games` directly to `pgnvault_core::scan::{split_game_ranges, split_games}`. |
+
+### PgnVault Core 0.4 convergence (development proposal)
+
+The pure `converge-pgnvault-040` candidate keeps all native producer runtime code unchanged and pins the exact published Core 0.4.0 registry checksum `6f4ff0814d06919a9f4f06d92788814ced55e373c34490f62b793e91d9bfca81`. No PgnVault driver package, second chess implementation or unpublished dependency is introduced. Existing legacy unchecked styling remains explicit; the separate PgnVault checked legacy-fidelity policy proposal addresses inherited malformed/lossy cases without altering legitimate historical output. Only the published tag/registry release determines a consumer's available version.
