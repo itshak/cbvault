@@ -19,3 +19,7 @@ See [benchmark corpus](benchmark-corpus.md). CI must actually execute meaningful
 ## Deferred, not an active proposal
 
 [Future ChessBase write support](future-write-support.md) documents the decision and eventual implementation plan. Do not implement or advertise writing now. Reconsider after reference projects establish robust full support and the maintainer explicitly approves a new OpenSpec change.
+
+## Current release lane
+
+See [CBVault 0.10.0 flagship convergence](flagship-010-roadmap.md) for the current ordered initiative.
