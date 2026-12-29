@@ -134,6 +134,9 @@ impl ReadAt for HostRead {
     fn size(&self) -> u64 {
         self.size
     }
+    fn max_read_span(&self) -> usize {
+        MAX_ENGINE_READ
+    }
     fn read_exact_at(&self, offset: u64, dst: &mut [u8]) -> std::io::Result<()> {
         // The engine's single read may cross host block boundaries; each host
         // request is bounded and the externally observable result is exact.

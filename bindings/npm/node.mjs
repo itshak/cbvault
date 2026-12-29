@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import init, { Session } from "./generated/cbvault_wasm.js";
+import { cachedRead } from "./read-cache.mjs";
 
 let initialized;
 function ready() {
@@ -51,7 +52,7 @@ export async function openFiles(primary, files) {
         if (!snapshot.isFile()) throw fail("invalid_argument");
         const entry = {fd, path: file, snapshot};
         entries.push(entry);
-        return [name, snapshot.size, (offset, length) => {
+        const read = cachedRead(snapshot.size, (offset, length) => {
           if (length > 1048576 || offset < 0n || offset + BigInt(length) > snapshot.size)
             throw fail("resource_limit");
           check(entry);
@@ -63,7 +64,8 @@ export async function openFiles(primary, files) {
           }
           check(entry);
           return data;
-        }];
+        });
+        return [name, snapshot.size, (offset,length)=>{check(entry);return read(offset,length);}];
       } catch (error) {
         if (!entries.some(entry=>entry.fd===fd)) fs.closeSync(fd);
         throw error;

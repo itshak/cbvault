@@ -36,6 +36,8 @@ pub struct DbFile {
     file: Option<File>,
     #[cfg(feature = "portable-source")]
     source: Option<Arc<dyn ReadAt>>,
+    #[cfg(feature = "portable-source")]
+    source_size: u64,
     /// Boxed, so that a database of many files stays small with the handles
     /// below.
     path: Box<Path>,
@@ -56,6 +58,11 @@ pub struct DbFile {
 pub trait ReadAt: std::fmt::Debug + Send + Sync {
     /// Snapshot size, including files larger than 4 GiB.
     fn size(&self) -> u64;
+    /// Maximum allocation/read span this host admits. The native immutable
+    /// memory default has no additional span restriction.
+    fn max_read_span(&self) -> usize {
+        usize::MAX
+    }
     /// Reads exactly the requested bytes, or fails atomically.
     fn read_exact_at(&self, offset: u64, destination: &mut [u8]) -> std::io::Result<()>;
     /// Optional stable borrowed bytes. Large or host-backed sources omit this.
@@ -135,6 +142,8 @@ impl DbFile {
             file: Some(file),
             #[cfg(feature = "portable-source")]
             source: None,
+            #[cfg(feature = "portable-source")]
+            source_size: 0,
             path: path.into_boxed_path(),
             #[cfg(windows)]
             spare: Box::default(),
@@ -153,6 +162,8 @@ impl DbFile {
             file: Some(file),
             #[cfg(feature = "portable-source")]
             source: None,
+            #[cfg(feature = "portable-source")]
+            source_size: 0,
             path: path.into_boxed_path(),
             #[cfg(windows)]
             spare: Box::default(),
@@ -167,6 +178,7 @@ impl DbFile {
     pub fn from_source(path: PathBuf, source: Arc<dyn ReadAt>) -> Self {
         Self {
             file: None,
+            source_size: source.size(),
             source: Some(source),
             path: path.into_boxed_path(),
             #[cfg(windows)]
@@ -192,7 +204,12 @@ impl DbFile {
             if let Some(mapped) = self.mmap.as_deref() {
                 return Some(mapped);
             }
-            self.source.as_ref().and_then(|source| source.borrowed_bytes())
+            self.source.as_ref().and_then(|source| {
+                (source.size() == self.source_size)
+                    .then(|| source.borrowed_bytes())
+                    .flatten()
+                    .filter(|bytes| bytes.len() as u64 == self.source_size)
+            })
         }
     }
 
@@ -214,7 +231,13 @@ impl DbFile {
         #[cfg(feature = "portable-source")]
         {
             if let Some(source) = &self.source {
-                return Ok(source.size());
+                if source.size() != self.source_size {
+                    return Err(Error::Io {
+                        path: self.path.to_path_buf(),
+                        source: std::io::Error::other("portable snapshot length changed"),
+                    });
+                }
+                return Ok(self.source_size);
             }
             self.file
                 .as_ref()
@@ -248,25 +271,45 @@ impl DbFile {
         &self.path
     }
 
+    #[cfg(feature = "portable-source")]
+    fn validate_source_read(&self, offset: u64, len: usize) -> Result<()> {
+        if let Some(source) = &self.source {
+            if source.size() != self.source_size {
+                return Err(Error::Io {
+                    path: self.path.to_path_buf(),
+                    source: std::io::Error::other("portable snapshot length changed"),
+                });
+            }
+            if len > source.max_read_span() {
+                return Err(Error::Io {
+                    path: self.path.to_path_buf(),
+                    source: std::io::Error::other("portable read span exceeded"),
+                });
+            }
+            let available = self.source_size.saturating_sub(offset);
+            if offset > self.source_size || len as u64 > available {
+                return Err(Error::truncated(
+                    &self.path,
+                    offset,
+                    len,
+                    usize::try_from(available).unwrap_or(usize::MAX),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Fills `buf` from `offset`; a file too short for the request is
     /// [`Error::Truncated`] with the offset and the sizes.
     pub fn read_into(&self, offset: u64, buf: &mut [u8]) -> Result<()> {
+        #[cfg(feature = "portable-source")]
+        self.validate_source_read(offset, buf.len())?;
         if let Some(slice) = self.slice_at(offset, buf.len()) {
             buf.copy_from_slice(slice);
             return Ok(());
         }
         #[cfg(feature = "portable-source")]
         if let Some(source) = &self.source {
-            let available = source.size().saturating_sub(offset);
-            let needed = u64::try_from(buf.len()).unwrap_or(u64::MAX);
-            if offset > source.size() || needed > available {
-                return Err(Error::truncated(
-                    &self.path,
-                    offset,
-                    buf.len(),
-                    usize::try_from(available).unwrap_or(usize::MAX),
-                ));
-            }
             return source.read_exact_at(offset, buf).map_err(|source| {
                 if source.kind() == std::io::ErrorKind::UnexpectedEof {
                     Error::truncated(&self.path, offset, buf.len(), 0)
@@ -289,20 +332,10 @@ impl DbFile {
 
     /// `len` bytes from `offset`. Callers bound `len` first.
     pub fn read(&self, offset: u64, len: usize) -> Result<Vec<u8>> {
+        #[cfg(feature = "portable-source")]
+        self.validate_source_read(offset, len)?;
         if let Some(slice) = self.slice_at(offset, len) {
             return Ok(slice.to_vec());
-        }
-        #[cfg(feature = "portable-source")]
-        if let Some(source) = &self.source {
-            let available = source.size().saturating_sub(offset);
-            if offset > source.size() || u64::try_from(len).unwrap_or(u64::MAX) > available {
-                return Err(Error::truncated(
-                    &self.path,
-                    offset,
-                    len,
-                    usize::try_from(available).unwrap_or(usize::MAX),
-                ));
-            }
         }
         let mut buf = vec![0; len];
         self.read_into(offset, &mut buf)?;
@@ -489,6 +522,36 @@ mod tests {
         let broken = DbFile::from_source("synthetic.broken".into(), Arc::new(Sparse { size, broken: true }));
         assert!(matches!(broken.read_into(0, &mut buf), Err(Error::Truncated { .. })));
         assert_eq!(buf, [253, 254, 255, 0]);
+    }
+
+    #[test]
+    #[cfg(feature = "portable-source")]
+    fn portable_rejects_huge_span_and_changed_source_before_provider_read() {
+        #[derive(Debug)]
+        struct Bounded(std::sync::atomic::AtomicU64);
+        impl ReadAt for Bounded {
+            fn size(&self) -> u64 {
+                self.0.load(std::sync::atomic::Ordering::Relaxed)
+            }
+            fn max_read_span(&self) -> usize {
+                16
+            }
+            fn read_exact_at(&self, _: u64, _: &mut [u8]) -> std::io::Result<()> {
+                panic!("must not call source")
+            }
+            fn borrowed_bytes(&self) -> Option<&[u8]> {
+                Some(&[1, 2, 3])
+            }
+        }
+        let source = Arc::new(Bounded(std::sync::atomic::AtomicU64::new(u64::MAX)));
+        let file = DbFile::from_source("bounded".into(), source.clone());
+        assert!(file.as_slice().is_none(), "inconsistent borrowed view");
+        assert!(matches!(file.read(0, usize::MAX), Err(Error::Io { .. })));
+        source.0.store(10, std::sync::atomic::Ordering::Relaxed);
+        assert!(matches!(file.size(), Err(Error::Io { .. })));
+        let mut bytes = [4; 4];
+        assert!(matches!(file.read_into(0, &mut bytes), Err(Error::Io { .. })));
+        assert_eq!(bytes, [4; 4]);
     }
 
     #[test]

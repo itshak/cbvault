@@ -1,6 +1,7 @@
 // Dedicated Worker only. Uses synchronous slices from already selected File
 // snapshots; database bytes never leave the local browser.
 import init, { Session } from "./generated/cbvault_wasm.js";
+import { cachedRead } from "./read-cache.mjs";
 let session;
 const ready = init();
 let queue = Promise.resolve();
@@ -18,13 +19,13 @@ async function handle({id, method, args}) {
         const reader = new FileReaderSync();
         const sources = files.map(file=>{
           if (!(file instanceof File) || !Number.isSafeInteger(file.size)) throw fail("invalid_argument");
-          return [file.name, BigInt(file.size), (offset,length)=>{
+          return [file.name, BigInt(file.size), cachedRead(BigInt(file.size), (offset,length)=>{
             if (length > 1048576 || offset < 0n || offset + BigInt(length)>BigInt(file.size)) throw fail("resource_limit");
             const start=Number(offset);
             const bytes=new Uint8Array(reader.readAsArrayBuffer(file.slice(start,start+length)));
             if(bytes.length!==length) throw fail("truncated");
             return bytes;
-          }];
+          })];
         });
         session=new Session(primary,sources);
         break;

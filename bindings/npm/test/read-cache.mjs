@@ -1,0 +1,17 @@
+import assert from "node:assert/strict";
+import {cachedRead} from "../read-cache.mjs";
+const size=2n**32n+1024000n;
+let calls=0;
+const byte=at=>Number(at%251n);
+const read=(offset,len)=>{calls++;assert(offset+BigInt(len)<=size);return Uint8Array.from({length:len},(_,i)=>byte(offset+BigInt(i)));};
+const cache=cachedRead(size,read);
+const at=2n**32n+65530n;
+assert.deepEqual([...cache(at,20)],Array.from({length:20},(_,i)=>byte(at+BigInt(i))));
+assert.equal(calls,2);
+cache(at+7n,8); assert.equal(calls,2);
+for(let i=0n;i<9n;i++)cache(i*65536n,1);
+assert.equal(calls,11);
+cache(at,20);assert.equal(calls,13);
+assert.equal(cache(size-1n,1)[0],byte(size-1n));
+assert.throws(()=>cache(size-1n,2),e=>e.code==="truncated");
+console.log("bounded 64-bit cross-block cache and eviction passed");

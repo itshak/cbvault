@@ -41,7 +41,9 @@ jobs:
           cargo +1.97.1 run --locked -p cbvault --example portable_fixture -- "${RUNNER_TEMP}/cbvault-portable-fixtures"
       - name: Node consumer parity
         if: matrix.kind == 'node'
-        run: node bindings/npm/test/parity.mjs "${RUNNER_TEMP}/cbvault-portable-fixtures"
+        run: |
+          node bindings/npm/test/read-cache.mjs
+          node bindings/npm/test/parity.mjs "${RUNNER_TEMP}/cbvault-portable-fixtures"
       - name: Browser consumer parity
         if: matrix.kind == 'browser'
         working-directory: bindings/npm
