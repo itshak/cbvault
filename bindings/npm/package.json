@@ -1,0 +1,14 @@
+{
+  "name": "cbvault",
+  "version": "0.10.0-dev",
+  "private": true,
+  "type": "module",
+  "description": "Development preview of CBVault read-only WebAssembly bindings",
+  "license": "MIT",
+  "exports": {
+    ".": {"types": "./browser.d.mts", "default": "./browser.mjs"},
+    "./node": {"types": "./node.d.mts", "default": "./node.mjs"},
+    "./worker": "./worker.mjs"
+  },
+  "engines": { "node": ">=20" }
+}

@@ -1,0 +1,42 @@
+// A single dedicated Worker per open set. One outstanding RPC enforces
+// backpressure. Aborting terminates only this database session.
+const fail=(code)=>Object.assign(new Error(code),{code});
+const validId=id=>Number.isInteger(id)&&id>0&&id<=0xffffffff;
+const validPage=(offset,limit)=>typeof offset==="bigint"&&offset>=0n&&offset<=0xffffffffffffffffn&&Number.isInteger(limit)&&limit>=0&&limit<=1024;
+export async function openFiles(primary,files,{signal}={}){
+  const worker=new Worker(new URL("./worker.mjs",import.meta.url),{type:"module"});
+  let pending, closed=false, next=1;
+  function close(code="closed"){
+    if(closed)return;
+    closed=true;
+    worker.terminate();
+    signal?.removeEventListener("abort",abort);
+    pending?.reject(fail(code));pending=undefined;
+  }
+  const abort=()=>close("cancelled");
+  worker.onerror=()=>close("worker_error");
+  worker.onmessage=({data})=>{
+    if(!pending||data.id!==pending.id){close("protocol_error");return;}
+    const done=pending;pending=undefined;
+    if(data.error){done.reject(fail(data.error.code));close();}else{done.resolve(data.result);}
+  };
+  function call(method,args=[]){
+    if(closed)return Promise.reject(fail("closed"));
+    if(pending)return Promise.reject(fail("busy"));
+    return new Promise((resolve,reject)=>{
+      const id=next++;pending={id,resolve,reject};
+      try{worker.postMessage({id,method,args});}catch{close("worker_error");}
+    });
+  }
+  signal?.addEventListener("abort",abort,{once:true});
+  if(signal?.aborted){close("cancelled");throw fail("cancelled");}
+  try{await call("open",[primary,[...files]]);}
+  catch(error){close();throw error;}
+  return {
+    info:()=>call("info"),
+    getPgn:(id,annotations=true)=>validId(id)&&typeof annotations==="boolean"?call("getPgn",[id,annotations]):Promise.reject(fail("invalid_argument")),
+    getMoves:id=>validId(id)?call("getMoves",[id]):Promise.reject(fail("invalid_argument")),
+    pageIds:(offset,limit)=>validPage(offset,limit)?call("pageIds",[offset,limit]):Promise.reject(fail("invalid_argument")),
+    close:()=>close()
+  };
+}

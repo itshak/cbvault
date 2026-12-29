@@ -1,0 +1,21 @@
+[package]
+name = "cbvault-wasm"
+description = "Internal read-only JavaScript bridge for CBVault's native decoders"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+cbvault = { workspace = true, features = ["portable-source"] }
+cbvault-format = { workspace = true, features = ["portable-source"] }
+wasm-bindgen = "=0.2.131"
+js-sys = { version = "=0.3.108", default-features = false }
+
+[lints]
+workspace = true

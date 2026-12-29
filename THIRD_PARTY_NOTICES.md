@@ -20,6 +20,15 @@
 
 - License: MIT. Chess rules, move generation, 16-bit `moves2`, FEN/SAN/UCI, Polyglot Zobrist hashing, Chess960.
 
+### JavaScript/WASM development binding (not published)
+
+- `wasm-bindgen` and its macro/shared support crates 0.2.131; `js-sys` 0.3.108.
+  MIT OR Apache-2.0, exact registry checksums in Cargo.lock; used only by
+  the wasm32-target internal, non-publishable crate. Build-time helpers
+  `bumpalo` 3.20.4 and `rustversion` 1.0.23 also offer MIT OR Apache-2.0.
+  No third-party parser source adapted for the host binding. Release archive
+  license/notice inventory for generated glue and WASM remains a qualification gate.
+
 ## Facts-only references (no code or text reused)
 
 - **morphy** (`Yarin78/morphy`, Java/Python) and the 2009 TalkChess "CBH file format" post — **unlicensed (all rights reserved)**; format facts only, never text or code.
