@@ -84,4 +84,17 @@ mod tests {
         let text = "[Event \"A\"]\n\n1. e4 e5 1-0\n\n[Event \"B\"]\n\n1. d4 d5 0-1\n\n[Event \"C\"]\n\n1. c4 e5 1-0\n";
         assert_eq!(split_game_ranges(text.as_bytes()).len(), 3);
     }
+    #[test]
+    fn convergence_preserves_exact_ranges_for_tagless_and_inter_tag_comments() {
+        let source = b"1. e4 * 1. d4 *\n\n[Event \"C\"]\n\n{header note}\n[White \"W\"]\n\n1. Nf3 (1. c4 *) *";
+        let ranges = split_game_ranges(source);
+        assert_eq!(ranges, pgnvault_core::split_game_ranges(source));
+        assert_eq!(ranges.len(), 3);
+        let games = split_games(source);
+        assert_eq!(games.len(), 3);
+        assert_eq!(games[0].trim(), "1. e4 *");
+        assert_eq!(games[1].trim(), "1. d4 *");
+        assert!(games[2].contains("{header note}"));
+        assert!(games[2].contains("(1. c4 *)"));
+    }
 }
