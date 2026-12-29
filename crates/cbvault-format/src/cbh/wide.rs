@@ -81,7 +81,11 @@ impl Wide {
 
     /// Open the wide-offset file with explicit I/O policy.
     pub fn open_with_mode(stem: &Path, mode: crate::file::ReadMode) -> Result<Self> {
-        let cbj = Cbj::open_with_mode(stem, mode)?;
+        Self::from_cbj(Cbj::open_with_mode(stem, mode)?)
+    }
+
+    /// Validate an already parsed wide-offset companion.
+    pub fn from_cbj(cbj: Cbj) -> Result<Self> {
         if cbj.record_size() < WIDE_PREFIX as u64 {
             return Err(Error::corrupt(cbj.path(), 4, "record holds no 64-bit offsets"));
         }

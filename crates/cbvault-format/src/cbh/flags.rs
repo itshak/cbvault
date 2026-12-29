@@ -53,7 +53,12 @@ impl Flags {
 
     /// Open this file using an explicit I/O policy.
     pub fn open_path_with_mode(path: PathBuf, mode: crate::file::ReadMode) -> Result<Flags> {
-        let file = DbFile::open_with_mode(path.clone(), mode)?;
+        Self::from_file(DbFile::open_with_mode(path, mode)?)
+    }
+
+    /// Parse flags from an immutable source.
+    pub fn from_file(file: DbFile) -> Result<Self> {
+        let path = file.path().to_owned();
         let len = file.len()?;
         if len < HEADER {
             return Err(Error::corrupt(&path, 0, format!("{len}-byte file is shorter than its header")));

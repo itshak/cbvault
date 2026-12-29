@@ -347,6 +347,12 @@ impl Annotations {
         Ok(Annotations { file: DbFile::open_with_mode(path, mode)? })
     }
 
+    /// Wrap an explicitly supplied immutable annotation companion.
+    #[cfg(feature = "portable-source")]
+    pub fn from_file(file: DbFile) -> Self {
+        Self { file }
+    }
+
     /// The `.cba` file being read.
     #[inline]
     pub fn path(&self) -> &Path {

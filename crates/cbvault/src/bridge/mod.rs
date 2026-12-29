@@ -41,6 +41,10 @@
 pub(crate) mod annotation_view;
 mod convert;
 mod namebase;
+#[cfg(feature = "portable-source")]
+mod portable;
+#[cfg(feature = "portable-source")]
+pub use portable::CompanionSet;
 pub(crate) mod search;
 mod sink;
 mod variation_view;
@@ -450,6 +454,8 @@ pub struct Database {
     members: Members,
     backend: Backend,
     read_mode: ReadMode,
+    #[cfg(feature = "portable-source")]
+    source: Option<CompanionSet>,
     pub(crate) query_names: crate::query::names::NameCache,
 }
 
@@ -513,6 +519,8 @@ impl Database {
             base: stem,
             read_mode,
             query_names: Default::default(),
+            #[cfg(feature = "portable-source")]
+            source: None,
             generation: Generation::Classic,
             members,
             backend: Backend::Classic(ClassicBackend {
@@ -556,6 +564,8 @@ impl Database {
             base: stem,
             read_mode,
             query_names: Default::default(),
+            #[cfg(feature = "portable-source")]
+            source: None,
             generation: Generation::TwoCbh,
             members,
             backend: Backend::TwoCbh(TwoCbhBackend {
@@ -648,6 +658,13 @@ impl Database {
                 if let Some(cbj) = c.cbj.get() {
                     return Ok(Some(cbj));
                 }
+                #[cfg(feature = "portable-source")]
+                let cbj = if let Some(source) = &self.source {
+                    cbvault_format::cbh::cbj::Cbj::from_file(source.required(".cbj", Role::Optional)?)?
+                } else {
+                    cbvault_format::cbh::cbj::Cbj::open_with_mode(&self.base, self.read_mode)?
+                };
+                #[cfg(not(feature = "portable-source"))]
                 let cbj = cbvault_format::cbh::cbj::Cbj::open_with_mode(&self.base, self.read_mode)?;
                 let _ = c.cbj.set(cbj);
                 Ok(c.cbj.get())
@@ -664,6 +681,13 @@ impl Database {
                 if let Some(file) = c.moves.get() {
                     return Ok(file);
                 }
+                #[cfg(feature = "portable-source")]
+                let file = if let Some(source) = &self.source {
+                    source.required(".cbg", Role::Moves)?
+                } else {
+                    DbFile::open_with_mode(self.members.moves.clone(), self.read_mode)?
+                };
+                #[cfg(not(feature = "portable-source"))]
                 let file = DbFile::open_with_mode(self.members.moves.clone(), self.read_mode)?;
                 Ok(c.moves.get_or_init(|| file))
             }
@@ -682,6 +706,13 @@ impl Database {
                 if let Some(s) = t.moves.get() {
                     return Ok(s);
                 }
+                #[cfg(feature = "portable-source")]
+                let s = if let Some(source) = &self.source {
+                    cbvault_format::twocbh::Segment::from_file(source.required(".2cbg", Role::Moves)?)?
+                } else {
+                    cbvault_format::twocbh::Segment::open_with_mode(self.members.moves.clone(), self.read_mode)?
+                };
+                #[cfg(not(feature = "portable-source"))]
                 let s = cbvault_format::twocbh::Segment::open_with_mode(self.members.moves.clone(), self.read_mode)?;
                 Ok(t.moves.get_or_init(|| s))
             }
@@ -695,6 +726,13 @@ impl Database {
                 if let Some(file) = c.annotations.get() {
                     return Ok(file);
                 }
+                #[cfg(feature = "portable-source")]
+                let file = if let Some(source) = &self.source {
+                    Annotations::from_file(source.required(".cba", Role::Annotations)?)
+                } else {
+                    Annotations::open_with_mode(&self.base, self.read_mode)?
+                };
+                #[cfg(not(feature = "portable-source"))]
                 let file = Annotations::open_with_mode(&self.base, self.read_mode)?;
                 Ok(c.annotations.get_or_init(|| file))
             }
@@ -710,6 +748,12 @@ impl Database {
             Backend::TwoCbh(t) => {
                 if let Some(opt) = t.annotations.get() {
                     return Ok(opt.as_ref());
+                }
+                #[cfg(feature = "portable-source")]
+                if let Some(source) = &self.source {
+                    let seg = source.optional(".2cba").map(cbvault_format::twocbh::Segment::from_file).transpose()?;
+                    let _ = t.annotations.set(seg);
+                    return Ok(t.annotations.get().and_then(|o| o.as_ref()));
                 }
                 let path = self.members.annotations.clone();
                 let seg = if path.exists() {

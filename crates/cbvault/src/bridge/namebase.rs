@@ -303,10 +303,11 @@ impl Entities {
 
     /// Open classic entities using the requested I/O mode.
     pub fn open_with_mode(stem: &Path, mode: cbvault_format::file::ReadMode) -> Result<Self> {
-        Ok(Self {
-            wire: cbvault_format::cbh::Entities::open_with_mode(stem, mode)?,
-            indices: std::array::from_fn(|_| IndexCache::default()),
-        })
+        Ok(Self::from_wire(cbvault_format::cbh::Entities::open_with_mode(stem, mode)?))
+    }
+
+    pub(crate) fn from_wire(wire: cbvault_format::cbh::Entities) -> Self {
+        Self { wire, indices: std::array::from_fn(|_| IndexCache::default()) }
     }
 
     /// Shared format-level entity reader (including tournament dates).

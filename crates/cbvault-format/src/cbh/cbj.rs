@@ -73,6 +73,12 @@ impl Cbj {
             }
             Err(e) => return Err(e),
         };
+        Self::from_file(file)
+    }
+
+    /// Parse this immutable companion using the same validated wire reader.
+    pub fn from_file(file: DbFile) -> Result<Self> {
+        let path = file.path().to_owned();
         let len = file.len()?;
         if len < HEADER {
             return Err(Error::corrupt(&path, 0, format!(".cbj size {len} is shorter than its header")));

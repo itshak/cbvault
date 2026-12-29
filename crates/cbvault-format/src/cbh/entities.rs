@@ -66,8 +66,11 @@ struct EntityFile {
 impl EntityFile {
     /// Opens `path`, whose records must carry at least `min_data` bytes of data.
     fn open(path: PathBuf, min_data: usize, mode: crate::file::ReadMode) -> Result<Self> {
-        let bad = |what: String| Error::corrupt(&path, 0, what);
-        let file = DbFile::open_with_mode(path.clone(), mode)?;
+        Self::from_file(DbFile::open_with_mode(path, mode)?, min_data)
+    }
+
+    fn from_file(file: DbFile, min_data: usize) -> Result<Self> {
+        let bad = |what: String| Error::corrupt(file.path(), 0, what);
         let len = file.len()?;
         if len < 28 {
             return Err(bad(format!("{len}-byte file is shorter than its header")));
@@ -222,6 +225,24 @@ impl Entities {
             annotators: EntityFile::open(file(".cbc"), 45, mode)?,
             sources: EntityFile::open(file(".cbs"), 25, mode)?,
             teams: optional,
+        })
+    }
+
+    /// Parse an explicit set of immutable entity sources using the native wire decoder.
+    #[cfg(feature = "portable-source")]
+    pub fn from_files(
+        players: DbFile,
+        tournaments: DbFile,
+        annotators: DbFile,
+        sources: DbFile,
+        teams: Option<DbFile>,
+    ) -> Result<Self> {
+        Ok(Self {
+            players: EntityFile::from_file(players, 50)?,
+            tournaments: EntityFile::from_file(tournaments, 0x4a)?,
+            annotators: EntityFile::from_file(annotators, 45)?,
+            sources: EntityFile::from_file(sources, 25)?,
+            teams: teams.map(|f| EntityFile::from_file(f, 50)).transpose()?,
         })
     }
 

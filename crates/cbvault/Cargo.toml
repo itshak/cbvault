@@ -20,6 +20,9 @@ keywords = ["chess", "chessbase", "pgn", "2cbh", "ctg"]
 # on `cbvault-cli` alone rather than inherited by the libraries.
 categories = ["games", "parser-implementations"]
 
+[features]
+portable-source = ["cbvault-format/portable-source"]
+
 [dependencies]
 chessdb = { version = "=0.5.0", features = ["serde"] }
 chessdb-exec = "=0.5.0"

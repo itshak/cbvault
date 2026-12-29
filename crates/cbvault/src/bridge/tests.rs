@@ -1380,3 +1380,96 @@ fn per_database_read_modes_coexist_and_propagate_to_lazy_workers() {
         }
     }
 }
+
+#[cfg(feature = "portable-source")]
+#[test]
+fn portable_companion_sets_match_native_metadata_games_queries_and_pgn() {
+    use cbvault_format::file::ReadAt;
+    use std::sync::Arc;
+
+    #[derive(Debug)]
+    struct Bytes(Vec<u8>, bool);
+    impl ReadAt for Bytes {
+        fn size(&self) -> u64 {
+            self.0.len() as u64
+        }
+        fn read_exact_at(&self, offset: u64, dst: &mut [u8]) -> std::io::Result<()> {
+            let bytes = usize::try_from(offset)
+                .ok()
+                .and_then(|at| at.checked_add(dst.len()).and_then(|end| self.0.get(at..end)))
+                .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::UnexpectedEof))?;
+            dst.copy_from_slice(bytes);
+            Ok(())
+        }
+        fn borrowed_bytes(&self) -> Option<&[u8]> {
+            self.1.then_some(&self.0)
+        }
+    }
+
+    let classic = fixture("portable-classic", 20);
+    let v2 = TempDb::create("portable-v2");
+    let mut builder = cbvault_fixtures::twocbh::Builder::new();
+    let at = builder.moves(1, &cbvault_fixtures::twocbh::words(&mut Board::startpos(), "e2e4 e7e5"));
+    let ann = builder.annotations(&cbvault_fixtures::twocbh::annotations(&[(
+        0,
+        vec![cbvault_fixtures::twocbh::text_annotation(false, 1, "note")],
+    )]));
+    for _ in 0..20 {
+        builder.annotated_game(at, ann);
+    }
+    builder.write_to(&v2);
+    for (fixture, header) in [(&classic, ".cbh"), (&v2, ".2cbh")] {
+        let native = Database::open(fixture.path(header)).unwrap();
+        let basename = fixture.path(header).file_name().unwrap().to_str().unwrap().to_owned();
+        let collect = |borrow: bool| -> Vec<(String, Arc<dyn ReadAt>)> {
+            std::fs::read_dir(fixture.dir())
+                .unwrap()
+                .map(|entry| {
+                    let path = entry.unwrap().path();
+                    (
+                        path.file_name().unwrap().to_str().unwrap().to_owned(),
+                        Arc::new(Bytes(std::fs::read(path).unwrap(), borrow)) as Arc<dyn ReadAt>,
+                    )
+                })
+                .collect()
+        };
+        for borrow in [true, false] {
+            let db = Database::open_source(CompanionSet::new(&basename, collect(borrow)).unwrap()).unwrap();
+            assert_eq!(native.generation(), db.generation());
+            assert_eq!(native.records(), db.records());
+            assert_eq!(native.game_count().unwrap(), db.game_count().unwrap());
+            let mut left = GameBuf::new();
+            let mut right = GameBuf::new();
+            for id in 1..=native.records() {
+                assert_eq!(native.metadata(id).unwrap(), db.metadata(id).unwrap());
+                for annotations in [false, true] {
+                    assert_eq!(
+                        native.game_pgn_with(id, &mut left, annotations).unwrap(),
+                        db.game_pgn_with(id, &mut right, annotations).unwrap()
+                    );
+                }
+            }
+            let run = |db: &Database| {
+                let mut sink = Recorder { keys: true, annotations: true, ..Default::default() };
+                for_each_game(db, &mut sink).unwrap();
+                assert!(sink.failures.is_empty());
+                sink.games
+            };
+            assert_eq!(run(&native), run(&db));
+            assert_eq!(
+                IdPagePlan::new(&native, &Filter::All, 1).unwrap().page(4, 10).unwrap(),
+                IdPagePlan::new(&db, &Filter::All, 1).unwrap().page(4, 10).unwrap()
+            );
+        }
+        let mut duplicate = collect(false);
+        let (name, source) = &duplicate[0];
+        duplicate.push((name.to_ascii_uppercase(), source.clone()));
+        assert!(CompanionSet::new(&basename, duplicate).is_err());
+        let mut absent = collect(false);
+        absent.retain(|(name, _)| name != &basename);
+        assert!(matches!(CompanionSet::new(&basename, absent), Err(Error::MissingFile { role: Role::Headers, .. })));
+        let mut mixed = collect(false);
+        mixed.push(("other.cbh".into(), Arc::new(Bytes(vec![], false))));
+        assert!(CompanionSet::new(&basename, mixed).is_err());
+    }
+}
