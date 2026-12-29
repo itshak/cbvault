@@ -41,3 +41,8 @@ todo = "warn"
 lto = "fat"
 codegen-units = 1
 panic = "abort"
+
+# QUALIFICATION ONLY: this branch evaluates an unpublished public upstream
+# revision. Never merge this patch or publish packages from this branch.
+[patch.crates-io]
+pgnvault-core = { git = "https://github.com/forceply/pgnvault.git", rev = "092d14eed1c4b7fa687a89772e4a4c35589c7d7b" }

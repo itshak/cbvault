@@ -1,0 +1,87 @@
+name: Qualification only — checked legacy PGN native triad
+on:
+  push:
+    branches: [qualify/checked-legacy-pgn-tags-092d]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt
+      - run: cargo +1.97.1 fmt --all -- --check
+      - run: cargo +1.97.1 test --workspace --locked
+      - name: Positioned worker and typed atomicity tests in a fresh process
+        env:
+          CBVAULT_NO_MMAP: '1'
+        run: cargo +1.97.1 test --locked -p cbvault --test pgn shared_checked_legacy_policy -- --nocapture
+      - run: cargo +1.97.1 clippy --workspace --all-targets --locked -- -D warnings
+  paired:
+    name: Checked legacy ${{ matrix.tier }} (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, tier: smoke}
+          - {runner: ubuntu-24.04-arm, tier: smoke}
+          - {runner: ubuntu-24.04, tier: rich}
+          - {runner: ubuntu-24.04-arm, tier: rich}
+          - {runner: ubuntu-24.04, tier: standard}
+          - {runner: ubuntu-24.04-arm, tier: standard}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      TIER: ${{ matrix.tier }}
+      PUBLISHED_SHA: 08fa0cf8f1d7eaada9ae72ccc33d017c790daeac
+      REPIN_SHA: 3c37d031257bc7ad4fe974197b765137684b336c
+      UPSTREAM_SHA: 092d14eed1c4b7fa687a89772e4a4c35589c7d7b
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact pinned public corpus and source
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.1 --profile minimal
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/pgn-target" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/bin" benchmark-report
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > benchmark-report/member-hashes.json
+          rm -f "$RUNNER_TEMP/fixture.tar.zst"
+          { rustc +1.97.1 --version; uname -a; lscpu; echo "published=$PUBLISHED_SHA"; echo "repin=$REPIN_SHA"; echo "upstream=$UPSTREAM_SHA"; git rev-parse HEAD; df -h "$RUNNER_TEMP"; } > benchmark-report/environment.txt
+          grep -F "$UPSTREAM_SHA#$UPSTREAM_SHA" Cargo.lock
+      - name: Build three identical release-profile binaries, no package publication
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/published" "$PUBLISHED_SHA"
+          git worktree add --detach "$RUNNER_TEMP/repin" "$REPIN_SHA"
+          cargo +1.97.1 build --locked --release -p cbvault-cli --manifest-path "$RUNNER_TEMP/published/Cargo.toml"
+          cp "$CARGO_TARGET_DIR/release/cbvault" "$RUNNER_TEMP/bin/published"
+          cargo +1.97.1 build --locked --release -p cbvault-cli --manifest-path "$RUNNER_TEMP/repin/Cargo.toml"
+          cp "$CARGO_TARGET_DIR/release/cbvault" "$RUNNER_TEMP/bin/repin"
+          cargo +1.97.1 build --locked --release -p cbvault-cli
+          cp "$CARGO_TARGET_DIR/release/cbvault" "$RUNNER_TEMP/bin/checked"
+          sha256sum "$RUNNER_TEMP/bin/"* > benchmark-report/binaries.sha256
+      - name: Seven interleaved triads — exact PGN bytes and timing
+        run: |
+          set -euo pipefail
+          python3 scripts/bench-corpus/native-checked-tag-triad.py \
+            --tier "$TIER" --fixtures "$RUNNER_TEMP/native" \
+            --published-cli "$RUNNER_TEMP/bin/published" --repin-cli "$RUNNER_TEMP/bin/repin" --checked-cli "$RUNNER_TEMP/bin/checked" \
+            --repetitions 7 --out-dir "$RUNNER_TEMP" --report benchmark-report/results.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: checked-legacy-triad-${{ matrix.tier }}-${{ matrix.runner }}
+          path: benchmark-report/

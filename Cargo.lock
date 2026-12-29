@@ -387,8 +387,7 @@ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 [[package]]
 name = "pgnvault-core"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6f4ff0814d06919a9f4f06d92788814ced55e373c34490f62b793e91d9bfca81"
+source = "git+https://github.com/forceply/pgnvault.git?rev=092d14eed1c4b7fa687a89772e4a4c35589c7d7b#092d14eed1c4b7fa687a89772e4a4c35589c7d7b"
 dependencies = [
  "flate2",
  "gigachess",
