@@ -24,7 +24,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: stable
-      - run: cargo +stable doc --locked --workspace --all-features --no-deps
+      # The CLI binary and library share the name cbvault; rustdoc otherwise
+      # writes both into target/doc/cbvault concurrently (Cargo #6313).
+      - run: |
+          cargo +stable doc --locked --workspace --exclude cbvault-cli --all-features --no-deps
+          cargo +stable doc --locked -p cbvault-cli --all-features --no-deps --target-dir "${RUNNER_TEMP}/cbvault-cli-docs"
         env:
           RUSTDOCFLAGS: "-D warnings"
   check-and-test:
