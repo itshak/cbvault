@@ -19,3 +19,20 @@ for(const [name,ext] of [["portable-classic","cbh"],["portable-v2","2cbh"]]){
   }finally{db.close();}
   console.log(name,"WASM native PGN/Move2/IDs exact parity");
 }
+
+// A same-path replacement must never silently return an old/new mix. All
+// inputs below are generated copies, and the original fixtures remain intact.
+const temp=fs.mkdtempSync(path.join(root,"stale-"));
+try{
+  const name="portable-classic", source=path.join(root,name);
+  for(const n of fs.readdirSync(source))fs.copyFileSync(path.join(source,n),path.join(temp,n));
+  const files=fs.readdirSync(temp).map(n=>path.join(temp,n));
+  const primary=path.join(temp,name+".cbh");
+  const db=await openFiles(name+".cbh",files);
+  try{
+    fs.copyFileSync(primary,primary+".replacement");
+    fs.renameSync(primary+".replacement",primary);
+    assert.throws(()=>db.getPgn(1),e=>e.code==="stale_source");
+    assert.throws(()=>db.info(),e=>e.code==="closed");
+  }finally{db.close();}
+}finally{fs.rmSync(temp,{recursive:true,force:true});}
