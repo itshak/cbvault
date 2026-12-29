@@ -56,7 +56,11 @@ export async function openFiles(primary, files) {
             throw fail("resource_limit");
           check(entry);
           const data = new Uint8Array(length);
-          if (fs.readSync(fd, data, 0, length, offset) !== length) throw fail("truncated");
+          for (let done=0;done<length;) {
+            const read=fs.readSync(fd,data,done,length-done,offset+BigInt(done));
+            if(read===0)throw fail("truncated");
+            done+=read;
+          }
           check(entry);
           return data;
         }];
