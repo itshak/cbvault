@@ -1,0 +1,7 @@
+ crates/cbvault-chess/README.md  |   2 +-
+ crates/cbvault-cli/README.md    |   4 +-
+ crates/cbvault-format/README.md |   4 +-
+ crates/cbvault/README.md        |   4 +-
+ crates/cbvault/src/pgn/mod.rs   | 129 +++++++++++----------
+ crates/cbvault/tests/pgn.rs     | 248 ++++++++++++++++++++++++++++++++++++++++
+ 6 files changed, 326 insertions(+), 65 deletions(-)

@@ -1,0 +1,822 @@
+{
+  "cell": "rich-arm-modern-mapped",
+  "blocks": 10,
+  "expected_sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c",
+  "games": 100000,
+  "comparisons": [
+    {
+      "base": "published",
+      "candidate": "final_a",
+      "wall_ratio": 1.0029918809408815,
+      "ci95": [
+        0.9985165345656781,
+        1.0076986612143777
+      ],
+      "median_wall_ratio": 0.9977525621645773,
+      "p95_wall_ratio": 1.0009734930533813,
+      "median_cpu_ratio": 0.9977666744479144,
+      "median_rss_ratio": 1.0,
+      "base_median_ms": 1707.7662570000314,
+      "candidate_median_ms": 1703.9281584999912
+    },
+    {
+      "base": "published",
+      "candidate": "prechecked",
+      "wall_ratio": 0.9972793291752867,
+      "ci95": [
+        0.9933089106163546,
+        1.0011016337575662
+      ],
+      "median_wall_ratio": 0.9969009453264781,
+      "p95_wall_ratio": 0.9970655303552017,
+      "median_cpu_ratio": 0.9968871102993359,
+      "median_rss_ratio": 1.0,
+      "base_median_ms": 1707.7662570000314,
+      "candidate_median_ms": 1702.4737959999925
+    },
+    {
+      "base": "prechecked",
+      "candidate": "repin",
+      "wall_ratio": 1.011936343894949,
+      "ci95": [
+        1.0074589361155217,
+        1.0162107643874083
+      ],
+      "median_wall_ratio": 1.0103005083198304,
+      "p95_wall_ratio": 1.0073769502337735,
+      "median_cpu_ratio": 1.010321536577992,
+      "median_rss_ratio": 1.0,
+      "base_median_ms": 1702.4737959999925,
+      "candidate_median_ms": 1720.0101414999835
+    },
+    {
+      "base": "repin",
+      "candidate": "final_a",
+      "wall_ratio": 0.9938650214571928,
+      "ci95": [
+        0.98974988613711,
+        0.9985592887527684
+      ],
+      "median_wall_ratio": 0.9906500650130077,
+      "p95_wall_ratio": 0.9965678329388669,
+      "median_cpu_ratio": 0.9906572060954554,
+      "median_rss_ratio": 1.0,
+      "base_median_ms": 1720.0101414999835,
+      "candidate_median_ms": 1703.9281584999912
+    },
+    {
+      "base": "final_a",
+      "candidate": "final_b",
+      "wall_ratio": 1.0037124840373486,
+      "ci95": [
+        0.99778497372848,
+        1.0092148758920032
+      ],
+      "median_wall_ratio": 1.0065398760765873,
+      "p95_wall_ratio": 1.002633914173842,
+      "median_cpu_ratio": 1.0064989200267953,
+      "median_rss_ratio": 1.0,
+      "base_median_ms": 1703.9281584999912,
+      "candidate_median_ms": 1715.0716374999888
+    }
+  ],
+  "raw": [
+    {
+      "index": -1,
+      "order": [
+        "prechecked",
+        "final_a",
+        "final_b",
+        "published",
+        "repin"
+      ],
+      "runs": {
+        "prechecked": {
+          "wall_ms": 1731.2363910000101,
+          "user_ms": 1664.0,
+          "sys_ms": 65.0,
+          "cpu_ms": 1728.9999999999998,
+          "peak_rss_kib": 188164,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_a": {
+          "wall_ms": 1735.9166599999867,
+          "user_ms": 1669.085,
+          "sys_ms": 66.00299999999999,
+          "cpu_ms": 1735.088,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_b": {
+          "wall_ms": 1722.1925519999957,
+          "user_ms": 1661.31,
+          "sys_ms": 60.010999999999996,
+          "cpu_ms": 1721.321,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "published": {
+          "wall_ms": 1741.3701399999866,
+          "user_ms": 1685.632,
+          "sys_ms": 55.019999999999996,
+          "cpu_ms": 1740.652,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "repin": {
+          "wall_ms": 1740.5190260000154,
+          "user_ms": 1682.8039999999999,
+          "sys_ms": 56.992999999999995,
+          "cpu_ms": 1739.797,
+          "peak_rss_kib": 188164,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        }
+      }
+    },
+    {
+      "index": 0,
+      "order": [
+        "final_a",
+        "final_b",
+        "published",
+        "repin",
+        "prechecked"
+      ],
+      "runs": {
+        "final_a": {
+          "wall_ms": 1732.9334590000087,
+          "user_ms": 1670.167,
+          "sys_ms": 62.006,
+          "cpu_ms": 1732.173,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_b": {
+          "wall_ms": 1704.8091890000023,
+          "user_ms": 1640.075,
+          "sys_ms": 64.00200000000001,
+          "cpu_ms": 1704.0769999999998,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "published": {
+          "wall_ms": 1716.1963190000051,
+          "user_ms": 1656.424,
+          "sys_ms": 59.015,
+          "cpu_ms": 1715.4389999999999,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "repin": {
+          "wall_ms": 1722.9666039999927,
+          "user_ms": 1660.3129999999999,
+          "sys_ms": 62.010999999999996,
+          "cpu_ms": 1722.324,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "prechecked": {
+          "wall_ms": 1726.1678060000065,
+          "user_ms": 1656.591,
+          "sys_ms": 68.982,
+          "cpu_ms": 1725.573,
+          "peak_rss_kib": 187912,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        }
+      }
+    },
+    {
+      "index": 1,
+      "order": [
+        "final_b",
+        "published",
+        "repin",
+        "prechecked",
+        "final_a"
+      ],
+      "runs": {
+        "final_b": {
+          "wall_ms": 1730.5297949999954,
+          "user_ms": 1669.9669999999999,
+          "sys_ms": 59.998,
+          "cpu_ms": 1729.965,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "published": {
+          "wall_ms": 1692.3779130000014,
+          "user_ms": 1633.729,
+          "sys_ms": 57.99,
+          "cpu_ms": 1691.719,
+          "peak_rss_kib": 188156,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "repin": {
+          "wall_ms": 1717.4633550000067,
+          "user_ms": 1659.835,
+          "sys_ms": 56.99399999999999,
+          "cpu_ms": 1716.829,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "prechecked": {
+          "wall_ms": 1702.0070759999726,
+          "user_ms": 1644.312,
+          "sys_ms": 57.01,
+          "cpu_ms": 1701.322,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_a": {
+          "wall_ms": 1696.5491059999636,
+          "user_ms": 1635.888,
+          "sys_ms": 60.068999999999996,
+          "cpu_ms": 1695.9569999999999,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        }
+      }
+    },
+    {
+      "index": 2,
+      "order": [
+        "published",
+        "repin",
+        "prechecked",
+        "final_a",
+        "final_b"
+      ],
+      "runs": {
+        "published": {
+          "wall_ms": 1714.72666599999,
+          "user_ms": 1666.0819999999999,
+          "sys_ms": 48.001999999999995,
+          "cpu_ms": 1714.0839999999998,
+          "peak_rss_kib": 188164,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "repin": {
+          "wall_ms": 1729.0951749999977,
+          "user_ms": 1664.503,
+          "sys_ms": 63.98,
+          "cpu_ms": 1728.4829999999997,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "prechecked": {
+          "wall_ms": 1706.7935190000298,
+          "user_ms": 1647.0,
+          "sys_ms": 59.0,
+          "cpu_ms": 1706.0,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_a": {
+          "wall_ms": 1721.4300370000046,
+          "user_ms": 1657.623,
+          "sys_ms": 63.022999999999996,
+          "cpu_ms": 1720.6460000000002,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_b": {
+          "wall_ms": 1730.394168000032,
+          "user_ms": 1667.602,
+          "sys_ms": 61.985,
+          "cpu_ms": 1729.587,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        }
+      }
+    },
+    {
+      "index": 3,
+      "order": [
+        "repin",
+        "prechecked",
+        "final_a",
+        "final_b",
+        "published"
+      ],
+      "runs": {
+        "repin": {
+          "wall_ms": 1738.9016600000105,
+          "user_ms": 1674.1509999999998,
+          "sys_ms": 64.005,
+          "cpu_ms": 1738.156,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "prechecked": {
+          "wall_ms": 1704.5614389999741,
+          "user_ms": 1641.9109999999998,
+          "sys_ms": 61.995999999999995,
+          "cpu_ms": 1703.907,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_a": {
+          "wall_ms": 1725.7795200000032,
+          "user_ms": 1667.0720000000001,
+          "sys_ms": 58.001999999999995,
+          "cpu_ms": 1725.0740000000003,
+          "peak_rss_kib": 188160,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_b": {
+          "wall_ms": 1737.497856999994,
+          "user_ms": 1682.786,
+          "sys_ms": 54.025,
+          "cpu_ms": 1736.8110000000001,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "published": {
+          "wall_ms": 1731.2481010000056,
+          "user_ms": 1664.501,
+          "sys_ms": 65.98,
+          "cpu_ms": 1730.481,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        }
+      }
+    },
+    {
+      "index": 4,
+      "order": [
+        "prechecked",
+        "final_a",
+        "final_b",
+        "published",
+        "repin"
+      ],
+      "runs": {
+        "prechecked": {
+          "wall_ms": 1709.6526569999924,
+          "user_ms": 1651.911,
+          "sys_ms": 56.995999999999995,
+          "cpu_ms": 1708.9070000000002,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_a": {
+          "wall_ms": 1730.860129000007,
+          "user_ms": 1673.211,
+          "sys_ms": 57.007,
+          "cpu_ms": 1730.218,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_b": {
+          "wall_ms": 1723.7037969999847,
+          "user_ms": 1662.0680000000002,
+          "sys_ms": 61.002,
+          "cpu_ms": 1723.0700000000002,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "published": {
+          "wall_ms": 1714.2133850000505,
+          "user_ms": 1659.5800000000002,
+          "sys_ms": 53.986,
+          "cpu_ms": 1713.5660000000003,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "repin": {
+          "wall_ms": 1720.082237999975,
+          "user_ms": 1661.411,
+          "sys_ms": 58.013999999999996,
+          "cpu_ms": 1719.425,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        }
+      }
+    },
+    {
+      "index": 5,
+      "order": [
+        "prechecked",
+        "repin",
+        "published",
+        "final_b",
+        "final_a"
+      ],
+      "runs": {
+        "prechecked": {
+          "wall_ms": 1702.9405160000124,
+          "user_ms": 1649.234,
+          "sys_ms": 53.007,
+          "cpu_ms": 1702.241,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "repin": {
+          "wall_ms": 1719.7309590000032,
+          "user_ms": 1661.009,
+          "sys_ms": 57.99999999999999,
+          "cpu_ms": 1719.009,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "published": {
+          "wall_ms": 1701.3191290000123,
+          "user_ms": 1644.6380000000001,
+          "sys_ms": 55.986999999999995,
+          "cpu_ms": 1700.625,
+          "peak_rss_kib": 188160,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_b": {
+          "wall_ms": 1703.9015279999603,
+          "user_ms": 1648.1490000000001,
+          "sys_ms": 55.004,
+          "cpu_ms": 1703.1530000000002,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_a": {
+          "wall_ms": 1694.4845250000071,
+          "user_ms": 1636.8709999999999,
+          "sys_ms": 56.995,
+          "cpu_ms": 1693.866,
+          "peak_rss_kib": 188152,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        }
+      }
+    },
+    {
+      "index": 6,
+      "order": [
+        "final_a",
+        "prechecked",
+        "repin",
+        "published",
+        "final_b"
+      ],
+      "runs": {
+        "final_a": {
+          "wall_ms": 1692.4782760000312,
+          "user_ms": 1634.86,
+          "sys_ms": 56.995,
+          "cpu_ms": 1691.8549999999998,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "prechecked": {
+          "wall_ms": 1685.138993999999,
+          "user_ms": 1628.529,
+          "sys_ms": 55.983,
+          "cpu_ms": 1684.5119999999997,
+          "peak_rss_kib": 188152,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "repin": {
+          "wall_ms": 1715.0442650000173,
+          "user_ms": 1660.4139999999998,
+          "sys_ms": 53.98,
+          "cpu_ms": 1714.3939999999998,
+          "peak_rss_kib": 188160,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "published": {
+          "wall_ms": 1695.5601250000427,
+          "user_ms": 1630.965,
+          "sys_ms": 63.998,
+          "cpu_ms": 1694.963,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_b": {
+          "wall_ms": 1713.6140169999976,
+          "user_ms": 1657.951,
+          "sys_ms": 54.998,
+          "cpu_ms": 1712.949,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        }
+      }
+    },
+    {
+      "index": 7,
+      "order": [
+        "final_b",
+        "final_a",
+        "prechecked",
+        "repin",
+        "published"
+      ],
+      "runs": {
+        "final_b": {
+          "wall_ms": 1699.832502999982,
+          "user_ms": 1638.192,
+          "sys_ms": 61.007,
+          "cpu_ms": 1699.199,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_a": {
+          "wall_ms": 1696.091867000007,
+          "user_ms": 1635.3909999999998,
+          "sys_ms": 60.013999999999996,
+          "cpu_ms": 1695.4049999999997,
+          "peak_rss_kib": 188164,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "prechecked": {
+          "wall_ms": 1683.6104939999927,
+          "user_ms": 1630.9569999999999,
+          "sys_ms": 51.998,
+          "cpu_ms": 1682.955,
+          "peak_rss_kib": 188164,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "repin": {
+          "wall_ms": 1699.7856010000305,
+          "user_ms": 1643.125,
+          "sys_ms": 56.004,
+          "cpu_ms": 1699.129,
+          "peak_rss_kib": 188164,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "published": {
+          "wall_ms": 1685.4928030000451,
+          "user_ms": 1624.848,
+          "sys_ms": 59.994,
+          "cpu_ms": 1684.842,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        }
+      }
+    },
+    {
+      "index": 8,
+      "order": [
+        "published",
+        "final_b",
+        "final_a",
+        "prechecked",
+        "repin"
+      ],
+      "runs": {
+        "published": {
+          "wall_ms": 1679.9363910000125,
+          "user_ms": 1625.322,
+          "sys_ms": 53.977,
+          "cpu_ms": 1679.299,
+          "peak_rss_kib": 188160,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_b": {
+          "wall_ms": 1716.52925799998,
+          "user_ms": 1652.765,
+          "sys_ms": 62.99099999999999,
+          "cpu_ms": 1715.756,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_a": {
+          "wall_ms": 1707.4053089999666,
+          "user_ms": 1648.74,
+          "sys_ms": 57.99,
+          "cpu_ms": 1706.73,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "prechecked": {
+          "wall_ms": 1680.328476999989,
+          "user_ms": 1630.66,
+          "sys_ms": 49.019,
+          "cpu_ms": 1679.6789999999999,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "repin": {
+          "wall_ms": 1720.5666130000168,
+          "user_ms": 1657.931,
+          "sys_ms": 61.997,
+          "cpu_ms": 1719.928,
+          "peak_rss_kib": 188164,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        }
+      }
+    },
+    {
+      "index": 9,
+      "order": [
+        "repin",
+        "published",
+        "final_b",
+        "final_a",
+        "prechecked"
+      ],
+      "runs": {
+        "repin": {
+          "wall_ms": 1719.9380449999921,
+          "user_ms": 1656.259,
+          "sys_ms": 63.00899999999999,
+          "cpu_ms": 1719.268,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "published": {
+          "wall_ms": 1716.403979000006,
+          "user_ms": 1654.7069999999999,
+          "sys_ms": 60.989,
+          "cpu_ms": 1715.696,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_b": {
+          "wall_ms": 1700.9338330000219,
+          "user_ms": 1635.1589999999999,
+          "sys_ms": 65.006,
+          "cpu_ms": 1700.1649999999997,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "final_a": {
+          "wall_ms": 1700.451008000016,
+          "user_ms": 1641.842,
+          "sys_ms": 57.994,
+          "cpu_ms": 1699.836,
+          "peak_rss_kib": 188164,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        },
+        "prechecked": {
+          "wall_ms": 1699.7024220000299,
+          "user_ms": 1643.004,
+          "sys_ms": 55.99999999999999,
+          "cpu_ms": 1699.004,
+          "peak_rss_kib": 188168,
+          "games": 100000,
+          "failures": 0,
+          "bytes": 167245397,
+          "sha256": "60fb20a5261abd6f0700f4c575d261ceddcc11db4f3cb4a87405a39b2a884a0c"
+        }
+      }
+    }
+  ]
+}

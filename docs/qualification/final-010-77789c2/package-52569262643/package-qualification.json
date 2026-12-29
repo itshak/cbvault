@@ -1,0 +1,82 @@
+{
+  "version": "0.10.0",
+  "revision": "77789c2f6ba0738f2dbf43a15160f1a425abf8ba",
+  "mode": "registry-upstream",
+  "packages": [
+    {
+      "name": "cbvault-format",
+      "version": "0.10.0",
+      "source_sha": "77789c2f6ba0738f2dbf43a15160f1a425abf8ba",
+      "sha256": "ca0720c92cb720210e26ce6d060522e94d4e88e6c118542eed12ba8680f96d79",
+      "bytes": 213644
+    },
+    {
+      "name": "cbvault-chess",
+      "version": "0.10.0",
+      "source_sha": "77789c2f6ba0738f2dbf43a15160f1a425abf8ba",
+      "sha256": "c8b7a8e6d4ca897fc17909417d8708d18212cfc3123f6086f49254e5b063a294",
+      "bytes": 53284
+    },
+    {
+      "name": "cbvault",
+      "version": "0.10.0",
+      "source_sha": "77789c2f6ba0738f2dbf43a15160f1a425abf8ba",
+      "sha256": "440e13a728232ba778b672e027aaa5cd8be03090eaa48135da06b4f0d120a7aa",
+      "bytes": 377043
+    },
+    {
+      "name": "cbvault-cli",
+      "version": "0.10.0",
+      "source_sha": "77789c2f6ba0738f2dbf43a15160f1a425abf8ba",
+      "sha256": "6b501202358e291599f27fc1b27c65a0561b80709beb7eca9f49a432632d3268",
+      "bytes": 42381
+    }
+  ],
+  "passed": true,
+  "pgnvault_core_registry_checksum": "eead62be2d818474542d0c86118c09c04bcac3e20fcd31df858c07d11d10998a",
+  "gigachess_registry_checksum": "5f9ff3718e0c56f3d515cf0902da08e223bf465470cbab7373160b65adad9e7f",
+  "consumer_lock_sha256": "9fb43a09ac527ae0ef77e07128e9b83b5c3e9215179ee65000c4fba9eb17c9f3",
+  "cli_consumer_lock_sha256": "203b94614254c4b4f985e481f3a6d9d425a1f217480a27513ce5518f3c1f7f93",
+  "fixture_membership": 125,
+  "msrv": {
+    "version": "0.10.0",
+    "revision": "77789c2f6ba0738f2dbf43a15160f1a425abf8ba",
+    "mode": "registry-upstream",
+    "packages": [
+      {
+        "name": "cbvault-format",
+        "version": "0.10.0",
+        "source_sha": "77789c2f6ba0738f2dbf43a15160f1a425abf8ba",
+        "sha256": "ca0720c92cb720210e26ce6d060522e94d4e88e6c118542eed12ba8680f96d79",
+        "bytes": 213644
+      },
+      {
+        "name": "cbvault-chess",
+        "version": "0.10.0",
+        "source_sha": "77789c2f6ba0738f2dbf43a15160f1a425abf8ba",
+        "sha256": "c8b7a8e6d4ca897fc17909417d8708d18212cfc3123f6086f49254e5b063a294",
+        "bytes": 53284
+      },
+      {
+        "name": "cbvault",
+        "version": "0.10.0",
+        "source_sha": "77789c2f6ba0738f2dbf43a15160f1a425abf8ba",
+        "sha256": "440e13a728232ba778b672e027aaa5cd8be03090eaa48135da06b4f0d120a7aa",
+        "bytes": 377043
+      },
+      {
+        "name": "cbvault-cli",
+        "version": "0.10.0",
+        "source_sha": "77789c2f6ba0738f2dbf43a15160f1a425abf8ba",
+        "sha256": "6b501202358e291599f27fc1b27c65a0561b80709beb7eca9f49a432632d3268",
+        "bytes": 42381
+      }
+    ],
+    "passed": true,
+    "pgnvault_core_registry_checksum": "eead62be2d818474542d0c86118c09c04bcac3e20fcd31df858c07d11d10998a",
+    "gigachess_registry_checksum": "5f9ff3718e0c56f3d515cf0902da08e223bf465470cbab7373160b65adad9e7f",
+    "consumer_lock_sha256": "9fb43a09ac527ae0ef77e07128e9b83b5c3e9215179ee65000c4fba9eb17c9f3",
+    "cli_consumer_lock_sha256": "203b94614254c4b4f985e481f3a6d9d425a1f217480a27513ce5518f3c1f7f93",
+    "fixture_membership": 125
+  }
+}

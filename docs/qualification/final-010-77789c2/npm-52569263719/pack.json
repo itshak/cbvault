@@ -1,0 +1,542 @@
+{
+  "id": "cbvault@0.10.0",
+  "name": "cbvault",
+  "version": "0.10.0",
+  "size": 914369,
+  "unpackedSize": 4526925,
+  "shasum": "a0088705176926cc9079f551bf06ca4c4d660820",
+  "integrity": "sha512-e16Y5Qn+bm2NudQoBkZ0nxkjkb/QA4P6tVc0xlX/lS0LtS4iMXJqx6QsnPiWVajlzziNYC+PYXh6aE9vdUVULA==",
+  "filename": "cbvault-0.10.0.tgz",
+  "files": [
+    {
+      "path": "LICENSE",
+      "size": 1077,
+      "mode": 420
+    },
+    {
+      "path": "README.md",
+      "size": 3478,
+      "mode": 420
+    },
+    {
+      "path": "browser.d.mts",
+      "size": 2084,
+      "mode": 420
+    },
+    {
+      "path": "browser.mjs",
+      "size": 3554,
+      "mode": 420
+    },
+    {
+      "path": "export.mjs",
+      "size": 1426,
+      "mode": 420
+    },
+    {
+      "path": "generated/cbvault_wasm_bg.wasm",
+      "size": 4056186,
+      "mode": 420
+    },
+    {
+      "path": "generated/cbvault_wasm_bg.wasm.d.ts",
+      "size": 1885,
+      "mode": 420
+    },
+    {
+      "path": "generated/cbvault_wasm.d.ts",
+      "size": 5608,
+      "mode": 420
+    },
+    {
+      "path": "generated/cbvault_wasm.js",
+      "size": 23257,
+      "mode": 420
+    },
+    {
+      "path": "generated/LICENSE",
+      "size": 1077,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/adler2-2.0.1/LICENSE-0BSD",
+      "size": 665,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/adler2-2.0.1/LICENSE-APACHE",
+      "size": 10860,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/adler2-2.0.1/LICENSE-MIT",
+      "size": 1023,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/arrayvec-0.7.8/LICENSE-APACHE",
+      "size": 10847,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/arrayvec-0.7.8/LICENSE-MIT",
+      "size": 1071,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/bumpalo-3.20.4/LICENSE-APACHE",
+      "size": 10847,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/bumpalo-3.20.4/LICENSE-MIT",
+      "size": 1059,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/cbvault-0.10.0/LICENSE",
+      "size": 1077,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/cbvault-chess-0.10.0/LICENSE",
+      "size": 1077,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/cbvault-format-0.10.0/LICENSE",
+      "size": 1077,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/cbvault-wasm-0.10.0/LICENSE",
+      "size": 1077,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/cfg-if-1.0.5/LICENSE-APACHE",
+      "size": 10847,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/cfg-if-1.0.5/LICENSE-MIT",
+      "size": 1057,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/chessdb-0.5.0/LICENSE",
+      "size": 1117,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/chessdb-0.5.0/NOTICE",
+      "size": 719,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/chessdb-exec-0.5.0/LICENSE",
+      "size": 1117,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/chessdb-exec-0.5.0/NOTICE",
+      "size": 719,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/crc32fast-1.5.6/LICENSE-APACHE",
+      "size": 11358,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/crc32fast-1.5.6/LICENSE-MIT",
+      "size": 1097,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/crossbeam-deque-0.8.8/LICENSE-APACHE",
+      "size": 10847,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/crossbeam-deque-0.8.8/LICENSE-MIT",
+      "size": 1099,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/crossbeam-epoch-0.9.21/LICENSE-APACHE",
+      "size": 10847,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/crossbeam-epoch-0.9.21/LICENSE-MIT",
+      "size": 1099,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/crossbeam-utils-0.8.23/LICENSE-APACHE",
+      "size": 10847,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/crossbeam-utils-0.8.23/LICENSE-MIT",
+      "size": 1099,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/either-1.18.0/LICENSE-APACHE",
+      "size": 10847,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/either-1.18.0/LICENSE-MIT",
+      "size": 1043,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/flate2-1.1.11/LICENSE-APACHE",
+      "size": 10847,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/flate2-1.1.11/LICENSE-MIT",
+      "size": 1062,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/gigachess-0.6.1/LICENSE",
+      "size": 1079,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/itoa-1.0.18/LICENSE-APACHE",
+      "size": 9723,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/itoa-1.0.18/LICENSE-MIT",
+      "size": 1023,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/js-sys-0.3.108/LICENSE-APACHE",
+      "size": 10847,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/js-sys-0.3.108/LICENSE-MIT",
+      "size": 1057,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/manifest.json",
+      "size": 20167,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/memchr-2.8.3/COPYING",
+      "size": 126,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/memchr-2.8.3/LICENSE-MIT",
+      "size": 1081,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/memmap2-0.9.11/LICENSE-APACHE",
+      "size": 10835,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/memmap2-0.9.11/LICENSE-MIT",
+      "size": 1091,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/miniz_oxide-0.9.1/LICENSE",
+      "size": 1213,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/miniz_oxide-0.9.1/LICENSE-APACHE.md",
+      "size": 10174,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/miniz_oxide-0.9.1/LICENSE-MIT.md",
+      "size": 1212,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/miniz_oxide-0.9.1/LICENSE-ZLIB.md",
+      "size": 984,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/pgnvault-core-0.4.1/LICENSE",
+      "size": 1078,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/proc-macro2-1.0.107/LICENSE-APACHE",
+      "size": 9723,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/proc-macro2-1.0.107/LICENSE-MIT",
+      "size": 1023,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/quote-1.0.47/LICENSE-APACHE",
+      "size": 9723,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/quote-1.0.47/LICENSE-MIT",
+      "size": 1023,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/rayon-1.12.0/LICENSE-APACHE",
+      "size": 10847,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/rayon-1.12.0/LICENSE-MIT",
+      "size": 1071,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/rayon-core-1.13.0/LICENSE-APACHE",
+      "size": 10847,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/rayon-core-1.13.0/LICENSE-MIT",
+      "size": 1071,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/rustversion-1.0.23/LICENSE-APACHE",
+      "size": 9723,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/rustversion-1.0.23/LICENSE-MIT",
+      "size": 1023,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/ruzstd-0.9.1/LICENSE",
+      "size": 1075,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/serde_core-1.0.230/LICENSE-APACHE",
+      "size": 9723,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/serde_core-1.0.230/LICENSE-MIT",
+      "size": 1023,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/serde_derive-1.0.230/LICENSE-APACHE",
+      "size": 9723,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/serde_derive-1.0.230/LICENSE-MIT",
+      "size": 1023,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/serde_json-1.0.151/LICENSE-APACHE",
+      "size": 9723,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/serde_json-1.0.151/LICENSE-MIT",
+      "size": 1023,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/serde-1.0.230/LICENSE-APACHE",
+      "size": 9723,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/serde-1.0.230/LICENSE-MIT",
+      "size": 1023,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/simd-adler32-0.3.10/LICENSE.md",
+      "size": 1078,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/syn-3.0.6/LICENSE-APACHE",
+      "size": 9723,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/syn-3.0.6/LICENSE-MIT",
+      "size": 1023,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/tinyvec-1.13.3/LICENSE-APACHE.md",
+      "size": 11358,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/tinyvec-1.13.3/LICENSE-MIT.md",
+      "size": 1023,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/tinyvec-1.13.3/LICENSE-ZLIB.md",
+      "size": 851,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/twox-hash-2.1.5/LICENSE.txt",
+      "size": 1080,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/unicode-ident-1.0.26/LICENSE-APACHE",
+      "size": 9723,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/unicode-ident-1.0.26/LICENSE-MIT",
+      "size": 1023,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/unicode-ident-1.0.26/LICENSE-UNICODE",
+      "size": 1995,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/unicode-normalization-0.1.26/COPYRIGHT",
+      "size": 321,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/unicode-normalization-0.1.26/LICENSE-APACHE",
+      "size": 10847,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/unicode-normalization-0.1.26/LICENSE-MIT",
+      "size": 1071,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/unicode-normalization-0.1.26/LICENSE-UNICODE",
+      "size": 1995,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/wasm-bindgen-0.2.131/LICENSE-APACHE",
+      "size": 10847,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/wasm-bindgen-0.2.131/LICENSE-MIT",
+      "size": 1057,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/wasm-bindgen-macro-0.2.131/LICENSE-APACHE",
+      "size": 10847,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/wasm-bindgen-macro-0.2.131/LICENSE-MIT",
+      "size": 1057,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/wasm-bindgen-macro-support-0.2.131/LICENSE-APACHE",
+      "size": 10847,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/wasm-bindgen-macro-support-0.2.131/LICENSE-MIT",
+      "size": 1057,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/wasm-bindgen-shared-0.2.131/LICENSE-APACHE",
+      "size": 10847,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/wasm-bindgen-shared-0.2.131/LICENSE-MIT",
+      "size": 1057,
+      "mode": 420
+    },
+    {
+      "path": "generated/licenses/zmij-1.0.23/LICENSE-MIT",
+      "size": 1023,
+      "mode": 420
+    },
+    {
+      "path": "generated/THIRD_PARTY_NOTICES.md",
+      "size": 4650,
+      "mode": 420
+    },
+    {
+      "path": "host-validation.mjs",
+      "size": 1426,
+      "mode": 420
+    },
+    {
+      "path": "node-source.mjs",
+      "size": 4933,
+      "mode": 420
+    },
+    {
+      "path": "node-worker.mjs",
+      "size": 1665,
+      "mode": 420
+    },
+    {
+      "path": "node.d.mts",
+      "size": 497,
+      "mode": 420
+    },
+    {
+      "path": "node.mjs",
+      "size": 5948,
+      "mode": 420
+    },
+    {
+      "path": "package.json",
+      "size": 1332,
+      "mode": 420
+    },
+    {
+      "path": "read-cache.mjs",
+      "size": 1444,
+      "mode": 420
+    },
+    {
+      "path": "worker.mjs",
+      "size": 3477,
+      "mode": 420
+    }
+  ],
+  "entryCount": 105,
+  "bundled": [],
+  "sha256": "456dbc795ad2863004b6cce161091c03888e14869be40025a7fd820483409502",
+  "revision": "77789c2f6ba0738f2dbf43a15160f1a425abf8ba",
+  "publication": false
+}
