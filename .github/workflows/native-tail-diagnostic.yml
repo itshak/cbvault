@@ -1,0 +1,74 @@
+name: Bounded exact-candidate native tail diagnostic (non-publishing)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            cell: rich-x64-classic-positioned
+            tier: rich
+          - runner: ubuntu-24.04-arm
+            cell: rich-arm-modern-mapped
+            tier: rich
+          - runner: ubuntu-24.04
+            cell: standard-x64-classic-mapped
+            tier: standard
+    env:
+      PUBLISHED_SHA: 08fa0cf8f1d7eaada9ae72ccc33d017c790daeac
+      PRECHECKED_SHA: d01ec81c10eb45a88f518f2c6d30bb85f156a5d0
+      FINAL_SHA: 77789c2f6ba0738f2dbf43a15160f1a425abf8ba
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify admitted corpus and immutable source identities
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.1 --profile minimal
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/target" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/bin" qualification
+          export TIER="${{ matrix.tier }}"
+          read -r stem sha url < <(python3 -c 'import json,os;m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]];print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/corpus.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/corpus.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > qualification/member-hashes.json
+          rm "$RUNNER_TEMP/corpus.tar.zst"
+          { rustc +1.97.1 --version; uname -a; lscpu; echo "published=$PUBLISHED_SHA"; echo "prechecked=$PRECHECKED_SHA"; echo "final=$FINAL_SHA"; } > qualification/environment.txt
+          git diff --stat "$PRECHECKED_SHA" "$FINAL_SHA" -- crates > qualification/runtime-diff-stat.txt
+      - name: Build actual previous publication, previous admitted source, registry-only prechecked control and immutable final
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/published" "$PUBLISHED_SHA"
+          git worktree add --detach "$RUNNER_TEMP/prechecked" "$PRECHECKED_SHA"
+          git worktree add --detach "$RUNNER_TEMP/repin" "$PRECHECKED_SHA"
+          git worktree add --detach "$RUNNER_TEMP/final" "$FINAL_SHA"
+          # Control is the previous admitted source with only the actual
+          # published final dependency lock/manifest. No production candidate
+          # is changed and no Git patch, restricted source or private data used.
+          cp "$RUNNER_TEMP/final/Cargo.toml" "$RUNNER_TEMP/repin/Cargo.toml"
+          cp "$RUNNER_TEMP/final/Cargo.lock" "$RUNNER_TEMP/repin/Cargo.lock"
+          git -C "$RUNNER_TEMP/repin" diff --name-only > qualification/repin-diff.txt
+          test "$(cat qualification/repin-diff.txt)" = "$(printf 'Cargo.lock\nCargo.toml')"
+          for name in published prechecked repin final; do
+            cargo +1.97.1 build --locked --release -p cbvault-cli --manifest-path "$RUNNER_TEMP/$name/Cargo.toml"
+            cp "$CARGO_TARGET_DIR/release/cbvault" "$RUNNER_TEMP/bin/$name"
+          done
+          sha256sum "$RUNNER_TEMP/bin/"* > qualification/binaries.sha256
+      - name: Ten balanced interleaved blocks and identical-binary A/A
+        run: |
+          python3 scripts/bench-corpus/native-tail-diagnostic.py --cell "${{ matrix.cell }}" \
+            --fixtures "$RUNNER_TEMP/native" --published "$RUNNER_TEMP/bin/published" --prechecked "$RUNNER_TEMP/bin/prechecked" \
+            --repin "$RUNNER_TEMP/bin/repin" --final "$RUNNER_TEMP/bin/final" --report qualification/results.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-tail-${{ matrix.cell }}
+          path: qualification/
