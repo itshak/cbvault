@@ -17,6 +17,19 @@ Compared with published 0.9.1, the four primary 1M native export cells had geome
 
 Node 24.13.0 portable 1M full PGN export took 28.85–54.13 s in the measured Linux environments; process RSS was approximately 212–226 MiB. Portable and native output hashes agreed for all eight architecture/format/tier combinations. Neither the Node result nor the browser smoke tests establishes 1M mobile-browser performance. Native CTG/archive APIs and full native query grammar are outside the portable scope.
 
+## Post-publication external consumer
+
+A fresh consumer resolved exclusively from the public registry on Rust 1.88.0.
+The external contract compiled and ran on independent generated classic CBH
+and modern 2CBH fixtures (256 slots each), exercising metadata, position,
+material, annotation, opening and ordered scan queries and playable records.
+The resolved graph contained exactly one registry identity each for CBVault
+0.10.0, cbvault-chess 0.10.0, cbvault-format 0.10.0, ChessDB/ChessDB Exec 0.5.0,
+GigaChess 0.6.1 and PgnVault Core 0.4.1. No workspace paths, Git sources,
+CBVault fixture or WASM build crates were present. The published npm manifest
+declares no runtime, optional or peer dependencies, supports Node >=20,
+and exposes the browser, Node and worker entry points.
+
 ## Published immutable artifacts
 
 All four [crates.io](https://crates.io/crates/cbvault/0.10.0) entries are non-yanked, Rust 1.88 MSRV. Independently downloaded registry archives matched rehearsal bytes and sparse-index hashes:
