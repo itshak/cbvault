@@ -1517,7 +1517,10 @@ impl<'db> NativeQuerySession<'db> {
     ///
     /// The manoeuvre is a second stage: only the records `query` keeps are
     /// replayed for it. The diagnostics count the full range even when only the
-    /// first `retain` matches are returned.
+    /// first `retain` matches are returned. Replay diagnostics count operations
+    /// in both stages; a record requiring both stages can contribute twice.
+    /// Intermediate candidate/match storage is bounded by source waves; only
+    /// the caller's explicitly unbounded result can grow with the whole source.
     #[allow(clippy::too_many_arguments)]
     pub fn search_manoeuvre(
         &self,
@@ -1533,27 +1536,71 @@ impl<'db> NativeQuerySession<'db> {
         if query.eligibility() == q::Eligibility::GuidingTexts {
             return Err(q::QueryError::Unsupported("manoeuvres in guiding texts").into());
         }
-        let (candidates, mut total) = self.search_range_u32(query, context, first, last, None, cancel)?;
-        let span = candidates.len().div_ceil(context.threads().saturating_mul(16)).clamp(256, 8192);
-        let count = u32::try_from(candidates.len()).map_err(|_| q::QueryError::ResourceLimit)?;
-        let parts: Vec<(u32, u32)> =
-            (0..count).step_by(span).map(|lo| (lo, lo.saturating_add(span as u32).min(count))).collect();
-        let found = context.collect_query_ranges(&parts, |&(lo, hi)| {
-            self.replay_manoeuvre(&compiled, &candidates[lo as usize..hi as usize], cancel)
-        })?;
+        // Bound intermediate candidate and replay results by an actual source
+        // range; applying retain only at the end of a full database scan
+        // previously allocated every candidate and every matched ID.
+        const RAW_WAVE: u32 = 65_536;
+        let first = first.max(1);
+        let last = if last == 0 { self.db.records() } else { last.min(self.db.records()) };
+        let mut total = new_diagnostics(true);
+        let mut ids = Vec::new();
+        if first > last {
+            // Preserve validation and unsupported-query errors on empty input.
+            return self.search_range_u32(query, context, first, last, Some(0), cancel);
+        }
+        let mut lo = first;
+        loop {
+            cancel.check()?;
+            let hi = lo.saturating_add(RAW_WAVE - 1).min(last);
+            let (candidates, d) = self.search_range_u32(query, context, lo, hi, None, cancel)?;
+            total.header_only &= d.header_only && candidates.is_empty();
+            total.eligible_headers += d.eligible_headers;
+            total.header_accepted += d.header_accepted;
+            total.header_rejected += d.header_rejected;
+            total.summary_records += d.summary_records;
+            total.summary_decided += d.summary_decided;
+            total.summary_sampled += d.summary_sampled;
+            total.summary_sample_possible += d.summary_sample_possible;
+            total.resumed_id_scan |= d.resumed_id_scan;
+            total.replayed_records += d.replayed_records + candidates.len() as u64;
+            *total.annotation_payload_records.get_or_insert(0) += d.annotation_payload_records.unwrap_or(0);
+            *total.annotation_topology_records.get_or_insert(0) += d.annotation_topology_records.unwrap_or(0);
+            let span = candidates.len().div_ceil(context.threads().saturating_mul(16)).clamp(256, 8192);
+            let count = candidates.len() as u32;
+            let parts: Vec<(u32, u32)> =
+                (0..count).step_by(span).map(|lo| (lo, lo.saturating_add(span as u32).min(count))).collect();
+            let remaining = retain.map(|limit| limit.saturating_sub(ids.len()));
+            let found = context.collect_query_ranges(&parts, |&(lo, hi)| {
+                self.replay_manoeuvre(&compiled, &candidates[lo as usize..hi as usize], remaining, cancel)
+            })?;
+            cancel.check()?;
+            for (part, n) in found {
+                total.matches += n;
+                let remaining = retain.map_or(usize::MAX, |limit| limit.saturating_sub(ids.len()));
+                ids.extend(part.into_iter().take(remaining));
+            }
+            if hi == last {
+                break;
+            }
+            lo = hi + 1;
+        }
         cancel.check()?;
-        total.replayed_records += u64::from(count);
-        total.matches = found.iter().map(|ids| ids.len() as u64).sum();
-        let ids = found.into_iter().flatten().take(retain.unwrap_or(usize::MAX)).collect();
         Ok((ids, total))
     }
 
     /// The records of ascending `ids` in which the manoeuvre was played.
-    fn replay_manoeuvre(&self, compiled: &Manoeuvres, ids: &[u32], cancel: q::Cancellation<'_>) -> Result<Vec<u32>> {
+    fn replay_manoeuvre(
+        &self,
+        compiled: &Manoeuvres,
+        ids: &[u32],
+        retain: Option<usize>,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<(Vec<u32>, u64)> {
         let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
         let mut sink = ManoeuvreSink::new(compiled, cancel);
         let mut header_bytes = Vec::new();
         let mut found = Vec::new();
+        let mut count = 0u64;
         let mut rest = ids;
         while let (Some(&lo), Some(&end)) = (rest.first(), rest.last()) {
             cancel.check()?;
@@ -1571,7 +1618,10 @@ impl<'db> NativeQuerySession<'db> {
                 |h| match sink.replay(&mut replay, h) {
                     Ok(matched) => {
                         if matched {
-                            found.push(h.id());
+                            count += 1;
+                            if retain.is_none_or(|n| found.len() < n) {
+                                found.push(h.id());
+                            }
                         }
                         true
                     }
@@ -1589,7 +1639,7 @@ impl<'db> NativeQuerySession<'db> {
                 return Err(q::QueryError::Backend("native query execution").into());
             }
         }
-        Ok(found)
+        Ok((found, count))
     }
 
     fn scan_ids_fast(

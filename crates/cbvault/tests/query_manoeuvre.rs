@@ -203,6 +203,12 @@ fn a_manoeuvre_combines_with_the_query_the_range_and_the_limit() {
     let every = q::Query::new(q::Expr::True);
     let (found, total) = run(&every, 1, 0, Some(1)).expect("a search");
     assert_eq!((found, total.matches, total.replayed_records), (vec![1], 2, 4), "the count covers the whole range");
+    assert!(!total.header_only, "manoeuvre replay is not header-only");
+    let (found, zero) = run(&every, 1, 0, Some(0)).unwrap();
+    assert!(found.is_empty());
+    assert_eq!(zero.matches, 2);
+    assert_eq!(zero.replayed_records, 4);
+    assert!(!zero.header_only);
     assert_eq!(run(&every, 2, 3, None).expect("a search").0, [3]);
     let short = q::Query::new(q::Expr::atom(q::RecordAtom::Metadata(q::MetadataAtom::Score(q::Score::WhiteWin))));
     let kept = session.search_range_u32(&short, &context, 1, 0, None, q::Cancellation::default()).unwrap().0;
@@ -532,4 +538,50 @@ fn random_trees_agree_with_the_slow_verifier() {
         }
     }
     assert!(some > 60 && only_in_variations > 15 && absent == 40, "{some} {only_in_variations} {absent}");
+}
+
+#[test]
+fn manoeuvre_bounded_waves_preserve_order_count_and_late_failure() {
+    const WAVE: u32 = 65_536;
+    let hit = classic_record("", "e2e4");
+    let miss = classic_record("", "d2d4");
+    let bad = vec![0, 0xff, 0xff, 0xff];
+    let expected = [1, WAVE, WAVE + 1, WAVE + 2];
+    let make = |name: &str, corrupt: bool| {
+        let mut b = Builder::new();
+        for id in 1..=WAVE + 2 {
+            b.game(if corrupt && id == WAVE + 2 {
+                &bad
+            } else if expected.contains(&id) {
+                &hit
+            } else {
+                &miss
+            });
+        }
+        b.write(name)
+    };
+    let fixture = make("manoeuvre-wave", false);
+    let db = Database::open(fixture.base()).unwrap();
+    let s = NativeQuerySession::new(&db).unwrap();
+    let q = q::Query::new(q::Expr::True);
+    let m = Manoeuvre::new(parse_manoeuvre("wPe2e4").unwrap());
+    for (workers, retain) in [(1, None), (4, Some(0)), (4, Some(1)), (4, Some(3)), (4, None)] {
+        let c = SearchContext::new(workers).unwrap();
+        let (ids, stats) = s.search_manoeuvre(&q, &m, &c, 1, 0, retain, q::Cancellation::default()).unwrap();
+        assert_eq!(ids, expected[..retain.unwrap_or(expected.len()).min(expected.len())]);
+        assert_eq!(stats.matches, 4);
+        assert_eq!(stats.replayed_records, u64::from(WAVE + 2));
+        assert!(!stats.header_only);
+    }
+    let c = SearchContext::new(4).unwrap();
+    let visits = std::sync::atomic::AtomicUsize::new(0);
+    let stop = || visits.fetch_add(1, std::sync::atomic::Ordering::Relaxed) > 100_000;
+    assert!(s.search_manoeuvre(&q, &m, &c, 1, 0, Some(0), q::Cancellation(Some(&stop))).is_err());
+    let damaged = make("manoeuvre-wave-corrupt", true);
+    let db = Database::open(damaged.base()).unwrap();
+    let s = NativeQuerySession::new(&db).unwrap();
+    assert!(
+        s.search_manoeuvre(&q, &m, &c, 1, 0, Some(0), q::Cancellation::default()).is_err(),
+        "retain zero must still report a late invalid record"
+    );
 }
