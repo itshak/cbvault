@@ -1,0 +1,73 @@
+name: Portable public corpus qualification
+on:
+  push:
+    branches: [feat/cbvault-010-flagship]
+    paths: [".github/workflows/portable-public-corpus.yml"]
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: Explicit admitted public corpus tier
+        type: choice
+        options: [smoke, rich, standard]
+        default: smoke
+permissions:
+  contents: read
+jobs:
+  native-portable:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        tier: ${{ fromJSON(github.event_name == 'push' && '["rich","standard"]' || format('["{0}"]', inputs.tier)) }}
+    timeout-minutes: 90
+    env:
+      TIER: ${{ matrix.tier }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.97.1
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Build one immutable release WASM and native CLI
+        run: |
+          cargo +1.97.1 install wasm-bindgen-cli --version 0.2.131 --locked
+          bindings/npm/build-dev.sh
+          cargo +1.97.1 build --locked --release -p cbvault-cli
+      - name: Verify pinned public corpus
+        run: |
+          set -euo pipefail
+          mkdir qualification
+          read -r stem sha url < <(python3 -c 'import json,os;m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]];print(m["stem"],m["sha256"],m["url"])')
+          echo "STEM=$stem" >> "$GITHUB_ENV"
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > qualification/member-hashes.json
+          { rustc +1.97.1 --version; node --version; uname -a; lscpu; git rev-parse HEAD; } > qualification/environment.txt
+      - name: Node full-output parity and resource observations
+        run: |
+          set -o pipefail
+          for ext in cbh 2cbh; do
+            /usr/bin/time -v -o "qualification/portable-$ext-time.txt" node bindings/npm/test/realistic.mjs "$RUNNER_TEMP/native" "$STEM" "$TIER" "$ext" | tee "qualification/portable-$ext.jsonl"
+          done
+      - name: Native single-thread full-output baseline (observational, not paired)
+        run: |
+          set -euo pipefail
+          for ext in cbh 2cbh; do
+            /usr/bin/time -v -o "qualification/native-$ext-time.txt" target/release/cbvault pgn "$RUNNER_TEMP/native/$STEM.$ext" "$RUNNER_TEMP/native-$ext.pgn" --threads 1 --json 2> "qualification/native-$ext.json"
+            sha256sum "$RUNNER_TEMP/native-$ext.pgn" > "qualification/native-$ext.sha256"
+            expected=$(python3 -c 'import json,os,sys;m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]];print(m["export_sha256"][sys.argv[1]])' "$ext")
+            test "$(cut -d" " -f1 "qualification/native-$ext.sha256")" = "$expected"
+            rm "$RUNNER_TEMP/native-$ext.pgn"
+          done
+      - name: Upload raw receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-${{ matrix.tier }}-${{ matrix.runner }}
+          path: qualification/

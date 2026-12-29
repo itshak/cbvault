@@ -40,10 +40,11 @@ export async function openFiles(primary,files,{signal}={}){
     queryNextPage:limit=>validPage(0n,limit)?call("queryNextPage",[limit]):Promise.reject(fail("invalid_argument")),
     getStartBoard96:id=>validId(id)?call("getStartBoard96",[id]):Promise.reject(fail("invalid_argument")),
     openingStatistics:(board,atoms=[])=>board instanceof Uint8Array&&board.length===96?call("openingStatistics",[board,JSON.stringify(atoms)]):Promise.reject(fail("invalid_argument")),
+    liveGameIds:(first,last)=>validId(first)&&validId(last)&&last>=first&&last-first<1024?call("liveGameIds",[first,last]):Promise.reject(fail("invalid_argument")),
     getRecordJson:id=>validId(id)?call("getRecordJson",[id]):Promise.reject(fail("invalid_argument")),
     getMoves:id=>validId(id)?call("getMoves",[id]):Promise.reject(fail("invalid_argument")),
     pageIds:(offset,limit)=>validPage(offset,limit)?call("pageIds",[offset,limit]):Promise.reject(fail("invalid_argument")),
     close:()=>close()
   };
-  return {...api,exportPgn:(ids,options)=>exportPgn(api.getPgn,ids,options)};
+  return {...api,exportPgn:(ids,options)=>exportPgn(batch=>call("getPgnBatch",[batch]),ids,options)};
 }

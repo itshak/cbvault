@@ -11,6 +11,7 @@ export interface DatabaseSession {
   queryNextPage(limit: number): Promise<QueryPage>;
   getStartBoard96(id: number): Promise<Uint8Array>;
   openingStatistics(board:Uint8Array, atoms?:QueryAtom[]): Promise<OpeningStatistics>;
+  liveGameIds(first: number, last: number): Promise<Uint32Array>;
   getRecordJson(id: number): Promise<string>;
   getMoves(id: number): Promise<Uint16Array>;
   pageIds(offset: bigint, limit: number): Promise<IdPage>;

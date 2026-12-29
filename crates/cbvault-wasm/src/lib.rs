@@ -271,6 +271,30 @@ impl Session {
         Ok(pgn)
     }
 
+    /// A bounded prefix of up to 32 explicit IDs, using the same native
+    /// emitter. Never split a record at the Rust/host boundary.
+    #[wasm_bindgen(js_name = getPgnBatch)]
+    pub fn get_pgn_batch(&mut self, ids: &[u32]) -> Result<Object, JsValue> {
+        if ids.is_empty() || ids.len() > 32 || ids.contains(&0) {
+            return Err(js_error("invalid_argument", "invalid PGN batch"));
+        }
+        let mut bytes = Vec::new();
+        let mut consumed = 0;
+        for &id in ids {
+            let game = self.get_pgn(id, true)?;
+            if bytes.len().checked_add(game.len()).is_none_or(|len| len > MAX_PGN) {
+                break;
+            }
+            bytes.try_reserve(game.len()).map_err(|_| js_error("resource_limit", "PGN batch allocation failed"))?;
+            bytes.extend_from_slice(game.as_bytes());
+            consumed += 1;
+        }
+        let result = Object::new();
+        set(&result, "bytes", &Uint8Array::from(bytes.as_slice()).into())?;
+        set(&result, "consumed", &JsValue::from(consumed))?;
+        Ok(result)
+    }
+
     /// Canonical ChessDB logical record with full available tree and coverage.
     /// JSON is returned intact (no JavaScript coercion of native values).
     #[wasm_bindgen(js_name = getRecordJson)]
@@ -376,6 +400,17 @@ impl Session {
         }
         set(&result, "rows", &rows.into())?;
         Ok(result)
+    }
+
+    /// Bounded raw record range (inclusive, one-based), returning only live
+    /// game IDs. Unlike ranked queries this visits each requested slot once.
+    #[wasm_bindgen(js_name = liveGameIds)]
+    pub fn live_game_ids(&self, first: u32, last: u32) -> Result<js_sys::Uint32Array, JsValue> {
+        if first == 0 || last < first || u64::from(last) - u64::from(first) + 1 > MAX_PAGE as u64 {
+            return Err(js_error("invalid_argument", "invalid raw record span"));
+        }
+        let scan = cbvault::bridge::scan_ids_range(&self.db, first, last, &Filter::All, 1).map_err(engine)?;
+        Ok(js_sys::Uint32Array::from(scan.ids()))
     }
 
     /// Exact source-order IDs and total (bounded page; no JS post-filter).

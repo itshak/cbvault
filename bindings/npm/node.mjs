@@ -1,91 +1,62 @@
+// This module contains no database I/O. Open one dedicated worker per source
+// session so cancellation and disposal release WASM memory and descriptors.
+import {Worker} from "node:worker_threads";
 import {exportPgn} from "./export.mjs";
-// Node owns read-only descriptors. Each read checks the file identity and
-// generation metadata before and after I/O; no implicit whole-file fallback.
-import fs from "node:fs";
-import path from "node:path";
-import init, { Session } from "./generated/cbvault_wasm.js";
-import { cachedRead } from "./read-cache.mjs";
-
-let initialized;
-function ready() {
-  // Only reads the bundled WASM module, never a selected database.
-  return initialized ??= init({module_or_path: fs.readFileSync(new URL("./generated/cbvault_wasm_bg.wasm", import.meta.url))});
-}
-const fail = (code) => Object.assign(new Error(code), {code});
-const requireId=id=>{if(!Number.isInteger(id)||id<=0||id>0xffffffff)throw fail("invalid_argument");};
-const requirePage=(offset,limit)=>{if(typeof offset!=="bigint"||offset<0n||offset>0xffffffffffffffffn||!Number.isInteger(limit)||limit<0||limit>1024)throw fail("invalid_argument");};
-function same(a, b) {
-  return a.dev === b.dev && a.ino === b.ino && a.size === b.size &&
-    a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
-}
-
-export async function openFiles(primary, files) {
-  if (!Array.isArray(files) || files.length > 32) throw fail("invalid_argument");
-  await ready();
-  files = files.map(file=>path.resolve(file));
-  const entries = [];
-  let session;
-  let closed = false;
-  const close = () => {
-    if (closed) return;
-    closed = true;
-    try {session?.free();} finally {for (const entry of entries) fs.closeSync(entry.fd);}
-  };
-  const check = (entry) => {
-    if (!same(entry.snapshot, fs.fstatSync(entry.fd, {bigint: true})) ||
-        !same(entry.snapshot, fs.statSync(entry.path, {bigint: true}))) throw fail("stale_source");
-  };
-  const run = (call) => {
-    if (closed) throw fail("closed");
-    try {
-      entries.forEach(check);
-      const result = call();
-      entries.forEach(check);
-      return result;
-    } catch (error) {close(); throw error;}
-  };
-  try {
-    const sources = files.map(file => {
-      const name = path.basename(file);
-      const fd = fs.openSync(file, "r");
-      try {
-        const snapshot = fs.fstatSync(fd, {bigint: true});
-        if (!snapshot.isFile()) throw fail("invalid_argument");
-        const entry = {fd, path: file, snapshot};
-        entries.push(entry);
-        const read = cachedRead(snapshot.size, (offset, length) => {
-          if (length > 1048576 || offset < 0n || offset + BigInt(length) > snapshot.size)
-            throw fail("resource_limit");
-          check(entry);
-          const data = new Uint8Array(length);
-          for (let done=0;done<length;) {
-            const read=fs.readSync(fd,data,done,length-done,offset+BigInt(done));
-            if(read===0)throw fail("truncated");
-            done+=read;
-          }
-          check(entry);
-          return data;
-        });
-        return [name, snapshot.size, (offset,length)=>{check(entry);return read(offset,length);}];
-      } catch (error) {
-        if (!entries.some(entry=>entry.fd===fd)) fs.closeSync(fd);
-        throw error;
-      }
+const fail=code=>Object.assign(new Error(code),{code});
+const validId=id=>Number.isInteger(id)&&id>0&&id<=0xffffffff;
+const validPage=(offset,limit)=>typeof offset==="bigint"&&offset>=0n&&offset<=0xffffffffffffffffn&&Number.isInteger(limit)&&limit>=0&&limit<=1024;
+export async function openFiles(primary,files,{signal}={}){
+  if(!Array.isArray(files)||files.length>32)throw fail("invalid_argument");
+  const worker=new Worker(new URL("./node-worker.mjs",import.meta.url),{trackUnmanagedFds:true});
+  let pending,closed=false,next=1,closing;
+  function close(code="closed"){
+    if(closed)return closing;
+    closed=true;
+    signal?.removeEventListener("abort",abort);
+    // In-flight native work is interrupted by terminating only its worker.
+    if(pending){
+      pending.reject(fail(code));pending=undefined;
+      closing=worker.terminate().then(()=>undefined);
+    }else{
+      closing=new Promise(resolve=>{
+        worker.once("exit",resolve);
+        try{worker.postMessage({id:next++,method:"close",args:[]});}catch{worker.terminate();}
+      }).then(()=>undefined);
+    }
+    return closing;
+  }
+  const abort=()=>close("cancelled");
+  worker.on("error",()=>close("worker_error"));
+  worker.on("exit",()=>{if(!closed){closed=true;signal?.removeEventListener("abort",abort);pending?.reject(fail("worker_exit"));pending=undefined;}});
+  worker.on("message",data=>{
+    if(closed)return;
+    if(!pending||data.id!==pending.id){close("protocol_error");return;}
+    const done=pending;pending=undefined;
+    if(data.error){done.reject(fail(data.error.code));close();}else done.resolve(data.result);
+  });
+  function call(method,args=[]){
+    if(closed)return Promise.reject(fail("closed"));
+    if(pending)return Promise.reject(fail("busy"));
+    return new Promise((resolve,reject)=>{
+      const id=next++;pending={id,resolve,reject};
+      try{worker.postMessage({id,method,args});}catch{close("worker_error");}
     });
-    session = new Session(primary, sources);
-    entries.forEach(check);
-    const api = {
-      info: () => run(()=>session.info()),
-      getPgn: (id, annotations=true) => {requireId(id);if(typeof annotations!=="boolean")throw fail("invalid_argument");return run(()=>session.getPgn(id, annotations));},
-      queryFirstPage: (atoms,limit) => {requirePage(0n,limit);return run(()=>session.queryFirstPage(JSON.stringify(atoms),limit));},
-      queryNextPage: (limit) => {requirePage(0n,limit);return run(()=>session.queryNextPage(limit));},
-      getStartBoard96: (id) => {requireId(id);return run(()=>session.getStartBoard96(id));},
-      openingStatistics: (board,atoms=[]) => {if(!(board instanceof Uint8Array)||board.length!==96)throw fail("invalid_argument");return run(()=>session.openingStatistics(board,JSON.stringify(atoms)));},
-      getRecordJson: (id) => {requireId(id);return run(()=>session.getRecordJson(id));},
-      getMoves: (id) => {requireId(id);return run(()=>session.getMoves(id));},
-      pageIds: (offset, limit) => {requirePage(offset,limit);return run(()=>session.pageIds(offset, limit));},
-      close
-    };
-    return {...api,exportPgn:(ids,options)=>exportPgn(api.getPgn,ids,options)};
-  } catch (error) {close();throw error;}
+  }
+  signal?.addEventListener("abort",abort,{once:true});
+  if(signal?.aborted){await close("cancelled");throw fail("cancelled");}
+  try{await call("open",[primary,files]);}catch(error){await close();throw error;}
+  const api={
+    info:()=>call("info"),
+    getPgn:(id,annotations=true)=>validId(id)&&typeof annotations==="boolean"?call("getPgn",[id,annotations]):Promise.reject(fail("invalid_argument")),
+    queryFirstPage:(atoms,limit)=>validPage(0n,limit)?call("queryFirstPage",[atoms,limit]):Promise.reject(fail("invalid_argument")),
+    queryNextPage:limit=>validPage(0n,limit)?call("queryNextPage",[limit]):Promise.reject(fail("invalid_argument")),
+    getStartBoard96:id=>validId(id)?call("getStartBoard96",[id]):Promise.reject(fail("invalid_argument")),
+    openingStatistics:(board,atoms=[])=>board instanceof Uint8Array&&board.length===96?call("openingStatistics",[board,atoms]):Promise.reject(fail("invalid_argument")),
+    liveGameIds:(first,last)=>validId(first)&&validId(last)&&last>=first&&last-first<1024?call("liveGameIds",[first,last]):Promise.reject(fail("invalid_argument")),
+    getRecordJson:id=>validId(id)?call("getRecordJson",[id]):Promise.reject(fail("invalid_argument")),
+    getMoves:id=>validId(id)?call("getMoves",[id]):Promise.reject(fail("invalid_argument")),
+    pageIds:(offset,limit)=>validPage(offset,limit)?call("pageIds",[offset,limit]):Promise.reject(fail("invalid_argument")),
+    close:()=>close()
+  };
+  return {...api,exportPgn:(ids,options)=>exportPgn(batch=>call("getPgnBatch",[batch]),ids,options)};
 }
