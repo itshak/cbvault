@@ -4,6 +4,7 @@
 //! `info`, `verify`, `pgn`, `games`, `archive`, `book` and `search`, with stable `--json` output.
 
 mod annotations;
+mod attacks;
 mod book;
 mod manoeuvres;
 mod search;
@@ -86,6 +87,7 @@ fn main() -> ExitCode {
                 };
                 let usage = match topic {
                     "annotations" => annotations::USAGE,
+                    "attacks" => attacks::USAGE,
                     "manoeuvres" => manoeuvres::USAGE,
                     _ => search::USAGE,
                 };

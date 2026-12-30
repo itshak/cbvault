@@ -14,7 +14,7 @@ This document tracks, page by page:
 - For users: [search-guide.md](search-guide.md).
 - Semantics, API and measurements of what is done: [search.md](search.md).
 
-**Status (0.6):** Game data, Position and Material have qualified native implementations. The shared ChessDB 0.4 typed contract and CBVault native annotation inventory, predicates and borrowed visitors are available in the 0.6 release source. The Annotations page is mapped in `cbvault search` (`search-annotations`), and the core of the Manoeuvres page is implemented (Unreleased, `search-manoeuvres`); the other pages remain future work. Use the [public contract](public-contract-0.6.md) and [migration guide](release-0.6.md); a roadmap proposal is not a supported API.
+**Status (0.6):** Game data, Position and Material have qualified native implementations. The shared ChessDB 0.4 typed contract and CBVault native annotation inventory, predicates and borrowed visitors are available in the 0.6 release source. The Annotations page is mapped in `cbvault search` (`search-annotations`), and the core of the Manoeuvres page is implemented (`search-manoeuvres`), and so is the Attacks page (Unreleased, `search-attacks`); the other pages remain future work. Use the [public contract](public-contract-0.6.md) and [migration guide](release-0.6.md); a roadmap proposal is not a supported API.
 
 ## How we decide what a box means
 
@@ -143,25 +143,18 @@ the dialog's order from bit 8 on.
 - anchor it with 2–3 ChessBase searches on rare medals;
 - any bit that is not confirmed stays `Unsupported`.
 
-### Attacks: 🔜 planned
+### Attacks: ✅ done (`search-attacks`)
 
 **What it is:** a static attack and defence count on each position. It is
 deterministic.
 
-**Query shape:**
-
-```text
-AttackQuery { piece: (Color, Role), square: Option<Square>,
-              attacked_by: [u8; 6], defended_by: [u8; 6],
-              additional_attackers: u8, additional_defenders: u8,
-              exact: bool }   // "No other attackers or defenders"
-```
-
-**Plan:**
-- Count direct attacks with gigachess `attackers_to` and the real occupancy.
-- X-rays and pins are not counted; this is documented, and one control
-  search checks it ❓.
-- Window: the main line, plus variations with "Include lines".
+**Done:** the man and its square, *Attacked by*, *Defended by*, *Additional*, *No
+other attackers or defenders* and *Include lines*, with the semantics measured in
+ChessBase: see [search.md](search.md#the-attacks-page). The control search showed
+that men behind others on the same line do count, contrary to the first plan, and
+that pinned men count. It is a native stage
+(`NativeQuerySession::search_attacks`); a shared predicate is left to a ChessDB
+proposal.
 
 ### Manoeuvres: ✅ done (`search-manoeuvres`, `search-manoeuvre-tactics`)
 
@@ -287,7 +280,7 @@ with N to calibrate ❓.
 |---|---|---|
 | 1 | `search-annotations` | Stored data, self-contained; builds the annotation stage |
 | 2 | `search-medals` | Reuses the annotation stage |
-| 3 | `search-attacks` | Static predicate; the attack helpers serve the tactics later |
+| 3 | `search-attacks` | ✅ Static predicate; the attack helpers serve the tactics later |
 | 4 | `search-manoeuvres` | Builds the move events, where the API shape matters most |
 | 5 | `search-manoeuvre-tactics` | ✅ Uses the SEE and pin helpers of GigaChess 0.6 |
 | 6 | `search-strategy` | Reuses the shared canonical pawn geometry |
