@@ -462,6 +462,73 @@ differ, and CBVault keeps the meaning documented above:
 - The Position search itself is unchanged: 4.48-4.55 s against 4.51-4.54 s for
   0.9.1, in three alternating pairs with the same matches.
 
+## The "Attacks" page
+
+`NativeQuerySession::search_attacks` takes an `Attacks` next to the canonical
+query and, optionally, a `Manoeuvre`. Like the manoeuvres it is a native second
+stage over the records the query keeps, and `capabilities()` does not announce it.
+`cbvault search` builds it from these options (`search --help attacks`):
+
+| Dialog box | `cbvault search` | Meaning |
+|---|---|---|
+| The piece, its colour and square | `--attacked bN`, `--attacked bNe5` | The man under attack, on any square or on one; never a king |
+| Attacked by | `--attacked-by RB` | At least these men of the other side aim at it; `RR` is two rooks |
+| Defended by | `--defended-by P` | At least these men of its own side aim at it |
+| Additional | a `*` for each: `--attacked-by "P**"` | At least that many more men, of any kind |
+| No other attackers or defenders | `--attack-exact` | The total of each side is exactly the men given, `*` included; a side left out has none |
+| Include lines in search | `--include-variations` | Also the positions of each variation |
+
+One position must have everything on one man. Every position of the searched lines
+counts, the starting position included. A man aims at the target when it attacks its
+square, and also when it stands behind another man that aims at the target along the
+same line (a battery). The line passes through a pawn, bishop, rook or queen of
+either side, never through a king. Pinned men count, and so does a king, even when
+it could not legally take.
+
+A king under attack, a repeated option and a page without attackers or defenders are
+invalid: ChessBase does not activate a blank page, and CBVault never answers one with
+the whole database. Guiding texts are unsupported.
+
+### Distance to ChessBase '27
+
+The rules above come from ten searches in ChessBase '27 over 600 random games
+generated for the purpose, as a 2CBH database. An independent python-chess program
+that adds the first two habits below predicted every game ChessBase listed; without
+them it returns the same ordered ids as CBVault.
+
+- **After a capture**: ChessBase skips the position right after a capture.
+- **A single attacker**: ChessBase drops a man attacked once by a man of the same or
+  greater value (pawn, then knight and bishop, rook, queen, king).
+- **The list**: on 2CBH ChessBase lists the game before the one found.
+
+None is in its help, and each hides positions that meet the boxes, so CBVault
+does not reproduce them and finds more games:
+
+| Search (600 random games) | ChessBase | CBVault |
+|---|--:|--:|
+| `bN`, attacked by `RQ` | 20 | 24 |
+| `bQ`, attacked by `RB` | 18 | 29 |
+| `bQ`, attacked by `K` | 9 | 143 |
+| `bN`, attacked by `P**` | 34 | 47 |
+| `bQ`, defended by `RB` | 4 | 31 |
+| `bN`, attacked by `R`, defended by `P` | 11 | 37 |
+| `bN`, attacked by `R`, defended by `K` | 0 | 22 |
+| `bN`, attacked by `**`, defended by `**` | 29 | 35 |
+| `bN`, attacked by `R*`, exact | 29 | 37 |
+
+In the tenth, `bQ` attacked by `R`, exact, the 40 games on the screen were as
+predicted; the total was not read. ChessBase's *Include lines* was not measured for
+this page: here it has the meaning it has on the other pages. ChessBase ignores the
+page altogether when it searches a PGN file.
+
+### Speed (contributor, Mega Database 2027)
+
+12,603,309 games replayed, warm, one run each: `bN` attacked by `RB` and defended by
+`P` 7.4 s (753,763 games), `bNe5` attacked by `QRR` 4.8 s (8,529 games); `bQ`
+attacked by `P**`, exact, with `--elo 2700-`, 0.5 s. The shared second stage did not slow the manoeuvres: the
+Greek gift took 6.01 and 6.02 s before, 6.19 and 6.02 s after, interleaved, with the
+same ids.
+
 ## How it runs
 
 1. **Name fields are cached lazily.** Canonical readers populate compact folded fields once per database/name table. Both player lines, annotator (native) and any text share the player scan. Cancelled builds are not published; no lock is held during I/O.

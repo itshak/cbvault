@@ -130,6 +130,34 @@ fn manoeuvres(criterion: &mut Criterion) {
     group.finish();
 }
 
+/// The "Attacks" page over the replay fixture, on one thread.
+fn attacks(criterion: &mut Criterion) {
+    use cbvault::query::{AttackForce, Attacks, NativeQuerySession, contracts as q};
+    if std::env::var_os("CBVAULT_QUERY_REPORT").is_some() {
+        return;
+    }
+    let temp = build();
+    let db = Database::open(temp.base()).expect("the fixture set");
+    let session = NativeQuerySession::new(&db).expect("a session");
+    let context = cbvault::bridge::SearchContext::new(1).expect("a context");
+    let every = q::Query::new(q::Expr::True);
+    let mut group = criterion.benchmark_group("query_attacks");
+    group.throughput(Throughput::Elements(u64::from(GAMES)));
+    // None occurs, so every position of every main line is read.
+    for (name, target, men) in [("one_square", "bNe5", "QRRBBNNP"), ("every_pawn", "bP", "QRRBBNNP")] {
+        let mut page = Attacks::parse_target(target).expect("a target");
+        page.attacked_by = AttackForce::parse(men).expect("men");
+        group.bench_function(format!("{name}_1_thread"), |b| {
+            b.iter(|| {
+                let none = q::Cancellation::default();
+                let found = session.search_attacks(&every, &page, None, &context, 1, 0, None, none);
+                std::hint::black_box(found.expect("a search").1.matches)
+            })
+        });
+    }
+    group.finish();
+}
+
 /// [`GAMES`] games of 1.e4, each with an English text after the move (every
 /// third one says "dramatically", the others "a dramatic finish"), a `!` and a
 /// coloured square or, on odd games, an arrow.
@@ -282,5 +310,5 @@ fn report(_criterion: &mut Criterion) {
     }
 }
 
-criterion_group!(benches, fixture, annotations, manoeuvres, report);
+criterion_group!(benches, fixture, annotations, manoeuvres, attacks, report);
 criterion_main!(benches);
