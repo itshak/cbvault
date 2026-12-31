@@ -26,8 +26,10 @@
   "files": [
     "README.md",
     "LICENSE.oschess-cb-bridge",
+    "LICENSE.cbh2pgn",
     "THIRD_PARTY_NOTICES.md",
     "generated/LICENSE.oschess-cb-bridge",
+    "generated/LICENSE.cbh2pgn",
     "browser.mjs",
     "browser.d.mts",
     "worker.mjs",

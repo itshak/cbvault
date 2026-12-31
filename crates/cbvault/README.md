@@ -30,4 +30,4 @@ With `GameSink`, select only the mainline moves, position keys and annotations y
 
 ### License and attribution
 
-MIT. Portions derive from MIT-era oschess-cb-bridge; retain the accompanying `LICENSE`, `LICENSE.oschess-cb-bridge` and `THIRD_PARTY_NOTICES.md` when redistributing source or compiled products containing substantial portions. The later AGPL upstream is not incorporated.
+MIT. Portions derive from MIT-era oschess-cb-bridge; retain the accompanying `LICENSE`, `LICENSE.oschess-cb-bridge`, `LICENSE.cbh2pgn` and `THIRD_PARTY_NOTICES.md` when redistributing source or compiled products containing substantial portions. The later AGPL upstream is not incorporated.

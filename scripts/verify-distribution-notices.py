@@ -10,7 +10,9 @@ UPSTREAM = "LICENSE.oschess-cb-bridge"
 NOTICE = "THIRD_PARTY_NOTICES.md"
 CHECKSUM = "3fe2132489c3b692e7fd45c09df53e0707c74c75af4d8c2b5bcfe13b1951e91e"
 PUBLISHED = ("cbvault-format", "cbvault-chess", "cbvault", "cbvault-cli")
-FILES = (UPSTREAM, NOTICE)
+CBH2PGN = "LICENSE.cbh2pgn"
+CBH2PGN_SHA256 = "8e24794be28ad40ff1e860900bd8a2e3f74a95afcc586005568e9ab5a52650e7"
+FILES = (UPSTREAM, CBH2PGN, NOTICE)
 HEADER = b"// Copyright (c) 2026 the oschess-cb-bridge contributors\n// Modified for cbvault (MIT License). See docs/provenance.md.\n"
 PORTED = (
     "crates/cbvault-chess/src/decode.rs",
@@ -70,6 +72,13 @@ def validate(root):
         raise ValueError("pinned v1.0.3 upstream MIT permission text differs")
     if upstream not in (root / NOTICE).read_bytes():
         raise ValueError("canonical provenance notice lacks full upstream MIT text")
+    table_notice = (root / CBH2PGN).read_bytes()
+    if hashlib.sha256(table_notice).hexdigest() != CBH2PGN_SHA256:
+        raise ValueError("preserved cbh2pgn MIT permission text differs")
+    if table_notice not in (root / NOTICE).read_bytes():
+        raise ValueError("canonical provenance notice lacks complete cbh2pgn MIT text")
+    if b"Credited 256-byte move-table data: Copyright (c) 2022 Dominik Klein." not in (root / "crates/cbvault-format/src/tables.rs").read_bytes():
+        raise ValueError("credited cbh2pgn source notice missing")
     for path in PORTED:
         check_header(root / path)
     for crate in (*PUBLISHED, "cbvault-fixtures", "cbvault-wasm"):

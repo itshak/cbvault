@@ -17,7 +17,7 @@ const licenseRoot=path.join(source,"generated/licenses");
 // Fail closed if the standalone package or generated WASM notice differs
 // from the canonical repository bytes, including the exact upstream MIT text.
 const canonicalRoot=path.resolve(source,"../..");
-for(const notice of ["LICENSE","LICENSE.oschess-cb-bridge","THIRD_PARTY_NOTICES.md"]){
+for(const notice of ["LICENSE","LICENSE.oschess-cb-bridge","LICENSE.cbh2pgn","THIRD_PARTY_NOTICES.md"]){
   for(const relative of [notice,`generated/${notice}`]){
     assert.equal(digest(path.join(source,relative)),digest(path.join(canonicalRoot,notice)),relative);
   }
@@ -64,7 +64,7 @@ try{
   }
   assert.deepEqual(packed.files.map(f=>f.path).sort(),allFiles(stage).sort());
   assert(packed.files.every(({path:p})=>!p.includes("node_modules")&&!p.includes("test/")&&!p.includes(".map")&&!p.includes(".env")));
-  for(const p of ["LICENSE","README.md","package.json","generated/cbvault_wasm_bg.wasm","generated/THIRD_PARTY_NOTICES.md","generated/LICENSE.oschess-cb-bridge","LICENSE.oschess-cb-bridge","THIRD_PARTY_NOTICES.md","browser.d.mts","node.d.mts"])assert(packed.files.some(f=>f.path===p),p);
+  for(const p of ["LICENSE","README.md","package.json","generated/cbvault_wasm_bg.wasm","generated/THIRD_PARTY_NOTICES.md","generated/LICENSE.oschess-cb-bridge","generated/LICENSE.cbh2pgn","LICENSE.oschess-cb-bridge","LICENSE.cbh2pgn","THIRD_PARTY_NOTICES.md","browser.d.mts","node.d.mts"])assert(packed.files.some(f=>f.path===p),p);
   const sha256=createHash("sha256").update(fs.readFileSync(path.join(destination,packed.filename))).digest("hex");
   fs.writeFileSync(path.join(destination,"pack.json"),JSON.stringify({...packed,sha256,revision:process.env.GITHUB_SHA??execFileSync("git",["rev-parse","HEAD"],{cwd:source,encoding:"utf8"}).trim(),publication:false},null,2)+"\n");
   console.log(packed.filename,sha256);

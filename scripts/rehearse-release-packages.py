@@ -40,7 +40,7 @@ def extract(archive, dest):
     assert manifest["package"]["license"] == "MIT", archive
     assert (package / "LICENSE").is_file(), archive
     if manifest["package"]["name"] in NAMES:
-        for notice in ("LICENSE", "LICENSE.oschess-cb-bridge", "THIRD_PARTY_NOTICES.md"):
+        for notice in ("LICENSE", "LICENSE.oschess-cb-bridge", "LICENSE.cbh2pgn", "THIRD_PARTY_NOTICES.md"):
             assert (package / notice).read_bytes() == (ROOT / notice).read_bytes(), (archive, notice)
     assert (package / "Cargo.lock").is_file(), archive
     for key in ("dependencies", "dev-dependencies", "build-dependencies"):
@@ -83,7 +83,7 @@ def main():
                 if a.revision and name in NAMES:
                     assert sha == a.revision, (name, sha, a.revision)
                 license_files = {f: hashlib.sha256((path / f).read_bytes()).hexdigest()
-                                 for f in ("LICENSE", "LICENSE.oschess-cb-bridge", "THIRD_PARTY_NOTICES.md")
+                                 for f in ("LICENSE", "LICENSE.oschess-cb-bridge", "LICENSE.cbh2pgn", "THIRD_PARTY_NOTICES.md")
                                  if (path / f).is_file()}
                 report["packages"].append({"name": name, "version": version, "source_sha": sha, "license_files": license_files,
                     "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(), "bytes": archive.stat().st_size})

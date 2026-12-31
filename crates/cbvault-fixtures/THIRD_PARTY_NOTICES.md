@@ -46,7 +46,7 @@
 - **libcbh** — GPL-2.0 (license transition in progress upstream).
 - **uncbv** — GPL-3.0; also the provenance of `.cbv`/`.cbz` container *facts*, reimplemented here clean-room.
 - **Source2Metal** — GPL-3.0.
-- **asdfjkl/cbh2pgn** — MIT; also the provenance source for the 256-byte move-table data.
+- **asdfjkl/cbh2pgn** (Dominik Klein) — MIT; also the credited provenance source for the 256-byte move-table data. See the complete MIT notice below; the copyright applies to that credited material, not independently authored CBVault work.
 - **FelixKling/cbh2pgn** — AGPL-3.0; avoided entirely.
 
 No GPL code is linked, copied, or distributed by this project.
@@ -64,6 +64,34 @@ these notices with their copies or substantial portions.
 MIT License
 
 Copyright (c) 2026 the oschess-cb-bridge contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## MIT permission notice for credited cbh2pgn move-table data
+
+Source: https://github.com/asdfjkl/cbh2pgn/blob/main/LICENSE (public GitHub LICENSE page indexed December 2026, checked 2027-01-01). The upstream raw/API endpoint returned 404 at verification time; the complete publicly displayed MIT license below preserves its exact wording and copyright, with standard MIT line wrapping normalized. The standalone `LICENSE.cbh2pgn` accompanies each distribution. No upstream implementation source was accessed or newly reused.
+
+```text
+MIT License
+
+Copyright (c) 2022 Dominik Klein
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
