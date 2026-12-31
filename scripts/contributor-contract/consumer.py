@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import tomllib
 
 p = argparse.ArgumentParser()
 p.add_argument("--source", type=Path, required=True)
@@ -16,18 +17,20 @@ a = p.parse_args()
 root = a.source.resolve()
 fixture = a.fixture_source.resolve()
 cargo = ["cargo", "+" + a.toolchain]
+raw = (root / "Cargo.toml").read_text()
+workspace_version = tomllib.loads(raw)["workspace"]["package"]["version"]
+cbvault_crates = ("cbvault", "cbvault-chess", "cbvault-format")
 with tempfile.TemporaryDirectory(prefix="cbvault-external-") as tmp:
     consumer = Path(tmp)
     (consumer / "src").mkdir()
     shutil.copyfile(fixture, consumer / "src/main.rs")
     dependencies = "\n".join(
-        f'{n} = {{ version = "=0.10.0", path = {json.dumps(str(root / "crates" / n))} }}'
-        for n in ("cbvault", "cbvault-chess", "cbvault-format")
+        f'{n} = {{ version = "={workspace_version}", path = {json.dumps(str(root / "crates" / n))} }}'
+        for n in cbvault_crates
     )
     # Temporary pre-publication source override is explicit and isolated.
     # Once the foundation is published, the release-source Cargo.toml must
     # have no patch; the external consumer then uses registry-only foundation.
-    raw = (root / "Cargo.toml").read_text()
     patch = raw.split("[patch.crates-io]", 1)
     staging = "\n[patch.crates-io]" + patch[1] if len(patch) == 2 else ""
     (consumer / "Cargo.toml").write_text(
@@ -40,6 +43,9 @@ with tempfile.TemporaryDirectory(prefix="cbvault-external-") as tmp:
     subprocess.run(cargo + ["check"], cwd=consumer, check=True)
     subprocess.run(cargo + ["check", "--locked"], cwd=consumer, check=True)
     meta = json.loads(subprocess.check_output(cargo + ["metadata", "--locked", "--format-version", "1"], cwd=consumer))
+    for name in cbvault_crates:
+        matches = [x for x in meta["packages"] if x["name"] == name]
+        assert len(matches) == 1 and matches[0]["version"] == workspace_version and matches[0]["source"] is None, (name, matches)
     for name, version in (("chessdb", "0.5.0"), ("chessdb-exec", "0.5.0"), ("gigachess", "0.6.1")):
         matches = [x for x in meta["packages"] if x["name"] == name]
         assert len(matches) == 1 and matches[0]["version"] == version, (name, matches)
