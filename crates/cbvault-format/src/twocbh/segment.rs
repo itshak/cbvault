@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! A `.2cbg` or `.2cba` file: its 12-byte header, and the self-delimiting
 //! records after it.
 //!

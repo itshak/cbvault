@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! Byte-level ChessBase formats: the classic `.cbh` family, the 2CBH `.2cbh` family,
 //! the `.cbv`/`.cbz` containers and the `.ctg` opening books.
 //!

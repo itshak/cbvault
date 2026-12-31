@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! [`Builder`]: the files of a small classic database.
 //!
 //! Ported from `cbformat`'s `fixture_cbh/builder.rs` (MIT, `oschess-cb-bridge`

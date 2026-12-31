@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! Reader for the second-generation ChessBase database format (the 2CBH
 //! `.2cbh` family), the sibling of [`crate::cbh`].
 //!

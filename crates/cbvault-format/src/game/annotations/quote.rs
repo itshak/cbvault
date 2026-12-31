@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! Game quotations (type `13`): a game quoted in a comment, with a header of
 //! its own. The layout is in `docs/format-notes.md`; what is not understood
 //! is kept in the annotation's data. [`Quotation::chessbase_text`] is the

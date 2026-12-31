@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! Game entities: players, tournaments, sources, teams, game tags, and
 //! clean-room verified ChessBase nation/team tables.
 //!

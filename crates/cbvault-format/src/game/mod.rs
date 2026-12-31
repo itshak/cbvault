@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! The game model both database formats read into: a header record's fields,
 //! the players and the tournament, where the game starts, and its annotations.
 //! [`crate::cbh`] reads its files into these types; the PGN writer and the

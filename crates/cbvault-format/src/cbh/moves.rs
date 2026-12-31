@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! A game's `.cbg` record: its encoding mode, start position and move stream.
 //!
 //! The record is `[u8 flags][u24 big-endian size, including these four bytes]`,

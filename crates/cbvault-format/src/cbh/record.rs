@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! The 46-byte `.cbh` records: the headers of games and guiding texts.
 //!
 //! Integers are big-endian. Field encodings shared with 2CBH (result, ECO,

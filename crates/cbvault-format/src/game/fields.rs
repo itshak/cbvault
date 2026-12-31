@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! The fields of a header record that the classic and 2CBH formats store
 //! alike: its kind, the result, the ECO code and the date, and round text.
 //!

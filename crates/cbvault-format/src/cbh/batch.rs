@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! Ported from `cbformat` in `oschess-cb-bridge` @ `ca9e8f8e` (MIT); modified by
 //! cbvault: bounded contiguous move span reads (`Batch`) for zero-allocation
 //! and minimal syscalls. See `docs/provenance.md`.

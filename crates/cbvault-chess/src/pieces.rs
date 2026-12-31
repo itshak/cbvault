@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! The piece lists of the compact encoding. Pieces of a kind are numbered in
 //! the order a scan of the start position finds them (`a1`, `a2`, … `h8`); a
 //! captured piece other than a pawn makes the ones above it move down, and a

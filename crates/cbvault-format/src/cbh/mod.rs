@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! Reader for the classic ChessBase database format (`.cbh` family).
 //!
 //! The files are read at positions like the 2CBH ones. Headers are 46-byte

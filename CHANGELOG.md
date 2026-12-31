@@ -1,7 +1,7 @@
 ## [0.10.1]
 
 ### Fixed
-- Correct the distribution-level attribution of the MIT-era [oschess-cb-bridge](https://github.com/asavis/oschess-cb-bridge) contributors ([#30](https://github.com/forceply/cbvault/issues/30)). Every published Rust crate now includes the original complete MIT permission notice and third-party notices alongside CBVault's own MIT license. The npm/WASM package already carried the upstream permission notice in the generated distribution; the patch also includes it at the package root and checks all copies.
+- Correct the distribution-level attribution of the MIT-era [oschess-cb-bridge](https://github.com/asavis/oschess-cb-bridge) contributors ([#30](https://github.com/forceply/cbvault/issues/30)). The surviving known ported source files also retain the exact original copyright header. Every published Rust crate now includes the original complete MIT permission notice and third-party notices alongside CBVault's own MIT license. The npm/WASM package already carried the upstream permission notice in the generated distribution; the patch also includes it at the package root and checks all copies.
 - Require exact notice contents during non-publishing package rehearsal and release archive verification. Downstream distributors of binaries or derived packages must retain the applicable copyright and permission notices.
 - No API, database behavior, algorithms or upstream dependency changes. The MIT-era provenance boundary is unchanged; no later AGPL source is incorporated.
 

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! Small classic (`.cbh`) databases for tests.
 //!
 //! [`encode`] writes move streams from the format description, with its own

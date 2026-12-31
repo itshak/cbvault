@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! Decoding a `.cbg` move stream while walking the game tree.
 //!
 //! Every byte is first translated through the table of the game's encoding

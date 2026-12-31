@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! Where a game starts: the standard position, a Chess960 one, or a set-up
 //! position, as the classic format stores it.
 //!

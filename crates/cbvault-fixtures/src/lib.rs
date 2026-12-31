@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! Test-only builders of small ChessBase databases.
 //!
 //! Nothing here is shipped (`publish = false`): the fixtures are byte writers that

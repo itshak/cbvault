@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! The annotations a game can carry: the record's types and the one language
 //! its texts are read in, borrowed from the record itself.
 //!

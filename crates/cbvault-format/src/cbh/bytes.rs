@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! Integers at fixed offsets of a byte slice, and the text encoding of the
 //! classic format. Callers bound the offsets.
 //!

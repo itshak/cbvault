@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! The byte translation tables of the move encoding modes that are known,
 //! from the format description. Each is a permutation of 0-255.
 //!

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! One game's decoded `moves2` and the shape of its variation tree.
 //!
 //! [`MovesBuf`] is a caller-owned buffer: one reused across games keeps

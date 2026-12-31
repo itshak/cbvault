@@ -249,3 +249,68 @@ CC0 and maintainer-created corpus fixtures are separately checksum-admitted;
 the repository includes raw measurements, not corpus files. MIT Rust
 dependencies retain their source licenses; the generated npm archive
 includes checksum-resolved runtime dependency notices.
+
+### Distribution and current per-file attribution inventory (0.10.1)
+
+Issue #30 highlighted missing archive notices and incomplete source copyright
+headers. The following surviving source paths are the union of existing
+explicit port declarations, already retained copyright headers, and the
+ledger-confirmed 2CBH orchestration/segment and chess tree ports. They carry
+the original exact MIT copyright line plus a modification notice. The pinned
+upstream permission text is shipped as `LICENSE.oschess-cb-bridge`;
+`THIRD_PARTY_NOTICES.md` records scope and contributors. The guard uses this
+explicit path inventory without assigning upstream ownership to original
+modules merely mentioning the reference.
+
+- `crates/cbvault-chess/src/decode.rs`
+- `crates/cbvault-chess/src/lib.rs`
+- `crates/cbvault-chess/src/movetable/mod.rs`
+- `crates/cbvault-chess/src/movetable/pieces.rs`
+- `crates/cbvault-chess/src/pieces.rs`
+- `crates/cbvault-chess/src/start.rs`
+- `crates/cbvault-chess/src/tree.rs`
+- `crates/cbvault-chess/src/v2.rs`
+- `crates/cbvault-fixtures/src/classic/builder.rs`
+- `crates/cbvault-fixtures/src/classic.rs`
+- `crates/cbvault-fixtures/src/lib.rs`
+- `crates/cbvault-fixtures/src/twocbh.rs`
+- `crates/cbvault-format/src/cbh/annotations.rs`
+- `crates/cbvault-format/src/cbh/batch.rs`
+- `crates/cbvault-format/src/cbh/bytes.rs`
+- `crates/cbvault-format/src/cbh/entities.rs`
+- `crates/cbvault-format/src/cbh/mod.rs`
+- `crates/cbvault-format/src/cbh/moves.rs`
+- `crates/cbvault-format/src/cbh/record.rs`
+- `crates/cbvault-format/src/cbh/wide.rs`
+- `crates/cbvault-format/src/codepage.rs`
+- `crates/cbvault-format/src/file.rs`
+- `crates/cbvault-format/src/game/annotations/mod.rs`
+- `crates/cbvault-format/src/game/annotations/quote.rs`
+- `crates/cbvault-format/src/game/annotations/timing.rs`
+- `crates/cbvault-format/src/game/entities.rs`
+- `crates/cbvault-format/src/game/fields.rs`
+- `crates/cbvault-format/src/game/head.rs`
+- `crates/cbvault-format/src/game/mod.rs`
+- `crates/cbvault-format/src/lib.rs`
+- `crates/cbvault-format/src/tables.rs`
+- `crates/cbvault-format/src/twocbh/annotations.rs`
+- `crates/cbvault-format/src/twocbh/bytes.rs`
+- `crates/cbvault-format/src/twocbh/entities.rs`
+- `crates/cbvault-format/src/twocbh/frame.rs`
+- `crates/cbvault-format/src/twocbh/header.rs`
+- `crates/cbvault-format/src/twocbh/mod.rs`
+- `crates/cbvault-format/src/twocbh/moves.rs`
+- `crates/cbvault-format/src/twocbh/record.rs`
+- `crates/cbvault-format/src/twocbh/segment.rs`
+
+The historical port map includes paths that were reorganized or replaced.
+The original `cbh/textblocks.rs`, `cbh/texttable.rs`, `cbh/cbj.rs`, CTG and
+archive clean-room modules remain original. The original native producer
+`pgn/mod.rs` replaced the historic ported writer modules, as documented above;
+`pgn/parallel.rs` and `pgn/split.rs` likewise are original/delegation.
+The facade crate's top-level documentation credits its dependencies' ported
+portions rather than treating the independent facade as a port. The
+original port inventory describes planned selective adaptation of tests,
+not a proof each present test file is copied. No blanket copyright assignment
+is inferred from test names; preserve any proven ported-source notices if
+additional lineage is established.

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! `.cbp` `.cbt` `.cbc` `.cbs` (and `.cbe`): players, tournaments, annotators,
 //! sources and teams.
 //!

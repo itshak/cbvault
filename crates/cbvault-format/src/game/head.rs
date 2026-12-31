@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! A header record's fields as every format reads them: what the game list,
 //! the search, the sort and the PGN take from a header, in one shape.
 //!

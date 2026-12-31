@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! Database files read at positions, memory-mapped when the `mmap` feature is
 //! on for zero-copy reads, with positional reads as the fallback.
 //!

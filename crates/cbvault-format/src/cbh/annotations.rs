@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! `.cba` records: the annotations of one classic game, and the file that
 //! holds them.
 //!

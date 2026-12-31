@@ -19,6 +19,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.88'
+      - run: python3 scripts/verify-distribution-notices.py
       - run: cargo +1.88 check --locked --workspace --all-targets --all-features
       - run: cargo +1.88 test --locked --workspace --all-features
       - uses: dtolnay/rust-toolchain@master

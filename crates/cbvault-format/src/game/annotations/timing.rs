@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! Engine evaluations and times, decoded from an annotation's data: types
 //! `26` (the main line's evaluations), `21` (one move's evaluation), `07`
 //! (time spent on a move) and `24` (time control). `docs/format-notes.md`

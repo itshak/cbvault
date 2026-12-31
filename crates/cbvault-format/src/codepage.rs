@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! Text in a Windows single-byte code page: what an older program wrote before
 //! it wrote UTF-8.
 //!

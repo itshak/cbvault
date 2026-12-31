@@ -1,3 +1,6 @@
+// Copyright (c) 2026 the oschess-cb-bridge contributors
+// Modified for cbvault (MIT License). See docs/provenance.md.
+
 //! The 64-bit offsets of `.cbj`, for a `.cbg` or `.cba` over 4 GiB.
 //!
 //! A `.cbh` record holds 32-bit offsets. The extended record of each game in
