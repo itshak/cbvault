@@ -43,3 +43,5 @@ out.rename(destination)
 temporary.cleanup()
 shutil.copyfile(root/"LICENSE",root/"bindings/npm/generated/LICENSE")
 shutil.copyfile(root/"THIRD_PARTY_NOTICES.md",root/"bindings/npm/generated/THIRD_PARTY_NOTICES.md")
+
+shutil.copyfile(root/"LICENSE.oschess-cb-bridge",generated/"LICENSE.oschess-cb-bridge")

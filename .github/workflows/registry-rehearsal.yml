@@ -39,12 +39,12 @@ jobs:
           lock = tomllib.loads(pathlib.Path("Cargo.lock").read_text())
           assert all(not x.get("source", "").startswith("git+") for x in lock["package"])
           version = tomllib.loads(pathlib.Path("Cargo.toml").read_text())["workspace"]["package"]["version"]
-          assert version in {"0.7.0", "0.8.0", "0.9.0", "0.9.1", "0.10.0"}
+          assert version in {"0.7.0", "0.8.0", "0.9.0", "0.9.1", "0.10.0", "0.10.1"}
           if version in {"0.8.0", "0.9.0", "0.9.1"}:
               entry = [x for x in lock["package"] if x["name"] == "pgnvault-core"]
               assert len(entry) == 1 and entry[0]["version"] == "0.2.0"
               assert entry[0]["source"].startswith("registry+") and entry[0]["checksum"] == "bb3c861ccdabf4176cfec5f976f4ea2afd76191c7d3e1e6bd4ebe69e9cf1ef96"
-          if version == "0.10.0":
+          if version in {"0.10.0", "0.10.1"}:
               expected = {"pgnvault-core": ("0.4.1", "eead62be2d818474542d0c86118c09c04bcac3e20fcd31df858c07d11d10998a"),
                           "gigachess": ("0.6.1", "5f9ff3718e0c56f3d515cf0902da08e223bf465470cbab7373160b65adad9e7f")}
               for name, (ver, checksum) in expected.items():
@@ -54,7 +54,7 @@ jobs:
               assert tomllib.loads(pathlib.Path("crates/cbvault-wasm/Cargo.toml").read_text())["package"]["publish"] is False
           assert tomllib.loads(pathlib.Path("crates/cbvault-fixtures/Cargo.toml").read_text())["package"]["publish"] is False
           assert all(x["version"] != "1.0.229" for x in lock["package"] if x["name"] in {"serde", "serde_core", "serde_derive"})
-          for name, dependency_version in [("gigachess", "0.6.1" if version == "0.10.0" else "0.6.0"), ("chessdb", "0.5.0"), ("chessdb-exec", "0.5.0")]:
+          for name, dependency_version in [("gigachess", "0.6.1" if version in {"0.10.0", "0.10.1"} else "0.6.0"), ("chessdb", "0.5.0"), ("chessdb-exec", "0.5.0")]:
               entries = [x for x in lock["package"] if x["name"] == name]
               assert len(entries) == 1 and entries[0]["version"] == dependency_version
               assert entries[0]["source"].startswith("registry+") and entries[0]["checksum"]
@@ -62,9 +62,10 @@ jobs:
       - name: Rehearse all four archives
         run: |
           set -euo pipefail
+          python3 scripts/verify-distribution-notices.py
           cargo package --locked --no-verify -p cbvault-format -p cbvault-chess -p cbvault -p cbvault-cli
           VERSION="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '[.packages[].version] | unique | if length == 1 then .[0] else error("mixed package versions") end')"
-          GIGA=0.6.0; if [ "$VERSION" = 0.10.0 ]; then GIGA=0.6.1; fi
+          GIGA=0.6.0; if [[ "$VERSION" = 0.10.0 || "$VERSION" = 0.10.1 ]]; then GIGA=0.6.1; fi
           for toolchain in 1.97.1 1.88.0; do
             RUSTUP_TOOLCHAIN="$toolchain" python3 scripts/rehearse-release-packages.py --archives "$(pwd)/target/package" --version "$VERSION" --gigachess "$GIGA" --chessdb 0.5.0 --chessdb-exec 0.5.0 \
               --revision "$(git rev-parse HEAD)" --report "$RUNNER_TEMP/package-qualification-$toolchain.json"

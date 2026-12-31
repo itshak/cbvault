@@ -1,6 +1,6 @@
 {
   "name": "cbvault",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "private": true,
   "type": "module",
   "description": "Read-only native ChessBase CBH and 2CBH databases in Node.js and browser workers, powered by Rust and WebAssembly",
@@ -25,6 +25,9 @@
   },
   "files": [
     "README.md",
+    "LICENSE.oschess-cb-bridge",
+    "THIRD_PARTY_NOTICES.md",
+    "generated/LICENSE.oschess-cb-bridge",
     "browser.mjs",
     "browser.d.mts",
     "worker.mjs",

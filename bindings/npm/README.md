@@ -86,3 +86,7 @@ The portable binding does not claim native Rust performance, native
 CTG/CBV/CBZ support, or the complete native query grammar. See
 [qualification observations](https://github.com/forceply/cbvault/blob/main/docs/qualification/portable-development-20261229/README.md)
 for the admitted 100K/1M public corpus and limitations.
+
+### License and attribution
+
+MIT. Portions derive from MIT-era oschess-cb-bridge; retain the accompanying `LICENSE`, `LICENSE.oschess-cb-bridge` and `THIRD_PARTY_NOTICES.md` when redistributing source or compiled products containing substantial portions. The later AGPL upstream is not incorporated.

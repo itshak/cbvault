@@ -11,3 +11,7 @@ For CTG books, `cbvault_chess::ctg` normalizes side-to-move and board orientatio
 The underlying classic/2CBH parsing work derives from pinned **MIT versions of `oschess-cb-bridge`** (v1.0.0/v1.0.3); **no code from later AGPL-licensed releases was reused**. See the [provenance ledger](https://github.com/itshak/cbvault/blob/main/docs/provenance.md).
 
 [Main README](https://github.com/itshak/cbvault/blob/main/README.md) · [API docs](https://docs.rs/cbvault-chess)
+
+### License and attribution
+
+MIT. Portions derive from MIT-era oschess-cb-bridge; retain the accompanying `LICENSE`, `LICENSE.oschess-cb-bridge` and `THIRD_PARTY_NOTICES.md` when redistributing source or compiled products containing substantial portions. The later AGPL upstream is not incorporated.

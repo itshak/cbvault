@@ -256,7 +256,7 @@ PgnVault is a separate PGN library; native emission is integrated in CBVault 0.8
 
 **We did not copy, vendor, link or port the upstream code introduced after its switch to AGPL-3.0.** Later format observations were reconciled as independently verified facts, not source-code reuse. The MIT notice and modifications are tracked in the [provenance ledger](https://github.com/forceply/cbvault/blob/main/docs/provenance.md) and [third-party notices](https://github.com/forceply/cbvault/blob/main/THIRD_PARTY_NOTICES.md). The archive codecs were independently implemented from format facts. No ChessBase proprietary code or databases are distributed.
 
-**License:** [MIT](https://github.com/forceply/cbvault/blob/main/LICENSE). ChessBase is a trademark of its owner; cbvault is independent and not affiliated with or endorsed by ChessBase.
+**License:** [MIT](https://github.com/forceply/cbvault/blob/main/LICENSE). Portions derive from MIT-era oschess-cb-bridge; see [third-party notices](THIRD_PARTY_NOTICES.md) and [the complete upstream MIT permission notice](LICENSE.oschess-cb-bridge). Every published Rust and npm package carries these notices; downstream source or binary distributions must preserve them alongside CBVault's own license. ChessBase is a trademark of its owner; cbvault is independent and not affiliated with or endorsed by ChessBase.
 
 ## Contributing
 

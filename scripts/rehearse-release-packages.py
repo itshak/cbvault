@@ -39,6 +39,9 @@ def extract(archive, dest):
     manifest = tomllib.loads((package / "Cargo.toml").read_text())
     assert manifest["package"]["license"] == "MIT", archive
     assert (package / "LICENSE").is_file(), archive
+    if manifest["package"]["name"] in NAMES:
+        for notice in ("LICENSE", "LICENSE.oschess-cb-bridge", "THIRD_PARTY_NOTICES.md"):
+            assert (package / notice).read_bytes() == (ROOT / notice).read_bytes(), (archive, notice)
     assert (package / "Cargo.lock").is_file(), archive
     for key in ("dependencies", "dev-dependencies", "build-dependencies"):
         for v in manifest.get(key, {}).values():
@@ -79,7 +82,10 @@ def main():
                 sha = json.loads(vcs.read_text())["git"]["sha1"] if vcs.exists() else None
                 if a.revision and name in NAMES:
                     assert sha == a.revision, (name, sha, a.revision)
-                report["packages"].append({"name": name, "version": version, "source_sha": sha,
+                license_files = {f: hashlib.sha256((path / f).read_bytes()).hexdigest()
+                                 for f in ("LICENSE", "LICENSE.oschess-cb-bridge", "THIRD_PARTY_NOTICES.md")
+                                 if (path / f).is_file()}
+                report["packages"].append({"name": name, "version": version, "source_sha": sha, "license_files": license_files,
                     "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(), "bytes": archive.stat().st_size})
             env = dict(os.environ, CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_DEBUG="0")
             env["TMPDIR"] = str(t)
@@ -146,7 +152,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 core = [x for x in lock["package"] if x["name"] == "pgnvault-core"]
                 assert len(core) == 1 and core[0]["checksum"] == "bb3c861ccdabf4176cfec5f976f4ea2afd76191c7d3e1e6bd4ebe69e9cf1ef96"
                 report["pgnvault_core_registry_checksum"] = core[0]["checksum"]
-            if a.version == "0.10.0":
+            if a.version in {"0.10.0", "0.10.1"}:
                 lock = tomllib.loads((consumer / "Cargo.lock").read_text())
                 expected = {"pgnvault-core": ("0.4.1", "eead62be2d818474542d0c86118c09c04bcac3e20fcd31df858c07d11d10998a"),
                             "gigachess": ("0.6.1", "5f9ff3718e0c56f3d515cf0902da08e223bf465470cbab7373160b65adad9e7f")}

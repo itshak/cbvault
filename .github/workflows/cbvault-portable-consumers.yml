@@ -22,6 +22,7 @@ jobs:
       - run: cargo +1.97.1 install wasm-bindgen-cli --version 0.2.131 --locked
       - run: |
           set -euo pipefail
+          python3 scripts/verify-distribution-notices.py
           bindings/npm/build-dev.sh
           # A stale or unadmitted generated notice must not enter the archive.
           mkdir bindings/npm/generated/licenses/UNADMITTED-TEST
@@ -32,7 +33,7 @@ jobs:
           python3 bindings/npm/collect-notices.py
           node bindings/npm/pack-rehearsal.mjs "$RUNNER_TEMP/npm-archive"
           node bindings/npm/pack-rehearsal.mjs "$RUNNER_TEMP/npm-repeat"
-          cmp "$RUNNER_TEMP/npm-archive/cbvault-0.10.0.tgz" "$RUNNER_TEMP/npm-repeat/cbvault-0.10.0.tgz"
+          cmp "$RUNNER_TEMP/npm-archive/cbvault-0.10.1.tgz" "$RUNNER_TEMP/npm-repeat/cbvault-0.10.1.tgz"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: npm-release-rehearsal
@@ -85,18 +86,18 @@ jobs:
       - name: Verify identical non-publishing distribution archive
         run: |
           cd "$RUNNER_TEMP/npm-archive"
-          test "$(sha256sum cbvault-0.10.0.tgz | cut -d' ' -f1)" = "$(jq -r .sha256 pack.json)"
+          test "$(sha256sum cbvault-0.10.1.tgz | cut -d' ' -f1)" = "$(jq -r .sha256 pack.json)"
           test "$(jq -r .revision pack.json)" = "$GITHUB_SHA"
       - name: Install exact staged tarball in clean consumer
         if: matrix.kind == 'node'
         run: |
           set -euo pipefail
           mkdir "${RUNNER_TEMP}/consumer"
-          cp "${RUNNER_TEMP}/npm-archive/cbvault-0.10.0.tgz" "${RUNNER_TEMP}/consumer/"
+          cp "${RUNNER_TEMP}/npm-archive/cbvault-0.10.1.tgz" "${RUNNER_TEMP}/consumer/"
           cp bindings/npm/test/installed-consumer.mjs "${RUNNER_TEMP}/consumer/"
           cd "${RUNNER_TEMP}/consumer"
           printf '{"private":true,"type":"module"}\n' > package.json
-          npm install --ignore-scripts --no-audit --no-fund ./cbvault-0.10.0.tgz
+          npm install --ignore-scripts --no-audit --no-fund ./cbvault-0.10.1.tgz
           node installed-consumer.mjs "${RUNNER_TEMP}/cbvault-consumer-fixtures"
       - name: Browser consumer parity
         if: matrix.kind == 'browser'
@@ -106,6 +107,6 @@ jobs:
           npx --no-install playwright install --with-deps "${{ matrix.runner }}"
           node test/browser.mjs "${RUNNER_TEMP}/cbvault-portable-fixtures" "${{ matrix.runner }}"
           mkdir "${RUNNER_TEMP}/browser-consumer"
-          cp "${RUNNER_TEMP}/npm-archive/cbvault-0.10.0.tgz" "${RUNNER_TEMP}/browser-consumer/"
-          (cd "${RUNNER_TEMP}/browser-consumer"; printf '{"private":true,"type":"module"}\n'>package.json; npm install --ignore-scripts --no-audit --no-fund ./cbvault-0.10.0.tgz)
+          cp "${RUNNER_TEMP}/npm-archive/cbvault-0.10.1.tgz" "${RUNNER_TEMP}/browser-consumer/"
+          (cd "${RUNNER_TEMP}/browser-consumer"; printf '{"private":true,"type":"module"}\n'>package.json; npm install --ignore-scripts --no-audit --no-fund ./cbvault-0.10.1.tgz)
           node test/browser-installed.mjs "${RUNNER_TEMP}/browser-consumer" "${RUNNER_TEMP}/cbvault-portable-fixtures" "${{ matrix.runner }}"

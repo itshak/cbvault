@@ -55,8 +55,10 @@ No GPL code is linked, copied, or distributed by this project.
 ## MIT permission notice for ported oschess-cb-bridge code
 
 The pinned MIT-era source attribution above is preserved in source headers.
-The complete permission notice is included here also for the compiled WASM
-distribution, where source headers are not present:
+The complete permission notice is included here and in the standalone
+`LICENSE.oschess-cb-bridge` file. Both accompany each published Rust crate
+and the npm/WASM distribution. Downstream binary distributors must preserve
+these notices with their copies or substantial portions.
 
 ```text
 MIT License

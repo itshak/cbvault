@@ -62,7 +62,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REHEARSAL_RUN" |
             jq -e --arg sha "$APPROVED_REVISION" '.head_sha==$sha and .conclusion=="success" and .path==".github/workflows/registry-rehearsal.yml"'
           gh run download "$REHEARSAL_RUN" -n registry-only-rehearsal -D "$RUNNER_TEMP/approved"
-          jq -e --arg sha "$APPROVED_REVISION" '.passed==true and .revision==$sha and .mode=="registry-upstream" and (.packages|length)==4 and (.version!="0.10.0" or (.msrv.passed==true and .msrv.packages==.packages))' "$RUNNER_TEMP/approved/package-qualification.json"
+          jq -e --arg sha "$APPROVED_REVISION" '.passed==true and .revision==$sha and .mode=="registry-upstream" and (.packages|length)==4 and ((.version!="0.10.0" and .version!="0.10.1") or (.msrv.passed==true and .msrv.packages==.packages))' "$RUNNER_TEMP/approved/package-qualification.json"
           # Registry releases may never ship experimental git dependencies.
           python3 - <<'PYVERIFY'
           import pathlib, tomllib
@@ -89,7 +89,7 @@ jobs:
           esac
           echo "Release version: $TAG_VERSION"
           echo "Cargo version: $CARGO_VERSIONS"
-          if [ "$TAG_VERSION" = 0.10.0 ]; then
+          if [[ "$TAG_VERSION" = 0.10.0 || "$TAG_VERSION" = 0.10.1 ]]; then
             test "$GITHUB_REPOSITORY" = forceply/cbvault
             test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .id)" = 1390974230
           fi
@@ -199,11 +199,12 @@ jobs:
         if: steps.version.outputs.PUBLISH == 'true'
         run: |
           set -euo pipefail
+          python3 scripts/verify-distribution-notices.py
           cargo package --locked --no-verify -p cbvault-format -p cbvault-chess -p cbvault -p cbvault-cli
           mkdir -p "$RUNNER_TEMP/verified-packages"
           cp target/package/*.crate "$RUNNER_TEMP/verified-packages/"
           VERSION="${{ steps.version.outputs.VERSION }}"
-          GIGA=0.6.0; if [ "$VERSION" = 0.10.0 ]; then GIGA=0.6.1; fi
+          GIGA=0.6.0; if [[ "$VERSION" = 0.10.0 || "$VERSION" = 0.10.1 ]]; then GIGA=0.6.1; fi
           python3 scripts/rehearse-release-packages.py \
             --archives target/package --version "$VERSION" \
             --gigachess "$GIGA" --chessdb 0.5.0 --chessdb-exec 0.5.0 \
