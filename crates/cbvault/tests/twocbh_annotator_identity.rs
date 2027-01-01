@@ -2,7 +2,7 @@
 //! not an implicit absence marker when it happens to be zero or two.
 use cbvault::bridge::{Database, GameBuf, ReadMode};
 use cbvault::pgn::PgnOptions;
-use cbvault::query::{GameId, NativeQuerySession, contracts as q};
+use cbvault::query::{GameId, NativeQuerySession, TextMatch, contracts as q};
 use cbvault_fixtures::{TempDb, twocbh};
 use chessdb::record::Cancel;
 use gigachess::Board;
@@ -86,11 +86,11 @@ fn allocated_blank_and_named_annotator_refs_are_not_interchangeable() {
             assert_eq!(page_ids(&session, q::MetadataAtom::Present(q::Field::Text(field))), [GameId(2)]);
             let wanted = cases[1].1.unwrap();
             assert_eq!(
-                page_ids(&session, q::MetadataAtom::Text { field, mode: q::TextMatch::Exact, value: wanted.into() }),
+                page_ids(&session, q::MetadataAtom::Text { field, mode: TextMatch::Exact, value: wanted.into() }),
                 [GameId(2)]
             );
             assert!(
-                page_ids(&session, q::MetadataAtom::Text { field, mode: q::TextMatch::Exact, value: "Bob".into() })
+                page_ids(&session, q::MetadataAtom::Text { field, mode: TextMatch::Exact, value: "Bob".into() })
                     .is_empty()
             );
         }
