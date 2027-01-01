@@ -59,4 +59,4 @@ integrated original contributor implementation, using the same public
 100K corpus, exact ordered physical IDs, replay diagnostics, and mapped and
 positioned workloads. Feature comparisons do not pretend the old release
 supports the new predicate. Performance disposition must review raw paired
-wall/CPU/RSS/tails; no private database transfer or unsupported speed claim.
+wall/CPU/RSS and the observed maximum of seven samples (not a robust p95 estimate); no private database transfer or unsupported speed claim.

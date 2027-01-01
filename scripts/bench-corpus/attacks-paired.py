@@ -10,7 +10,7 @@ a=p.parse_args()
 manifest=json.loads((pathlib.Path(__file__).parent/"native-manifest.json").read_text())["tiers"][a.tier]
 rng=random.Random(20270101)
 cases=[
-    ("existing-metadata","base",["--year","2020-2026"],1,4),
+    ("existing-metadata","base",["--year","1800-2100"],1,4),
     ("existing-dense-manoeuvre","base",["--manoeuvre","a?????"],1,1),
     ("existing-rare-manoeuvre","base",["--manoeuvre","wB??h7xP+; bKg8h7xB; wN??g5"],0,4),
     ("initial-witness","contributor",["--attacked","wNb1","--defended-by","R"],1,1),
@@ -60,7 +60,7 @@ for ext in ("cbh","2cbh"):
              "threads":threads,"matches":pairs[0]["new"]["matches"],"idsSha256":pairs[0]["new"]["idsSha256"],
              "wallRatio":math.exp(statistics.mean(logs)),"ci95":[boots[125],boots[4874]],
              "oldMedianMs":med("old","wallMs"),"newMedianMs":med("new","wallMs"),
-             "oldP95Ms":max(x["old"]["wallMs"] for x in pairs),"newP95Ms":max(x["new"]["wallMs"] for x in pairs),
+             "oldObservedMaxMs":max(x["old"]["wallMs"] for x in pairs),"newObservedMaxMs":max(x["new"]["wallMs"] for x in pairs),
              "oldMedianRssKiB":med("old","rssKiB"),"newMedianRssKiB":med("new","rssKiB"),"rawPairs":pairs}
         rows.append(row)
         a.report.write_text(json.dumps({"tier":a.tier,"cells":rows},indent=2)+"\n")

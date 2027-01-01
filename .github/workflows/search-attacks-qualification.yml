@@ -66,7 +66,7 @@ jobs:
       - name: Matched explicit search contract and paired resources
         run: |
           set -euo pipefail
-          python3 scripts/bench-corpus/attacks-paired.py --base "$RUNNER_TEMP/bin/base" --contributor "$RUNNER_TEMP/bin/contributor" --candidate "$RUNNER_TEMP/bin/candidate" --fixtures "$RUNNER_TEMP/native" --tier "$TIER" --report benchmark-report/attacks.json
+          timeout 25m python3 scripts/bench-corpus/attacks-paired.py --base "$RUNNER_TEMP/bin/base" --contributor "$RUNNER_TEMP/bin/contributor" --candidate "$RUNNER_TEMP/bin/candidate" --fixtures "$RUNNER_TEMP/native" --tier "$TIER" --report benchmark-report/attacks.json
       - name: Exact native attack and annotator regressions in positioned mode
         env:
           CBVAULT_NO_MMAP: '1'
