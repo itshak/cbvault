@@ -94,6 +94,57 @@ pub struct NativeCapabilities {
     twocbh: bool,
     witnesses: bool,
 }
+// Compile one selected-record visitation implementation into each typed
+// partition lane. In the published manoeuvre lane the direct sink call is
+// important for the native hot path; attack/combined use their own sink.
+// Keep range/cancellation/error/retention semantics identical.
+macro_rules! replay_selected_records {
+    ($db:expr, $ids:expr, $retain:expr, $cancel:expr, $header:ident => $test:expr) => {{
+        let mut header_bytes = Vec::new();
+        let mut found = Vec::new();
+        let mut count = 0u64;
+        let mut rest = $ids;
+        while let (Some(&lo), Some(&end)) = (rest.first(), rest.last()) {
+            $cancel.check()?;
+            let hi = lo.saturating_add(4095).min(end);
+            let (now, later) = rest.split_at(rest.partition_point(|&id| id <= hi));
+            rest = later;
+            let mut error = None;
+            let (_, complete) = visit_query_records_with_scratch(
+                $db,
+                lo,
+                hi,
+                &mut header_bytes,
+                &Selected(now),
+                || $cancel.check().is_err(),
+                |$header| match $test {
+                    Ok(matched) => {
+                        if matched {
+                            count += 1;
+                            if $retain.is_none_or(|n| found.len() < n) {
+                                found.push($header.id());
+                            }
+                        }
+                        true
+                    }
+                    Err(e) => {
+                        error = Some(e);
+                        false
+                    }
+                },
+            )?;
+            if let Some(e) = error {
+                return Err(e);
+            }
+            $cancel.check()?;
+            if !complete {
+                return Err(q::QueryError::Backend("native query execution").into());
+            }
+        }
+        Ok((found, count))
+    }};
+}
+
 impl q::Capabilities for NativeCapabilities {
     fn eco_scheme(&self, scheme: q::EcoScheme) -> bool {
         scheme == q::EcoScheme::ChessBase
@@ -1536,9 +1587,8 @@ impl<'db> NativeQuerySession<'db> {
         if query.eligibility() == q::Eligibility::GuidingTexts {
             return Err(q::QueryError::Unsupported("manoeuvres in guiding texts").into());
         }
-        self.search_second_stage(query, context, first, last, retain, cancel, || {
-            let mut sink = ManoeuvreSink::new(&compiled, cancel);
-            move |replay: &mut crate::bridge::search::SelectedReplay<'_>, h: GameHeaderRef<'_>| sink.replay(replay, h)
+        self.search_second_stage(query, context, first, last, retain, cancel, |ids, remaining| {
+            self.replay_manoeuvre(&compiled, ids, remaining, cancel)
         })
     }
 
@@ -1568,23 +1618,24 @@ impl<'db> NativeQuerySession<'db> {
         if query.eligibility() == q::Eligibility::GuidingTexts {
             return Err(q::QueryError::Unsupported("attacks in guiding texts").into());
         }
-        self.search_second_stage(query, context, first, last, retain, cancel, || {
+        self.search_second_stage(query, context, first, last, retain, cancel, |ids, remaining| {
             let mut sink = AttackSink { attacks, cancel, found: false, done: false };
             let mut moves = compiled.as_ref().map(|m| ManoeuvreSink::new(m, cancel));
-            move |replay: &mut crate::bridge::search::SelectedReplay<'_>, h: GameHeaderRef<'_>| {
+            let test = move |replay: &mut crate::bridge::search::SelectedReplay<'_>, h: GameHeaderRef<'_>| {
                 Ok(sink.replay(replay, h)?
                     && match &mut moves {
                         Some(moves) => moves.replay(replay, h)?,
                         None => true,
                     })
-            }
+            };
+            self.replay_selected(test, ids, remaining, cancel)
         })
     }
 
-    /// The records `query` keeps for which `test` holds. Each unit of work makes its
-    /// own test, whose buffers then serve all its records.
+    /// Shared bounded wave coordinator. Each partition uses its own typed
+    /// replay lane and reuses its scratch for all selected records.
     #[allow(clippy::too_many_arguments)]
-    fn search_second_stage<T>(
+    fn search_second_stage(
         &self,
         query: &q::Query,
         context: &crate::bridge::SearchContext,
@@ -1592,11 +1643,8 @@ impl<'db> NativeQuerySession<'db> {
         last: u32,
         retain: Option<usize>,
         cancel: q::Cancellation<'_>,
-        test: impl Fn() -> T + Sync,
-    ) -> Result<(Vec<u32>, chessdb_exec::query::ExecutionDiagnostics)>
-    where
-        T: FnMut(&mut crate::bridge::search::SelectedReplay<'_>, GameHeaderRef<'_>) -> Result<bool>,
-    {
+        replay_partition: impl Fn(&[u32], Option<usize>) -> Result<(Vec<u32>, u64)> + Sync,
+    ) -> Result<(Vec<u32>, chessdb_exec::query::ExecutionDiagnostics)> {
         // Bound intermediate candidate and replay results by an actual source
         // range; applying retain only at the end of a full database scan
         // previously allocated every candidate and every matched ID.
@@ -1637,7 +1685,7 @@ impl<'db> NativeQuerySession<'db> {
                 (0..count).step_by(span).map(|lo| (lo, lo.saturating_add(span as u32).min(count))).collect();
             let remaining = retain.map(|limit| limit.saturating_sub(ids.len()));
             let found = context.collect_query_ranges(&parts, |&(lo, hi)| {
-                self.replay_selected(test(), &candidates[lo as usize..hi as usize], remaining, cancel)
+                replay_partition(&candidates[lo as usize..hi as usize], remaining)
             })?;
             cancel.check()?;
             for (mut part, n) in found {
@@ -1657,6 +1705,19 @@ impl<'db> NativeQuerySession<'db> {
         Ok((ids, total))
     }
 
+    /// The records of ascending `ids` in which the manoeuvre was played.
+    fn replay_manoeuvre(
+        &self,
+        compiled: &Manoeuvres,
+        ids: &[u32],
+        retain: Option<usize>,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<(Vec<u32>, u64)> {
+        let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
+        let mut sink = ManoeuvreSink::new(compiled, cancel);
+        replay_selected_records!(self.db, ids, retain, cancel, h => sink.replay(&mut replay, h))
+    }
+
     /// The records of ascending `ids` for which `test` holds.
     fn replay_selected(
         &self,
@@ -1666,48 +1727,7 @@ impl<'db> NativeQuerySession<'db> {
         cancel: q::Cancellation<'_>,
     ) -> Result<(Vec<u32>, u64)> {
         let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
-        let mut header_bytes = Vec::new();
-        let mut found = Vec::new();
-        let mut count = 0u64;
-        let mut rest = ids;
-        while let (Some(&lo), Some(&end)) = (rest.first(), rest.last()) {
-            cancel.check()?;
-            let hi = lo.saturating_add(4095).min(end);
-            let (now, later) = rest.split_at(rest.partition_point(|&id| id <= hi));
-            rest = later;
-            let mut error = None;
-            let (_, complete) = visit_query_records_with_scratch(
-                self.db,
-                lo,
-                hi,
-                &mut header_bytes,
-                &Selected(now),
-                || cancel.check().is_err(),
-                |h| match test(&mut replay, h) {
-                    Ok(matched) => {
-                        if matched {
-                            count += 1;
-                            if retain.is_none_or(|n| found.len() < n) {
-                                found.push(h.id());
-                            }
-                        }
-                        true
-                    }
-                    Err(e) => {
-                        error = Some(e);
-                        false
-                    }
-                },
-            )?;
-            if let Some(e) = error {
-                return Err(e);
-            }
-            cancel.check()?;
-            if !complete {
-                return Err(q::QueryError::Backend("native query execution").into());
-            }
-        }
-        Ok((found, count))
+        replay_selected_records!(self.db, ids, retain, cancel, h => test(&mut replay, h))
     }
 
     fn scan_ids_fast(

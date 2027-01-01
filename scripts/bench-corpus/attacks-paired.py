@@ -12,6 +12,7 @@ rng=random.Random(20270101)
 cases=[
     ("existing-metadata","base",["--year","1800-2100"],1,4),
     ("existing-dense-manoeuvre","base",["--manoeuvre","a?????"],1,1),
+    ("existing-dense-positioned","base",["--manoeuvre","a?????","--no-mmap"],1,1),
     ("existing-rare-manoeuvre","base",["--manoeuvre","wB??h7xP+; bKg8h7xB; wN??g5"],0,4),
     ("initial-witness","contributor",["--attacked","wNb1","--defended-by","R"],1,1),
     ("rare-battery","contributor",["--attacked","bN","--attacked-by","RB","--defended-by","P"],0,4),
@@ -46,13 +47,25 @@ for ext in ("cbh","2cbh"):
     db=a.fixtures/f'{manifest["stem"]}.{ext}'
     for label,baseline,args,limit,threads in cases:
         base=getattr(a,baseline); pairs=[]
-        for i in range(-1,7):
+        causal_control=ext=="2cbh" and label in ("existing-dense-manoeuvre","existing-dense-positioned")
+        # Predeclared 15 balanced rounds for the actually observed residual,
+        # including a repeated identical base executable (A/A noise control).
+        n=15 if causal_control else 7
+        for i in range(-1,n):
             pair={}
-            for key in (("old","new") if i%2==0 else ("new","old")):
-                pair[key]=run(base if key=="old" else a.candidate,db,args,limit,threads)
-            b,c=pair["old"],pair["new"]
-            assert tuple(b[k] for k in ("matches","idsSha256","replayed"))==tuple(c[k] for k in ("matches","idsSha256","replayed")), (ext,label,b,c)
-            if i>=0:pairs.append(pair)
+            if causal_control:
+                arms=["old","repeatBase","new"]
+                order=arms[i%3:]+arms[:i%3]
+                if (i//3)%2:order=order[::-1]
+            else:
+                order=("old","new") if i%2==0 else ("new","old")
+            for key in order:
+                pair[key]=run(a.candidate if key=="new" else base,db,args,limit,threads)
+            sig=lambda r:tuple(r[k] for k in ("matches","idsSha256","replayed"))
+            assert len({sig(v) for v in pair.values()})==1,(ext,label,pair)
+            if i>=0:
+                pair["order"]=list(order)
+                pairs.append(pair)
         logs=[math.log(x["new"]["wallMs"]/x["old"]["wallMs"]) for x in pairs]
         boots=sorted(math.exp(statistics.mean(rng.choices(logs,k=len(logs)))) for _ in range(5000))
         med=lambda side,metric: statistics.median(x[side][metric] for x in pairs)
@@ -61,7 +74,13 @@ for ext in ("cbh","2cbh"):
              "wallRatio":math.exp(statistics.mean(logs)),"ci95":[boots[125],boots[4874]],
              "oldMedianMs":med("old","wallMs"),"newMedianMs":med("new","wallMs"),
              "oldObservedMaxMs":max(x["old"]["wallMs"] for x in pairs),"newObservedMaxMs":max(x["new"]["wallMs"] for x in pairs),
-             "oldMedianRssKiB":med("old","rssKiB"),"newMedianRssKiB":med("new","rssKiB"),"rawPairs":pairs}
+             "oldMedianRssKiB":med("old","rssKiB"),"newMedianRssKiB":med("new","rssKiB"),"rawPairs":pairs,
+             "pairedSamples":len(pairs)}
+        if causal_control:
+            aa=[math.log(x["repeatBase"]["wallMs"]/x["old"]["wallMs"]) for x in pairs]
+            aa_boot=sorted(math.exp(statistics.mean(rng.choices(aa,k=len(aa)))) for _ in range(5000))
+            row["baseControlRatio"]=math.exp(statistics.mean(aa))
+            row["baseControlCi95"]=[aa_boot[125],aa_boot[4874]]
         rows.append(row)
         a.report.write_text(json.dumps({"tier":a.tier,"cells":rows},indent=2)+"\n")
         print(ext,label,row["matches"],round(row["wallRatio"],3),flush=True)

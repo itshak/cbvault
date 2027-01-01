@@ -60,3 +60,14 @@ integrated original contributor implementation, using the same public
 positioned workloads. Feature comparisons do not pretend the old release
 supports the new predicate. Performance disposition must review raw paired
 wall/CPU/RSS and the observed maximum of seven samples (not a robust p95 estimate); no private database transfer or unsupported speed claim.
+
+The paired causal study of the original integrated contributor change found
+a small repeatable x64 dense-2CBH manoeuvre cost (particularly positioned),
+while the annotator-only binary was byte-identical to current main.
+Preserve the original direct typed manoeuvre partition hot call; use one
+shared bounded outer wave coordinator and one source visitation loop
+expanded into typed inner lanes so order/count/cancel/error semantics do
+not drift. This does not change attack semantics or promise a performance
+recovery until requalified. Repeat the existing dense mapped and positioned
+2CBH workloads with fifteen balanced comparisons and a same-base A/A arm;
+other attack and old workload controls remain unchanged.
