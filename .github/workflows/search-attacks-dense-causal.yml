@@ -1,0 +1,57 @@
+name: Dense manoeuvre causal research
+on:
+  push:
+    branches: [research/search-attacks-dense-causal]
+    paths: [.github/workflows/search-attacks-dense-causal.yml]
+permissions:
+  contents: read
+jobs:
+  causal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact public corpus and immutable source identities
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.1 --profile minimal
+          mkdir -p evidence "$RUNNER_TEMP/bin"
+          read -r stem sha url < <(python3 -c 'import json; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"]["rich"]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > evidence/member-hashes.json
+          rm -f "$RUNNER_TEMP/fixture.tar.zst"
+          { rustc +1.97.1 -Vv; uname -a; lscpu; git rev-parse HEAD; } > evidence/environment.txt
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/causal-target" >> "$GITHUB_ENV"
+      - name: Four exact release builds with unchanged toolchain and owned disk guard
+        run: |
+          set -euo pipefail
+          for pair in base:ea0b84532cfe9661430ff0d84e519488f9743075 annotator:3399f11dee6dc1556a8c260d1d2a815a102d678f tulio:d05bc0b46b9d3df0255ed989110af1d1078e6ffa candidate:9fbcf66ab23e53ab3c7dcca0d0faa3968e6de3d3; do
+            variant="${pair%:*}"; rev="${pair#*:}"
+            [[ "$(df -Pk "$RUNNER_TEMP" | awk 'END {print $4}')" -ge 5242880 ]]
+            source="$RUNNER_TEMP/$variant"
+            git worktree add --detach "$source" "$rev"
+            [[ "$(git -C "$source" rev-parse HEAD)" == "$rev" ]]
+            printf '%s %s %s\n' "$variant" "$rev" "$(git -C "$source" rev-parse HEAD^{tree})" >> evidence/sources.txt
+            cargo +1.97.1 build --locked --release -p cbvault-cli --manifest-path "$source/Cargo.toml"
+            cp "$CARGO_TARGET_DIR/release/cbvault" "$RUNNER_TEMP/bin/$variant"
+            size "$RUNNER_TEMP/bin/$variant" >> evidence/binary-size.txt
+            nm -S --size-sort "$RUNNER_TEMP/bin/$variant" | grep -E 'manoeuvre|replay_selected|search_second_stage' > "evidence/$variant-symbols.txt" || true
+          done
+          sha256sum "$RUNNER_TEMP/bin/"* > evidence/binary-SHA256.txt
+      - name: Balanced repeated five-arm control; no threshold or release decision
+        run: |
+          set -euo pipefail
+          timeout 15m python3 scripts/bench-corpus/manoeuvre-dense-causal.py --base "$RUNNER_TEMP/bin/base" --annotator "$RUNNER_TEMP/bin/annotator" --tulio "$RUNNER_TEMP/bin/tulio" --candidate "$RUNNER_TEMP/bin/candidate" --fixtures "$RUNNER_TEMP/native" --report evidence/causal.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: dense-manoeuvre-causal-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
