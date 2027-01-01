@@ -540,3 +540,41 @@ fn manoeuvre_options_reach_the_query() {
         assert!(help.contains(&format!("{letters} ")), "{letters}");
     }
 }
+
+#[test]
+fn attack_options_reach_the_query() {
+    // 1.e4 e5 in all three games.
+    let t = db("cli_search_attacks");
+    assert_eq!(ids(&t, &["--attacked", "wNb1", "--defended-by", "R"]), "1,2,3");
+    assert_eq!(ids(&t, &["--attacked", "wNb1", "--defended-by", "RR"]), "");
+    assert_eq!(ids(&t, &["--attacked", "wPf2", "--defended-by", "K", "--attack-exact"]), "1,2,3");
+    assert_eq!(ids(&t, &["--attacked", "wPf2", "--defended-by", "K*", "--attack-exact"]), "");
+    assert_eq!(ids(&t, &["--attacked", "bP", "--attacked-by", "P"]), "");
+    // The other pages narrow, and the flag alone does not add a "Position" page.
+    let page = ["--attacked", "wPd2", "--defended-by", "QBNK"];
+    assert_eq!(ids(&t, &[&page[..], &["--white", "Carlsen"]].concat()), "3");
+    assert_eq!(ids(&t, &[&page[..], &["--include-variations"]].concat()), "1,2,3");
+    assert_eq!(ids(&t, &[&page[..], &["--manoeuvre", "wPe2e4"]].concat()), "1,2,3");
+    assert_eq!(ids(&t, &[&page[..], &["--manoeuvre", "wPd2d4"]].concat()), "");
+    for (args, reason) in [
+        (&["--attacked", "bN"][..], "Invalid"),
+        (&["--attacked", "bN", "--attack-exact"][..], "Invalid"),
+        (&["--attacked", "bK", "--attacked-by", "R"][..], "Invalid"),
+        (&["--attacked", "", "--attacked-by", "R"][..], "Invalid"),
+        (&["--attacked", "bN", "--attacked-by", ""][..], "Invalid"),
+        (&["--attacked", "bN", "--attacked-by", "R", "--defended-by", ""][..], "Invalid"),
+        (&["--attacked", "bN", "--attacked-by", "R", "--attacked-by", "B"][..], "Invalid"),
+        (&["--attacked", "bN", "--attacked", "bB", "--attacked-by", "R"][..], "Invalid"),
+        (&["--attacked-by", "R"][..], "Invalid"),
+        (&["--defended-by", "R"][..], "Invalid"),
+        (&["--attack-exact"][..], "Invalid"),
+        (&["--attacked", "bN", "--attacked-by", "R", "--text"][..], "Unsupported"),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_cbvault")).arg("search").arg(t.base()).args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains(reason), "{args:?}: {:?}", out.stderr);
+    }
+    let help = Command::new(env!("CARGO_BIN_EXE_cbvault")).args(["search", "--help", "attacks"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&help.stdout).contains("--attack-exact"));
+}

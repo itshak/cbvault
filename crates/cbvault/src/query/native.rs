@@ -1536,6 +1536,67 @@ impl<'db> NativeQuerySession<'db> {
         if query.eligibility() == q::Eligibility::GuidingTexts {
             return Err(q::QueryError::Unsupported("manoeuvres in guiding texts").into());
         }
+        self.search_second_stage(query, context, first, last, retain, cancel, || {
+            let mut sink = ManoeuvreSink::new(&compiled, cancel);
+            move |replay: &mut crate::bridge::search::SelectedReplay<'_>, h: GameHeaderRef<'_>| sink.replay(replay, h)
+        })
+    }
+
+    /// Exact membership of the records that satisfy `query` and have a position in
+    /// which a man is attacked and defended as `attacks` asks, over an inclusive
+    /// record range; with `manoeuvre`, only those in which it was played as well.
+    /// Both pages are refused before any record is read when they are invalid or not
+    /// defined.
+    ///
+    /// The pages are a second stage, with the retention, order and diagnostics of
+    /// [`Self::search_manoeuvre`]. A record tested for both counts as one replayed
+    /// record of that stage.
+    #[allow(clippy::too_many_arguments)]
+    pub fn search_attacks(
+        &self,
+        query: &q::Query,
+        attacks: &super::Attacks,
+        manoeuvre: Option<&super::Manoeuvre>,
+        context: &crate::bridge::SearchContext,
+        first: u32,
+        last: u32,
+        retain: Option<usize>,
+        cancel: q::Cancellation<'_>,
+    ) -> Result<(Vec<u32>, chessdb_exec::query::ExecutionDiagnostics)> {
+        attacks.validate()?;
+        let compiled = manoeuvre.map(Manoeuvres::new).transpose()?;
+        if query.eligibility() == q::Eligibility::GuidingTexts {
+            return Err(q::QueryError::Unsupported("attacks in guiding texts").into());
+        }
+        self.search_second_stage(query, context, first, last, retain, cancel, || {
+            let mut sink = AttackSink { attacks, cancel, found: false, done: false };
+            let mut moves = compiled.as_ref().map(|m| ManoeuvreSink::new(m, cancel));
+            move |replay: &mut crate::bridge::search::SelectedReplay<'_>, h: GameHeaderRef<'_>| {
+                Ok(sink.replay(replay, h)?
+                    && match &mut moves {
+                        Some(moves) => moves.replay(replay, h)?,
+                        None => true,
+                    })
+            }
+        })
+    }
+
+    /// The records `query` keeps for which `test` holds. Each unit of work makes its
+    /// own test, whose buffers then serve all its records.
+    #[allow(clippy::too_many_arguments)]
+    fn search_second_stage<T>(
+        &self,
+        query: &q::Query,
+        context: &crate::bridge::SearchContext,
+        first: u32,
+        last: u32,
+        retain: Option<usize>,
+        cancel: q::Cancellation<'_>,
+        test: impl Fn() -> T + Sync,
+    ) -> Result<(Vec<u32>, chessdb_exec::query::ExecutionDiagnostics)>
+    where
+        T: FnMut(&mut crate::bridge::search::SelectedReplay<'_>, GameHeaderRef<'_>) -> Result<bool>,
+    {
         // Bound intermediate candidate and replay results by an actual source
         // range; applying retain only at the end of a full database scan
         // previously allocated every candidate and every matched ID.
@@ -1576,7 +1637,7 @@ impl<'db> NativeQuerySession<'db> {
                 (0..count).step_by(span).map(|lo| (lo, lo.saturating_add(span as u32).min(count))).collect();
             let remaining = retain.map(|limit| limit.saturating_sub(ids.len()));
             let found = context.collect_query_ranges(&parts, |&(lo, hi)| {
-                self.replay_manoeuvre(&compiled, &candidates[lo as usize..hi as usize], remaining, cancel)
+                self.replay_selected(test(), &candidates[lo as usize..hi as usize], remaining, cancel)
             })?;
             cancel.check()?;
             for (mut part, n) in found {
@@ -1596,16 +1657,15 @@ impl<'db> NativeQuerySession<'db> {
         Ok((ids, total))
     }
 
-    /// The records of ascending `ids` in which the manoeuvre was played.
-    fn replay_manoeuvre(
+    /// The records of ascending `ids` for which `test` holds.
+    fn replay_selected(
         &self,
-        compiled: &Manoeuvres,
+        mut test: impl FnMut(&mut crate::bridge::search::SelectedReplay<'_>, GameHeaderRef<'_>) -> Result<bool>,
         ids: &[u32],
         retain: Option<usize>,
         cancel: q::Cancellation<'_>,
     ) -> Result<(Vec<u32>, u64)> {
         let mut replay = crate::bridge::search::SelectedReplay::new(self.db);
-        let mut sink = ManoeuvreSink::new(compiled, cancel);
         let mut header_bytes = Vec::new();
         let mut found = Vec::new();
         let mut count = 0u64;
@@ -1623,7 +1683,7 @@ impl<'db> NativeQuerySession<'db> {
                 &mut header_bytes,
                 &Selected(now),
                 || cancel.check().is_err(),
-                |h| match sink.replay(&mut replay, h) {
+                |h| match test(&mut replay, h) {
                     Ok(matched) => {
                         if matched {
                             count += 1;
@@ -2812,6 +2872,46 @@ struct Selected<'a>(&'a [u32]);
 impl HeaderPredicate for Selected<'_> {
     fn accepts<H: Head>(&self, id: u32, _: &H) -> bool {
         self.0.binary_search(&id).is_ok()
+    }
+}
+
+/// Tests the positions of a record for the "Attacks" page.
+struct AttackSink<'a, 'c> {
+    attacks: &'a super::Attacks,
+    cancel: q::Cancellation<'c>,
+    found: bool,
+    done: bool,
+}
+impl AttackSink<'_, '_> {
+    fn replay(&mut self, replay: &mut crate::bridge::search::SelectedReplay<'_>, h: GameHeaderRef<'_>) -> Result<bool> {
+        (self.found, self.done) = (false, false);
+        replay.walk_with_start(h, self, |sink, board| {
+            sink.played(board);
+            sink.found
+        })?;
+        self.cancel.check()?;
+        Ok(self.found)
+    }
+}
+impl MoveSink for AttackSink<'_, '_> {
+    #[inline]
+    fn play(&mut self, _: &Board, _: u16, _: bool) {}
+    #[inline]
+    fn played(&mut self, board: &Board) {
+        if !self.stopped() {
+            self.found = self.attacks.holds(board);
+        }
+    }
+    fn branch(&mut self) {}
+    fn resume(&mut self) {
+        self.done = !self.attacks.include_variations;
+    }
+    #[inline]
+    fn stopped(&self) -> bool {
+        self.found || self.done || self.cancel.check().is_err()
+    }
+    fn wants_variation_caches(&self) -> bool {
+        false
     }
 }
 

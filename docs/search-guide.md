@@ -19,6 +19,7 @@ page by page. If you know where a box is in ChessBase, you can find its
 - [Material page](#material-page)
 - [Annotations page](#annotations-page)
 - [Manoeuvres page](#manoeuvres-page)
+- [Attacks page](#attacks-page)
 - [Combining pages](#combining-pages)
 - [Pages and boxes not available yet](#pages-and-boxes-not-available-yet)
 - [Differences from ChessBase you may notice](#differences-from-chessbase-you-may-notice)
@@ -275,6 +276,28 @@ rules, so these searches find other games than ChessBase does, usually more. The
 the last, 6 by default. The full notation is in
 `cbvault search --help manoeuvres`.
 
+## Attacks page
+
+Finds games with a position in which a man is attacked and defended by the men you
+choose.
+
+```bash
+# A black knight attacked by a rook and a bishop and defended by a pawn.
+cbvault search db.2cbh --attacked bN --attacked-by RB --defended-by P
+
+# A black pawn on f7 attacked by three men or more and defended by the king.
+cbvault search db.2cbh --attacked bPf7 --attacked-by "***" --defended-by K
+
+# A white queen attacked by one knight, by nothing else, and not defended.
+cbvault search db.2cbh --attacked wQ --attacked-by N --attack-exact
+```
+
+`--attacked` is the side (`w`, `b`), the piece and, if you want, its square. The
+other two take one letter per man; `*` is ChessBase's *Additional*, one more man of
+any kind. The numbers are minimums, unless you add `--attack-exact` (*No other
+attackers or defenders*). A rook behind another rook or the queen on the same line
+counts, and so does a pinned man.
+
 ## Combining pages
 
 All pages can be used together. Each page keeps its own move window, and all
@@ -299,7 +322,6 @@ cbvault search db.2cbh --year 2020- --elo 2700- --elo-mode both \
 | Manoeuvres: Sacrifice, Loses material, tactical motifs | Available, by CBVault's own definitions; not ChessBase's results |
 | Manoeuvres: Win, Only move | Refused: they need an engine |
 | **Strategy** page | Planned, partly (see the roadmap) |
-| **Attacks** page | Planned |
 | In repertoire (Game data) | Planned |
 | Good games / Beautiful games | Not offered: the stored data they use is not known yet |
 | Sacrifice (Position) | Refused: ChessBase's rule is not published |
@@ -317,6 +339,9 @@ guesses silently.
   counts only games unless you add `--records all`.
 - **Move windows:** in some cases ChessBase searches one move beyond "Last" or
   ignores "First". `cbvault` keeps the window exactly as you typed it.
+- **Attacks:** ChessBase skips the position right after a capture and a man attacked
+  once by a man of the same or greater value. `cbvault` finds those games too; see
+  the [measured distance](search.md#the-attacks-page).
 - **Backward pawns:** `cbvault` uses the classical definition above.
   ChessBase's own definition is not published. The independently accepted revision has a substantial divergence (162,777 records in the ignore-colours symmetric difference).
 - **Underpromotions:** exact membership comparison found additional CBVault matches

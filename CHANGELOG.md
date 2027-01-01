@@ -1,3 +1,8 @@
+## [Unreleased]
+
+### Added
+- **Attacks page search** (original contribution by [Tulio Vianna](https://github.com/tuliovianna-lab), [#32](https://github.com/forceply/cbvault/pull/32)): `cbvault search --attacked bN --attacked-by RB --defended-by P` finds games with a position in which a man is attacked and defended by the men given, with a square, *Additional* men (`*`), *No other attackers or defenders* (`--attack-exact`) and variations; `search --help attacks` lists the options. Batteries and pinned men count, as measured in ChessBase; [docs/search.md](docs/search.md#the-attacks-page) states the rules and the measured distance. In the library: `NativeQuerySession::search_attacks`, alone or together with a manoeuvre, with `Attacks`, `AttackForce` and `aimed_at`. `search --help` and existing searches are unchanged.
+
 ## [0.10.1]
 
 ### Fixed
