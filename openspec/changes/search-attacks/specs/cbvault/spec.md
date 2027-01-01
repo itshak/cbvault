@@ -35,7 +35,7 @@ least the men asked for attacking and defending it.
 
 ### Requirement: Undefined attack pages are refused before reading records
 
-A king as target, a malformed list and a page without attackers or defenders SHALL
+A king as target, a malformed list, a force totaling more than sixteen men (including a directly constructed Rust force), and a page without attackers or defenders SHALL
 return a typed invalid error, and never an unfiltered result.
 
 #### Scenario: Nothing asked
@@ -49,3 +49,11 @@ return a typed invalid error, and never an unfiltered result.
 #### Scenario: Help topic
 - **WHEN** `cbvault search --help attacks` is run
 - **THEN** the options of the page are listed, and `cbvault search --help` does not mention them
+
+#### Scenario: Geometric rather than legal capture multiplicity
+- **WHEN** a pawn can capture with four promotion choices, or en passant has an empty destination
+- **THEN** the pawn is counted once where it geometrically aims, and an empty destination does not match a target-man query
+
+#### Scenario: Initial witness and unresolved corrupt suffix
+- **WHEN** a valid starting position proves the existential match
+- **THEN** the native query may stop before an irrelevant corrupt first move; a position not yet witnessed requires checked decoding and propagates a typed database error

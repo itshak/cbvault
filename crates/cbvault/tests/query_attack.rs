@@ -158,11 +158,44 @@ fn attacks_combine_with_the_query_a_manoeuvre_the_range_and_the_limit() {
         let refused = run(&every, &page(bad), None, 1, 0, None);
         assert!(matches!(refused, Err(NativeQueryError::Contract(q::QueryError::Invalid(_)))), "{bad}");
     }
+    // Typed callers can bypass the CLI parser, but not query admission.
+    let mut oversized = hit;
+    oversized.attacked_by = AttackForce { men: [255; 6], additional: 255 };
+    assert!(matches!(
+        run(&every, &oversized, None, 9, 0, Some(0)),
+        Err(NativeQueryError::Contract(q::QueryError::Invalid(_)))
+    ));
     let stop = || true;
     assert!(
         session.search_attacks(&every, &hit, None, &context, 1, 0, None, q::Cancellation(Some(&stop))).is_err(),
         "a cancelled search has no answer"
     );
+}
+
+#[test]
+fn starting_witness_can_stop_but_an_unresolved_record_must_report_corruption() {
+    use cbvault_chess::movetable::{Color as MColor, Piece as MPiece};
+    let temp = TempDb::create("query_attack_corrupt_first");
+    let mut b = twocbh::Builder::new();
+    b.player("White", "A");
+    b.player("Black", "B");
+    b.tournament_with_type("Nowhere", "", 0, 0);
+    let bad = twocbh::quiet(MColor::White, MPiece::Queen, "d1", "d8");
+    let offset = b.moves(1, &[bad, 0xffff]);
+    let rec = b.game(offset);
+    twocbh::set_entities(rec, 0, 1, 0);
+    rec[0x30..0x40].copy_from_slice(&[0xff; 16]);
+    b.write_to(&temp);
+    let db = Database::open(temp.base()).unwrap();
+    let session = NativeQuerySession::new(&db).unwrap();
+    let context = SearchContext::new(1).unwrap();
+    let every = q::Query::new(q::Expr::True);
+    let run =
+        |p: &Attacks| session.search_attacks(&every, p, None, &context, 1, 0, Some(0), q::Cancellation::default());
+    let (retained, stats) = run(&page("wNb1 /R")).unwrap();
+    assert!(retained.is_empty());
+    assert_eq!(stats.matches, 1, "initial position proves existence even without retained IDs");
+    assert!(matches!(run(&page("bNc6 B/")), Err(NativeQueryError::Database(_))));
 }
 
 /// A small deterministic generator, so a failure can be repeated.

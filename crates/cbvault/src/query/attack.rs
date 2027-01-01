@@ -83,7 +83,11 @@ impl AttackForce {
 
     /// Whether the side has the men at all, wherever they stand.
     fn on_board(&self, board: &Board, color: Color) -> bool {
-        ROLES.iter().zip(self.men).all(|(&role, n)| n == 0 || board.piece_bb(color, role).count_ones() >= u32::from(n))
+        board.occ_color(color).count_ones() >= self.total()
+            && ROLES
+                .iter()
+                .zip(self.men)
+                .all(|(&role, n)| n == 0 || board.piece_bb(color, role).count_ones() >= u32::from(n))
     }
 }
 
@@ -145,6 +149,11 @@ impl Attacks {
         if self.role == Role::King {
             return Err(QueryError::Invalid("the man under attack cannot be a king"));
         }
+        // Direct Rust callers can construct AttackForce without the parser.
+        // Enforce the same per-side capacity before any records are read.
+        if self.attacked_by.total() > 16 || self.defended_by.total() > 16 {
+            return Err(QueryError::Invalid("an attack force may ask for at most sixteen men"));
+        }
         if self.attacked_by.total() + self.defended_by.total() == 0 {
             return Err(QueryError::Invalid("the Attacks page needs at least one attacker or defender"));
         }
@@ -152,8 +161,14 @@ impl Attacks {
     }
 
     /// Whether a man of this position is attacked and defended as asked.
+    /// Invalid pages never match; use `validate` for the typed diagnostic.
     #[must_use]
     pub fn holds(&self, board: &Board) -> bool {
+        self.validate().is_ok() && self.holds_validated(board)
+    }
+
+    // The native session has validated the query once before opening records.
+    pub(super) fn holds_validated(&self, board: &Board) -> bool {
         let mut targets = board.piece_bb(self.color, self.role);
         if let Some(square) = self.square {
             targets &= 1 << square.index();
@@ -271,6 +286,44 @@ mod tests {
             assert!(holds(&format!("7k/8/8/4n3/8/8/8/2r1R2K {side} - - 0 1"), "bN R/ ="));
             assert!(holds(&format!("7k/6b1/8/3Kn3/8/8/8/8 {side} - - 0 1"), "bN K/B ="));
         }
+    }
+
+    #[test]
+    fn geometric_not_capture_semantics_for_empty_square_en_passant_and_promotion() {
+        let ep = gigachess::fen::parse_fen("7k/8/8/3pP3/8/8/8/7K w - d6 0 2").unwrap();
+        let square = |s| Square::from_alg(s).unwrap();
+        let e5 = 1u64 << square("e5").index();
+        assert_ne!(aimed_at(&ep, square("d6"))[Color::White.index()] & e5, 0);
+        assert_eq!(aimed_at(&ep, square("d5"))[Color::White.index()] & e5, 0);
+        // An empty en-passant destination has attackers but no target man.
+        let mut empty = Attacks::parse_target("bPd6").unwrap();
+        empty.attacked_by = AttackForce::parse("P").unwrap();
+        assert!(!empty.holds(&ep));
+
+        let mut promotion = gigachess::fen::parse_fen("1r5k/P7/8/8/8/8/8/7K w - - 0 1").unwrap();
+        let mut victim = Attacks::parse_target("bRb8").unwrap();
+        victim.attacked_by = AttackForce::parse("P").unwrap();
+        victim.exact = true;
+        assert!(victim.holds(&promotion), "one pawn, not four promotion moves");
+        promotion.play(gigachess::Move::new(square("a7"), square("b8"), Some(Role::Queen))).unwrap();
+        assert!(!victim.holds(&promotion));
+        assert_ne!(aimed_at(&promotion, square("h8"))[Color::White.index()] & (1u64 << square("b8").index()), 0);
+    }
+
+    #[test]
+    fn directly_constructed_force_obeys_parser_capacity() {
+        let board = Board::startpos();
+        let mut page = Attacks::new(Color::White, Role::Knight);
+        assert!(!page.holds(&board));
+        page.defended_by = AttackForce { men: [0, 0, 0, 1, 0, 0], additional: 16 };
+        assert!(page.validate().is_err() && !page.holds(&board));
+        page.defended_by = AttackForce { men: [0; 6], additional: 16 };
+        assert!(page.validate().is_ok());
+        assert!(!page.holds(&board), "the target itself cannot be a defender");
+        page.defended_by = AttackForce::parse("R").unwrap();
+        assert!(page.holds(&board));
+        page.role = Role::King;
+        assert!(page.validate().is_err() && !page.holds(&board));
     }
 
     #[test]

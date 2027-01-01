@@ -2899,7 +2899,7 @@ impl MoveSink for AttackSink<'_, '_> {
     #[inline]
     fn played(&mut self, board: &Board) {
         if !self.stopped() {
-            self.found = self.attacks.holds(board);
+            self.found = self.attacks.holds_validated(board);
         }
     }
     fn branch(&mut self) {}

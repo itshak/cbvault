@@ -1,0 +1,78 @@
+name: Search attacks paired public corpus qualification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/search-attacks-qualification.yml"
+      - "scripts/bench-corpus/attacks-paired.py"
+      - "crates/cbvault/src/query/attack.rs"
+permissions:
+  contents: read
+jobs:
+  paired:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      BASE: ea0b84532cfe9661430ff0d84e519488f9743075
+      CONTRIBUTOR: d05bc0b46b9d3df0255ed989110af1d1078e6ffa
+      TIER: rich
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify immutable source and acquire public benchmark data
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$BASE" HEAD
+          git merge-base --is-ancestor "$CONTRIBUTOR" HEAD
+          git merge-base --is-ancestor 84af41a98aaab2ed933565342848e5229a664012 HEAD
+          git merge-base --is-ancestor 3399f11dee6dc1556a8c260d1d2a815a102d678f HEAD
+          rustup toolchain install 1.97.1 --profile minimal
+          mkdir -p "$RUNNER_TEMP/bin" benchmark-report
+          read -r stem sha url < <(python3 -c 'import json,os; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"][os.environ["TIER"]]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > benchmark-report/member-hashes.json
+          rm -f "$RUNNER_TEMP/fixture.tar.zst"
+          { rustc +1.97.1 -Vv; uname -a; lscpu; git rev-parse HEAD; git rev-parse HEAD^{tree}; echo "base=$BASE"; echo "contributor=$CONTRIBUTOR"; } > benchmark-report/environment.txt
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/attack-target" >> "$GITHUB_ENV"
+      - name: Build exact native CLI comparators
+        run: |
+          set -euo pipefail
+          for variant in base contributor candidate; do
+            [[ "$(df -Pk "$RUNNER_TEMP" | awk 'END {print $4}')" -ge 5242880 ]]
+            case "$variant" in
+              base) rev="$BASE" ;;
+              contributor) rev="$CONTRIBUTOR" ;;
+              candidate) rev=HEAD ;;
+            esac
+            if [[ "$variant" == candidate ]]; then
+              source="$GITHUB_WORKSPACE"
+            else
+              source="$RUNNER_TEMP/$variant"
+              git worktree add --detach "$source" "$rev"
+              [[ "$(git -C "$source" rev-parse HEAD)" == "$rev" ]]
+            fi
+            cargo +1.97.1 build --locked --release -p cbvault-cli --manifest-path "$source/Cargo.toml"
+            cp "$CARGO_TARGET_DIR/release/cbvault" "$RUNNER_TEMP/bin/$variant"
+          done
+          sha256sum "$RUNNER_TEMP/bin/"* > benchmark-report/binary-SHA256.txt
+      - name: Matched explicit search contract and paired resources
+        run: |
+          set -euo pipefail
+          python3 scripts/bench-corpus/attacks-paired.py --base "$RUNNER_TEMP/bin/base" --contributor "$RUNNER_TEMP/bin/contributor" --candidate "$RUNNER_TEMP/bin/candidate" --fixtures "$RUNNER_TEMP/native" --tier "$TIER" --report benchmark-report/attacks.json
+      - name: Exact native attack and annotator regressions in positioned mode
+        env:
+          CBVAULT_NO_MMAP: '1'
+        run: cargo +1.97.1 test --locked -p cbvault --test query_attack --test twocbh_annotator_identity
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: attacks-paired-${{ matrix.runner }}
+          path: benchmark-report/

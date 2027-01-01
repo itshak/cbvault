@@ -30,3 +30,33 @@ of the main line. Nothing is allocated and no cached hash or checkers are asked 
 The bounded waves of `search_manoeuvre` move to one private function that takes the
 test to run on each kept record, so both pages, alone or together, share the order,
 limit, cancellation and diagnostics contract. Records are replayed once per page.
+
+## Ownership and future cross-format contract
+
+The battery rule is a useful, explicitly documented ChessBase-page geometric
+predicate, not an alternate legal-capture or ordinary defended-square rule.
+GigaChess remains the owner of chess geometry; its existing
+`attackers_with_occupancy` is sufficient here. The current CBVault API is a
+native second-stage capability, consistent with manoeuvre search. The entire
+position predicate is independent of CBH and should eventually be proposed as
+an additive shared ChessDB typed predicate (with explicit battery, exact/additional
+and target-man semantics) before other drivers implement it. Such an upstream
+change requires independently qualified PGN/SCID/PlyByte implementations and
+a separately approved published dependency; do not silently convert this
+native predicate into an unsupported shared query or expose inconsistent
+semantics. No other installed format can be claimed to support it yet.
+
+The typed API accepts the same force-size domain as the CLI, including
+directly constructed forces. Invalid pages are refused before record I/O;
+the public Boolean `holds` never returns true for an invalid page. The
+validated native scan avoids revalidating the whole page at each position.
+An additional population lower bound discards positions that cannot meet
+wildcard totals without computing rays. It cannot reject a satisfying position.
+
+The qualification compares existing metadata/manoeuvres against current
+published-source main and new attack membership against the immutable
+integrated original contributor implementation, using the same public
+100K corpus, exact ordered physical IDs, replay diagnostics, and mapped and
+positioned workloads. Feature comparisons do not pretend the old release
+supports the new predicate. Performance disposition must review raw paired
+wall/CPU/RSS/tails; no private database transfer or unsupported speed claim.
