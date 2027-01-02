@@ -14,6 +14,7 @@ use cbvault::query::{
 use q::{Eligibility, Expr, Field, MetadataAtom, RatingRelation, RecordAtom, Score, TextField};
 
 use crate::annotations::AnnotationArgs;
+use crate::attacks::AttackArgs;
 use crate::json_str;
 use crate::manoeuvres::ManoeuvreArgs;
 
@@ -421,6 +422,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
     let mut read_mode = ReadMode::from_environment();
     let mut elo_mode = None;
     let mut manoeuvre = ManoeuvreArgs::default();
+    let mut attacks = AttackArgs::default();
     let mut include_variations = false;
 
     while let Some(arg) = args.next() {
@@ -546,6 +548,10 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             "--manoeuvre-length" => manoeuvre.length(&value("--manoeuvre-length")?)?,
             "--manoeuvre-any-order" => manoeuvre.any_order(),
             "--manoeuvre-mirror" => manoeuvre.mirror(),
+            "--attacked" => attacks.target(&value("--attacked")?)?,
+            "--attacked-by" => attacks.attacked_by(&value("--attacked-by")?)?,
+            "--defended-by" => attacks.defended_by(&value("--defended-by")?)?,
+            "--attack-exact" => attacks.exact(),
             "--include-variations" => include_variations = true,
             "--sacrifice" => position(&mut query).sacrifice = true,
             "--from" => first = value("--from")?.parse()?,
@@ -561,14 +567,15 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
             _ => return Err(USAGE.into()),
         }
     }
-    // With a manoeuvre the flag does not by itself ask for a position.
-    if include_variations && (query.position.is_some() || !manoeuvre.is_given()) {
+    // With a manoeuvre or attacks the flag does not by itself ask for a position.
+    if include_variations && (query.position.is_some() || !(manoeuvre.is_given() || attacks.is_given())) {
         position(&mut query).include_variations = true;
     }
     if manoeuvre.is_given() && numbering == Some(MoveNumbering::Relative) {
         return Err("--move-numbering relative is not supported with --manoeuvre".into());
     }
     let manoeuvre = manoeuvre.compile(include_variations)?;
+    let attacks = attacks.compile(include_variations)?;
     if let Some(numbering) = numbering {
         if let Some(p) = &mut query.position {
             p.numbering = numbering;
@@ -597,9 +604,10 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Box<dy
     let session = NativeQuerySession::new(&db)?;
     let retain = (pgn.is_none() && limit != 0).then_some(limit);
     let cancel = q::Cancellation::default();
-    let (ids, diagnostics) = match &manoeuvre {
-        Some(m) => session.search_manoeuvre(&query, m, &context, first, last, retain, cancel)?,
-        None => session.search_range_u32(&query, &context, first, last, retain, cancel)?,
+    let (ids, diagnostics) = match (&attacks, &manoeuvre) {
+        (Some(a), m) => session.search_attacks(&query, a, m.as_ref(), &context, first, last, retain, cancel)?,
+        (None, Some(m)) => session.search_manoeuvre(&query, m, &context, first, last, retain, cancel)?,
+        (None, None) => session.search_range_u32(&query, &context, first, last, retain, cancel)?,
     };
     let count = diagnostics.matches;
     let last = if last == 0 { db.records() } else { last.min(db.records()) };
