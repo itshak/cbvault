@@ -1,0 +1,68 @@
+name: Dense 2CBH phase attribution diagnostic
+on:
+  push:
+    branches: [research/attack-dense-phase-causal]
+    paths: [.github/workflows/dense-phase-causal.yml]
+permissions:
+  contents: read
+jobs:
+  causal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Immutable public corpus and compiler
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.1 --profile minimal
+          mkdir -p evidence "$RUNNER_TEMP/bin"
+          read -r stem sha url < <(python3 -c 'import json; m=json.load(open("scripts/bench-corpus/native-manifest.json"))["tiers"]["rich"]; print(m["stem"],m["sha256"],m["url"])')
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/fixture.tar.zst"
+          python3 scripts/bench-corpus/native-fixtures.py "$RUNNER_TEMP/fixture.tar.zst" "$sha" "$stem" "$RUNNER_TEMP/native" > evidence/member-hashes.json
+          rm -f "$RUNNER_TEMP/fixture.tar.zst"
+          { rustc +1.97.1 -Vv; uname -a; lscpu; git rev-parse HEAD HEAD^{tree}; } > evidence/environment.txt
+      - name: Four independent exact or diagnostic-overlay builds
+        run: |
+          set -euo pipefail
+          for arm in base candidate basePhase candidatePhase; do
+            [[ "$(df -Pk "$RUNNER_TEMP" | awk 'END {print $4}')" -ge 5242880 ]]
+            case "$arm" in
+              base|basePhase) rev=ea0b84532cfe9661430ff0d84e519488f9743075 ;;
+              candidate|candidatePhase) rev=fcf0c10f040a59991b7f8ca41ca8fa86062a83e6 ;;
+            esac
+            src="$RUNNER_TEMP/$arm"
+            target="$RUNNER_TEMP/target-$arm"
+            [[ ! -e "$target" ]]
+            git worktree add --detach "$src" "$rev"
+            [[ "$(git -C "$src" rev-parse HEAD)" == "$rev" ]]
+            if [[ "$arm" == *Phase ]]; then
+              python3 scripts/bench-corpus/dense-phase-overlay.py "$src"
+              git -C "$src" diff --check
+              git -C "$src" diff > "evidence/$arm-overlay.patch"
+              sha256sum "evidence/$arm-overlay.patch" >> evidence/overlay-SHA256.txt
+            else
+              git -C "$src" diff --quiet HEAD --
+            fi
+            CARGO_TARGET_DIR="$target" cargo +1.97.1 build --locked --release -p cbvault-cli --manifest-path "$src/Cargo.toml" 2>&1 | tee "evidence/$arm-build.txt"
+            cp "$target/release/cbvault" "$RUNNER_TEMP/bin/$arm"
+            printf '%s\t%s\t%s\t%s\n' "$arm" "$rev" "$(git -C "$src" rev-parse HEAD^{tree})" "$(sha256sum "$RUNNER_TEMP/bin/$arm" | cut -d' ' -f1)" >> evidence/source-binary.tsv
+            size "$RUNNER_TEMP/bin/$arm" >> evidence/binary-size.txt
+          done
+          [[ "$(cut -f4 evidence/source-binary.tsv | sort -u | wc -l)" -eq 4 ]]
+      - name: Same real rich workload, paired observer-effect guard
+        run: |
+          set -euo pipefail
+          timeout 10m python3 scripts/bench-corpus/dense-phase-paired.py "$RUNNER_TEMP/bin" "$RUNNER_TEMP/native" evidence/results.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: dense-phase-causal-x64
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
