@@ -59,10 +59,24 @@ jobs:
               git worktree add --detach "$source" "$rev"
               [[ "$(git -C "$source" rev-parse HEAD)" == "$rev" ]]
             fi
-            cargo +1.97.1 build --locked --release -p cbvault-cli --manifest-path "$source/Cargo.toml"
-            cp "$CARGO_TARGET_DIR/release/cbvault" "$RUNNER_TEMP/bin/$variant"
+            # Cargo path-package fingerprints are not a revision identity.
+            # Never reuse workspace build outputs across these checkouts.
+            target="$RUNNER_TEMP/attack-target-$variant"
+            [[ ! -e "$target" ]]
+            [[ "$(git -C "$source" rev-parse HEAD)" == "$(git rev-parse "$rev")" ]]
+            git -C "$source" diff --quiet HEAD --
+            CARGO_TARGET_DIR="$target" cargo +1.97.1 build --locked --release -p cbvault-cli --manifest-path "$source/Cargo.toml" 2>&1 | tee "benchmark-report/build-$variant.txt"
+            git -C "$source" diff --quiet HEAD --
+            cp "$target/release/cbvault" "$RUNNER_TEMP/bin/$variant"
+            {
+              printf '%s\t%s\t%s\t%s\n' "$variant" "$(git -C "$source" rev-parse HEAD)" "$(git -C "$source" rev-parse HEAD^{tree})" "$(sha256sum "$RUNNER_TEMP/bin/$variant" | cut -d' ' -f1)"
+            } >> benchmark-report/source-binary.tsv
           done
           sha256sum "$RUNNER_TEMP/bin/"* > benchmark-report/binary-SHA256.txt
+          # These revisions deliberately differ in reachable attack/runtime
+          # code. Equal executables would invalidate the candidate comparison;
+          # same-binary A/A remains a separate explicit control in the harness.
+          [[ "$(cut -f4 benchmark-report/source-binary.tsv | sort -u | wc -l)" -eq 3 ]]
       - name: Matched explicit search contract and paired resources
         run: |
           set -euo pipefail
